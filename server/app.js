@@ -65,16 +65,189 @@ const DEMO_BUSINESS = {
   address: "Demo mode · nothing is saved",
   type: "restaurant",
   googleUrl: "https://www.google.com/maps",
-  modules: { review: true, menu: false, queue: false },
+  modules: { review: true, menu: true, queue: true },
   review: {
     googleUrl: "https://www.google.com/maps",
     poolSource: "curated",
     texts: fallbackPool("Silveri Demo Café", "restaurant"),
   },
+  menu: {
+    updatedAt: null,
+    sections: [
+      {
+        id: "demo_menu_1",
+        name: "Coffee & Chai",
+        items: [
+          {
+            id: "demo_item_1",
+            name: "Filter Coffee",
+            price: "₹70",
+            description: "Strong decoction, hot milk, served in a steel tumbler.",
+            image: null,
+            active: true,
+          },
+          {
+            id: "demo_item_2",
+            name: "Masala Chai",
+            price: "₹40",
+            description: "Ginger, cardamom and a proper boil.",
+            image: null,
+            active: true,
+          },
+          {
+            id: "demo_item_3",
+            name: "Cold Coffee",
+            price: "₹110",
+            description: "Blended with ice cream, no extra sugar needed.",
+            image: null,
+            active: true,
+          },
+        ],
+      },
+      {
+        id: "demo_menu_2",
+        name: "All-Day Breakfast",
+        items: [
+          {
+            id: "demo_item_4",
+            name: "Masala Omelette Toast",
+            price: "₹120",
+            description: "Two eggs, onion, chilli, buttered toast.",
+            image: null,
+            active: true,
+          },
+          {
+            id: "demo_item_5",
+            name: "Poha",
+            price: "₹60",
+            description: "Light, lemony, with peanuts and sev on top.",
+            image: null,
+            active: true,
+          },
+          {
+            id: "demo_item_6",
+            name: "Cheese Sandwich",
+            price: "₹90",
+            description: "Grilled, with mint chutney on the side.",
+            image: null,
+            active: true,
+          },
+        ],
+      },
+      {
+        id: "demo_menu_3",
+        name: "Something Sweet",
+        items: [
+          {
+            id: "demo_item_7",
+            name: "Chocolate Brownie",
+            price: "₹95",
+            description: "Warm, dense, served with a scoop of vanilla.",
+            image: null,
+            active: true,
+          },
+          {
+            id: "demo_item_8",
+            name: "Gulab Jamun (2 pc)",
+            price: "₹70",
+            description: "Fresh from the syrup, not too sweet.",
+            image: null,
+            active: true,
+          },
+        ],
+      },
+    ],
+  },
 };
 
 function isDemoRequest(slug, restaurantId) {
   return slug === DEMO_SLUG || restaurantId === DEMO_BUSINESS.id;
+}
+
+/* Demo queue: the whole OTP + token flow runs for real, but codes are returned
+ * in the response and entries live in memory, so nothing is stored and no SMS
+ * is ever sent. */
+const demoOtps = new Map();
+
+function demoQueueEntry(phone, name) {
+  const now = Date.now();
+  return {
+    id: "demo_entry",
+    token: 4,
+    name: (name || "").trim() || "Demo guest",
+    phone: phone ? phone.slice(-4) : "",
+    status: "waiting",
+    joinedAt: new Date(now).toISOString(),
+    joinedAtMs: now,
+    calledAt: null,
+    day: queueToday(),
+  };
+}
+
+function demoQueueSnapshot(entryId) {
+  const now = Date.now();
+  const minutesAgo = (minutes) => new Date(now - minutes * 60000).toISOString();
+  const day = queueToday();
+  const current = {
+    id: "demo_serving",
+    token: 1,
+    name: "Aarav",
+    phone: "",
+    status: "serving",
+    joinedAt: minutesAgo(18),
+    joinedAtMs: now - 18 * 60000,
+    calledAt: minutesAgo(2),
+    day,
+  };
+  const waiting = [
+    {
+      id: "demo_wait_2",
+      token: 2,
+      name: "Priya",
+      phone: "",
+      status: "waiting",
+      joinedAt: minutesAgo(11),
+      joinedAtMs: now - 11 * 60000,
+      calledAt: null,
+      day,
+    },
+    {
+      id: "demo_wait_3",
+      token: 3,
+      name: "Rohit",
+      phone: "",
+      status: "waiting",
+      joinedAt: minutesAgo(6),
+      joinedAtMs: now - 6 * 60000,
+      calledAt: null,
+      day,
+    },
+  ];
+  const mine = entryId === "demo_entry" ? demoQueueEntry("") : null;
+  return {
+    restaurant: publicBusinessView(DEMO_BUSINESS),
+    day,
+    open: true,
+    otp: { required: true, mode: "dev" },
+    current,
+    waiting: waiting.length + (mine ? 1 : 0),
+    total: waiting.length + 1 + (mine ? 1 : 0),
+    entry: mine,
+    ahead: mine ? waiting.length + 1 : 0,
+    previous: [
+      {
+        id: "demo_prev_0",
+        token: 0,
+        name: "Demo guest",
+        phone: "",
+        status: "done",
+        joinedAt: minutesAgo(25),
+        joinedAtMs: now - 25 * 60000,
+        calledAt: minutesAgo(14),
+        day,
+      },
+    ],
+  };
 }
 
 const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "")
@@ -1012,6 +1185,13 @@ function activeMenuSections(business) {
 }
 
 app.get("/api/public/menu/:slug", async (req, res) => {
+  if (req.params.slug === DEMO_SLUG) {
+    res.json({
+      restaurant: publicBusinessView(DEMO_BUSINESS),
+      sections: activeMenuSections(DEMO_BUSINESS),
+    });
+    return;
+  }
   const fallbackId = providedRestaurantId(req.query.b);
   const business =
     (await getBusinessBySlug(req.params.slug, fallbackId)) ||
@@ -1271,6 +1451,12 @@ function queueSnapshot(business, entries, entryId) {
 
 
 app.get("/api/public/queue/:slug", async (req, res) => {
+  if (req.params.slug === DEMO_SLUG) {
+    const demoEntryId =
+      typeof req.query.entry === "string" ? req.query.entry.trim().slice(0, 60) : "";
+    res.json(demoQueueSnapshot(demoEntryId));
+    return;
+  }
   const fallbackId = providedRestaurantId(req.query.b);
   const business =
     (await getBusinessBySlug(req.params.slug, fallbackId)) ||
@@ -1281,6 +1467,11 @@ app.get("/api/public/queue/:slug", async (req, res) => {
   }
   if (!business.modules.queue) {
     res.status(404).json({ error: "This business does not have a queue." });
+    return;
+  }
+  if (business.slug === DEMO_SLUG) {
+    const entryId = typeof req.query.entry === "string" ? req.query.entry.trim().slice(0, 60) : "";
+    res.json(demoQueueSnapshot(entryId));
     return;
   }
   const entryId = typeof req.query.entry === "string" ? req.query.entry.trim().slice(0, 60) : "";
@@ -1303,6 +1494,18 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     res.status(400).json({ error: "Please enter a valid mobile number." });
     return;
   }
+  if (req.params.slug === DEMO_SLUG) {
+    const phone = queuePhone(parsed.data.phone);
+    if (phone.length < 10) {
+      res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+      return;
+    }
+    if (demoOtps.size > 500) demoOtps.clear();
+    const code = String(randomInt(100000, 1000000));
+    demoOtps.set(phone, { code, expiresAt: Date.now() + OTP_TTL_MS });
+    res.json({ required: true, mode: "dev", devCode: code, channel: "demo" });
+    return;
+  }
   const business = await getBusinessBySlug(req.params.slug, providedRestaurantId(req.body?.b));
   if (!business) {
     res.status(404).json({ error: "Business not found." });
@@ -1317,16 +1520,16 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     return;
   }
 
+  const phone = queuePhone(parsed.data.phone);
+  if (phone.length < 10) {
+    res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+    return;
+  }
+
   const mode = queueOtpMode();
   if (mode === "off") {
     // Verification disabled: the customer can join with just a number.
     res.json({ required: false, mode });
-    return;
-  }
-
-  const phone = queuePhone(parsed.data.phone);
-  if (phone.length < 10) {
-    res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
     return;
   }
 
@@ -1383,6 +1586,30 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     res.status(400).json({ error: "Please enter a valid mobile number." });
     return;
   }
+  if (req.params.slug === DEMO_SLUG) {
+    const phone = queuePhone(parsed.data.phone);
+    if (phone.length < 10) {
+      res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+      return;
+    }
+    const record = demoOtps.get(phone);
+    if (!record) {
+      res.status(400).json({ error: "Please request a code first." });
+      return;
+    }
+    if (Date.now() > record.expiresAt) {
+      demoOtps.delete(phone);
+      res.status(400).json({ error: "That code expired. Please request a new one." });
+      return;
+    }
+    if (record.code !== String(parsed.data.code || "").trim()) {
+      res.status(400).json({ error: "That code is incorrect." });
+      return;
+    }
+    demoOtps.delete(phone);
+    res.status(201).json({ entry: demoQueueEntry(phone, parsed.data.name) });
+    return;
+  }
   const business = await getBusinessBySlug(req.params.slug, providedRestaurantId(req.body?.b));
   if (!business) {
     res.status(404).json({ error: "Business not found." });
@@ -1394,6 +1621,27 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
   }
   if (business.queue?.open === false) {
     res.status(409).json({ error: "The queue is paused right now. Please ask the staff." });
+    return;
+  }
+
+  if (business.slug === DEMO_SLUG) {
+    const phone = queuePhone(parsed.data.phone);
+    const record = demoOtps.get(phone);
+    if (!record) {
+      res.status(400).json({ error: "Please request a code first." });
+      return;
+    }
+    if (Date.now() > record.expiresAt) {
+      demoOtps.delete(phone);
+      res.status(400).json({ error: "That code expired. Please request a new one." });
+      return;
+    }
+    if (record.code !== String(parsed.data.code || "").trim()) {
+      res.status(400).json({ error: "That code is incorrect." });
+      return;
+    }
+    demoOtps.delete(phone);
+    res.status(201).json({ entry: demoQueueEntry(phone, parsed.data.name) });
     return;
   }
 

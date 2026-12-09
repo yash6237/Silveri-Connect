@@ -192,6 +192,11 @@ export function Footer() {
                   What&apos;s new
                 </a>
               </li>
+              <li>
+                <a href="/demo" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
+                  Live demo
+                </a>
+              </li>
             </ul>
 
             <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
