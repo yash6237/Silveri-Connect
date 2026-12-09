@@ -18,6 +18,7 @@ import { StartCTA } from "./components/StartCTA";
 import { Footer } from "./components/Footer";
 import { MobileNav } from "./components/MobileNav";
 import { ReviewStudio } from "./components/ReviewStudio";
+import { DemoShowcase } from "./components/DemoShowcase";
 import { ReviewPage } from "./components/ReviewPage";
 import { ChangelogPage } from "./components/ChangelogPage";
 import { DemoHubPage } from "./components/DemoHubPage";
@@ -137,6 +138,7 @@ export default function App() {
         <Pricing />
         <AboutStrip />
         <FAQ />
+        <DemoShowcase />
         <ReviewStudio />
         <StartCTA />
       </main>

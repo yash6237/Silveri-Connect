@@ -30,6 +30,7 @@ const DEMOS = [
     icon: QrCode,
     body: "1–2★ keeps the feedback private, 3–5★ hands over a ready-to-edit draft and the Google button.",
     tag: "No login needed",
+    demo: true,
   },
   {
     title: "Digital menu",
@@ -37,6 +38,7 @@ const DEMOS = [
     icon: UtensilsCrossed,
     body: "A customer scans one QR and gets a clean mobile menu. Owners edit sections, items and photos.",
     tag: "No login needed",
+    demo: true,
   },
   {
     title: "Queue with OTP",
@@ -44,6 +46,7 @@ const DEMOS = [
     icon: Users,
     body: "Verify the number, get a token, watch the live position. In demo mode the code appears on screen.",
     tag: "Code shown on screen",
+    demo: true,
   },
   {
     title: "Admin console",
@@ -51,6 +54,7 @@ const DEMOS = [
     icon: ShieldCheck,
     body: "Every business, analytics events, review texts and a QR per purpose — one control room.",
     tag: "Password protected",
+    demo: false,
   },
   {
     title: "Owner console",
@@ -58,6 +62,7 @@ const DEMOS = [
     icon: LayoutDashboard,
     body: "A scoped dashboard for one business: overview, texts, menu manager and the queue.",
     tag: "Email + password",
+    demo: false,
   },
   {
     title: "Health endpoint",
@@ -65,6 +70,7 @@ const DEMOS = [
     icon: Activity,
     body: "The raw JSON behind the status strip below — storage, OTP mode and notification channels.",
     tag: "JSON",
+    demo: false,
   },
 ];
 
@@ -165,10 +171,17 @@ export function DemoHubPage() {
               <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-amber-300">
                 <demo.icon className="h-4 w-4" aria-hidden="true" />
               </span>
-              <ArrowUpRight
-                className="h-4 w-4 text-silver-600 transition group-hover:text-amber-300"
-                aria-hidden="true"
-              />
+              <div className="flex items-center gap-1.5">
+                {demo.demo ? (
+                  <span className="rounded-full border border-amber-500/25 bg-amber-500/[0.08] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-amber-300">
+                    Demo
+                  </span>
+                ) : null}
+                <ArrowUpRight
+                  className="h-4 w-4 text-silver-600 transition group-hover:text-amber-300"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
             <h2 className="mt-3 text-[14px] font-semibold text-white">{demo.title}</h2>
             <p className="mt-1 flex-1 text-[12px] leading-relaxed text-silver-400">{demo.body}</p>
