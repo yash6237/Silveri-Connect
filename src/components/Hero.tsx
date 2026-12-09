@@ -44,9 +44,9 @@ export function Hero() {
 
             <Reveal delay={0.1}>
               <p className="mt-6 max-w-xl text-base leading-relaxed text-silver-400 sm:text-lg">
-                QR menus, AI Google reviews, loyalty, queues, appointments and NFC cards in
-                one place. Connect every customer touchpoint — no app needed for your
-                customers.
+                Menus, reviews, queue tokens, loyalty and bookings — built for the way local
+                businesses actually work. Customers just scan, tap or open a link; there is
+                nothing to install.
               </p>
             </Reveal>
 

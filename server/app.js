@@ -1,8 +1,55 @@
+import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual } from "node:crypto";
 import cors from "cors";
 import express from "express";
 import { z } from "zod";
+import { dbGet, dbSet, dbList, dbDel } from "./store.js";
+import {
+  addStats,
+  blankStats,
+  hydrateReviews,
+  qrStatsFrom,
+  readEventEntries,
+  readEvents,
+  readFeedback,
+  recordEvent,
+  recordFeedback,
+  restEventPrefix,
+  summarize,
+} from "./events.js";
+import { buildReviewPool } from "./reviews.js";
+import {
+  deliverOtp,
+  notifyQueueTurn,
+  otpRequired,
+  queueChannels,
+  queueOtpMode,
+} from "./notify.js";
+import {
+  getBusiness,
+  getBusinessByOwnerEmail,
+  getBusinessByOwnerToken,
+  getBusinessBySlug,
+  hashPassword,
+  listBusinesses,
+  migrateAllBusinesses,
+  normalizeBusiness,
+  sanitizeReviewTexts,
+  saveBusiness,
+  seedReviewTexts,
+  uniqueSlug,
+  updateReviewTexts,
+  verifyPassword,
+} from "./business.js";
 
 export const app = express();
+
+/* ------------------------------------------------------------------ */
+/* Config                                                              */
+/* ------------------------------------------------------------------ */
+
+const AUTH_SECRET = process.env.AUTH_SECRET || "dev-secret-change-me-in-prod";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "silveri-admin";
+const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12h
 
 const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "")
   .split(",")
@@ -16,7 +63,1454 @@ app.use(
     methods: ["GET", "POST"],
   })
 );
-app.use(express.json({ limit: "32kb" }));
+const smallJson = express.json({ limit: "32kb" });
+// Menu photo uploads carry a compressed data URL, so that one route parses a
+// larger body itself instead of raising the limit for every endpoint.
+app.use((req, res, next) => {
+  if (req.path === "/api/owner/menu/image") {
+    next();
+    return;
+  }
+  smallJson(req, res, next);
+});
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+function combineStats(primary, legacy) {
+  const result = blankStats();
+  addStats(result, primary);
+  addStats(result, legacy);
+  return result;
+}
+
+/**
+ * Netlify Blobs is eventually consistent, so a key written a moment ago can
+ * still miss on another function instance. For the lookups that sit on the
+ * critical path (slug -> restaurant, owner token -> restaurant) a short retry
+ * avoids a confusing 404 right after a business is created or an event is sent.
+ */
+async function dbGetRetry(key, attempts = 3, delayMs = 150) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const value = await dbGet(key);
+    if (value != null) return value;
+    if (attempt < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  return null;
+}
+
+/**
+ * Merge append-only analytics into one restaurant document for API responses.
+ * `legacy` entries (stats/recent/feedback written inside the document before the
+ * event log existed) are kept so nothing already collected is lost.
+ */
+function withAnalytics(rest, summary) {
+  const { byRest, byQr } = summary;
+  const qrs = (rest.qrs || []).map((qr) => ({
+    ...qr,
+    stats: combineStats(byQr ? qrStatsFrom(byQr, rest.id, qr.id) : null, qr.stats || null),
+  }));
+  return {
+    ...rest,
+    stats: combineStats(byRest ? byRest.get(rest.id) || null : null, rest.stats || null),
+    qrs,
+  };
+}
+
+function toRecent(event) {
+  return {
+    ts: new Date(event.ts).toISOString(),
+    type: event.type,
+    rating: event.rating ?? null,
+    review: event.review ?? null,
+    qrId: event.qrId || null,
+    restaurantId: event.restId || null,
+    ip: event.ip || null,
+    ipHash: event.ipHash || null,
+    deviceId: event.deviceId || null,
+    userAgent: event.userAgent || null,
+    clicked: Boolean(event.clicked),
+    sessionId: event.sessionId || null,
+  };
+}
+
+function mergeRecent(fresh, legacy, limit = 60) {
+  return [...fresh, ...(Array.isArray(legacy) ? legacy : [])]
+    .sort((a, b) => String(b.ts).localeCompare(String(a.ts)))
+    .slice(0, limit);
+}
+
+function mergeFeedback(fresh, legacy, limit = 100) {
+  const seen = new Set(fresh.map((item) => item.id).filter(Boolean));
+  const merged = [...fresh];
+  for (const item of Array.isArray(legacy) ? legacy : []) {
+    if (item?.id && seen.has(item.id)) continue;
+    merged.push(item);
+  }
+  return merged.sort((a, b) => String(b.ts).localeCompare(String(a.ts))).slice(0, limit);
+}
+
+function slugify(input) {
+  const slug = String(input || "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return slug || "restaurant";
+}
+
+function parseDateBoundary(value, endOfDay = false) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim();
+  // A bare `YYYY-MM-DD` should cover the whole local day.
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? `${raw}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}`
+    : raw;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function filterEventsByDate(events, from, to) {
+  const fromMs = parseDateBoundary(from);
+  const toMs = parseDateBoundary(to, true);
+  if (fromMs == null && toMs == null) return events;
+  return events.filter((event) => {
+    if (fromMs != null && event.ts < fromMs) return false;
+    if (toMs != null && event.ts > toMs) return false;
+    return true;
+  });
+}
+
+function signToken(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  const sig = createHmac("sha256", AUTH_SECRET).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (!token || typeof token !== "string" || !token.includes(".")) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  const expected = createHmac("sha256", AUTH_SECRET).update(body).digest("base64url");
+  try {
+    if (!timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  } catch {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    if (!payload?.exp || payload.exp < Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function requireAdmin(req, res, next) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  const payload = verifyToken(token);
+  if (!payload || payload.role !== "admin") {
+    res.status(401).json({ error: "Unauthorized." });
+    return;
+  }
+  next();
+}
+
+function clientIp(req) {
+  const forwarded = req.headers["x-nf-client-connection-ip"] ?? req.headers["x-forwarded-for"];
+  const raw =
+    (typeof forwarded === "string" ? forwarded.split(",")[0] : "")?.trim() ||
+    req.socket.remoteAddress ||
+    "unknown";
+  // The brief explicitly asks for the visitor IP on every action. It is only
+  // returned to authenticated admin/owner dashboards.
+  return raw.slice(0, 64);
+}
+
+function clientUserAgent(req) {
+  const ua = req.headers["user-agent"];
+  return typeof ua === "string" ? ua.slice(0, 300) : "";
+}
+
+function clientIpHash(req) {
+  return createHash("sha256").update(`${clientIp(req)}:${AUTH_SECRET}`).digest("hex").slice(0, 20);
+}
+
+function ownerTokenFromRequest(req) {
+  const header = req.headers.authorization || "";
+  if (header.startsWith("Bearer ")) {
+    const payload = verifyToken(header.slice(7));
+    if (payload?.role === "owner" && typeof payload.biz === "string") return payload.biz;
+    return null;
+  }
+  const token = typeof req.query?.token === "string" ? req.query.token : "";
+  return token ? `legacy:${token}` : null;
+}
+
+async function resolveOwnerBusiness(req) {
+  const value = ownerTokenFromRequest(req);
+  if (!value) return null;
+  if (value.startsWith("legacy:")) {
+    const id = await dbGetRetry(`owner/${value.slice("legacy:".length)}`);
+    return id ? getBusiness(id) : null;
+  }
+  return getBusiness(value);
+}
+
+function safeEqual(a, b) {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  try {
+    return timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Rate limiting                                                       */
+/* ------------------------------------------------------------------ */
+
+function makeRateLimit(maxRequests, windowMs = 60_000) {
+  const hits = new Map();
+  return function limiter(req, res, next) {
+    const forwarded = req.headers["x-nf-client-connection-ip"] ?? req.headers["x-forwarded-for"];
+    const ip =
+      (typeof forwarded === "string" ? forwarded.split(",")[0] : "")?.trim() ||
+      req.socket.remoteAddress ||
+      "unknown";
+    const now = Date.now();
+    const entry = hits.get(ip) ?? { count: 0, reset: now + windowMs };
+    if (now > entry.reset) {
+      entry.count = 0;
+      entry.reset = now + windowMs;
+    }
+    entry.count += 1;
+    hits.set(ip, entry);
+    if (hits.size > 5000) hits.clear();
+    if (entry.count > maxRequests) {
+      res
+        .set("Retry-After", String(Math.max(1, Math.ceil((entry.reset - now) / 1000))))
+        .status(429)
+        .json({ error: "Too many requests. Please try again in a minute." });
+      return;
+    }
+    next();
+  };
+}
+
+/** Login and lead form: tight. */
+const rateLimit = makeRateLimit(30);
+
+/**
+ * Analytics writes: generous. A whole cafe can share one public IP (venue wifi),
+ * so a 30/min cap would silently drop real scans during a rush. Each event is a
+ * tiny append, so a few hundred per minute per IP is cheap.
+ */
+const eventLimit = makeRateLimit(300);
+
+/** OTP sends cost money and can be abused, so keep them tight per IP. */
+const otpLimit = makeRateLimit(12);
+
+/* ------------------------------------------------------------------ */
+/* Health                                                              */
+/* ------------------------------------------------------------------ */
+
+let leadCount = 0;
+const startedAt = Date.now();
+
+app.get("/api/health", async (_req, res) => {
+  let leads = leadCount;
+  let storage = "file";
+  if (typeof app.locals.countLeads === "function") {
+    try {
+      leads = await app.locals.countLeads();
+      storage = "blobs";
+    } catch {
+      storage = "file";
+    }
+  }
+  res.json({
+    ok: true,
+    service: "silveri-connect-api",
+    leads,
+    storage,
+    adminConfigured: Boolean(process.env.ADMIN_PASSWORD),
+    aiConfigured: Boolean(process.env.GROQ_API_KEY),
+    model: process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
+    queueOtp: queueOtpMode(),
+    queueNotifications: queueChannels(),
+    uptime: Math.round((Date.now() - startedAt) / 1000),
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin auth                                                          */
+/* ------------------------------------------------------------------ */
+
+app.post("/api/admin/login", rateLimit, (req, res) => {
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (!password || !safeEqual(password, ADMIN_PASSWORD)) {
+    res.status(401).json({ error: "Wrong password." });
+    return;
+  }
+  const token = signToken({ role: "admin", exp: Date.now() + TOKEN_TTL_MS });
+  res.json({ token });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: overview                                                     */
+/* ------------------------------------------------------------------ */
+
+function eventScopeFromQuery(req) {
+  return {
+    restaurantId: providedRestaurantId(req.query.restaurantId) || "",
+    from: typeof req.query.from === "string" ? req.query.from : "",
+    to: typeof req.query.to === "string" ? req.query.to : "",
+  };
+}
+
+async function scopedEvents(scope) {
+  const prefix = scope.restaurantId ? restEventPrefix(scope.restaurantId) : undefined;
+  return filterEventsByDate(await readEvents(prefix), scope.from, scope.to);
+}
+
+app.get("/api/admin/overview", requireAdmin, async (req, res) => {
+  const scope = eventScopeFromQuery(req);
+  const businesses = scope.restaurantId
+    ? [await getBusiness(scope.restaurantId)].filter(Boolean)
+    : await listBusinesses();
+  const summary = summarize(await scopedEvents(scope));
+  const totals = blankStats();
+  let qrCount = 0;
+  let feedbackCount = 0;
+  const perRestaurant = [];
+
+  for (const business of businesses) {
+    qrCount += Array.isArray(business.qrs) ? business.qrs.length : 0;
+    const stats = withAnalytics(business, summary).stats;
+    addStats(totals, stats);
+    perRestaurant.push({
+      id: business.id,
+      name: business.name,
+      slug: business.slug,
+      type: business.type,
+      modules: business.modules,
+      stats,
+    });
+
+    const fresh = await readFeedback(business.id, 100);
+    feedbackCount += fresh.length + (Array.isArray(business.feedback) ? business.feedback.length : 0);
+  }
+
+  res.json({
+    restaurants: businesses.length,
+    qrCodes: qrCount,
+    feedback: feedbackCount,
+    totals,
+    perRestaurant,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: businesses                                                   */
+/* ------------------------------------------------------------------ */
+
+const createRestaurantSchema = z.object({
+  name: z.string().trim().min(2, "Business name is too short.").max(120),
+  address: z.string().trim().max(200).optional().default(""),
+  googleUrl: z.string().trim().max(600).optional().default(""),
+  type: z.enum(["restaurant", "salon", "shop"]).optional().default("restaurant"),
+  modules: z
+    .object({
+      review: z.boolean().optional(),
+      menu: z.boolean().optional(),
+      queue: z.boolean().optional(),
+    })
+    .optional(),
+  ownerEmail: z.string().trim().max(160).optional().default(""),
+  ownerPassword: z.string().max(120).optional().default(""),
+});
+
+app.get("/api/admin/restaurants", requireAdmin, async (req, res) => {
+  const scope = eventScopeFromQuery(req);
+  const businesses = await listBusinesses();
+  const summary = summarize(await scopedEvents(scope));
+  const restaurants = businesses.map((business) => withAnalytics(business, summary));
+  restaurants.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  res.json({ restaurants });
+});
+
+app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
+  const body = req.body && typeof req.body === "object" ? { ...req.body } : {};
+  if (typeof body.googleUrl === "string" && body.googleUrl.trim() && !/^https?:\/\//i.test(body.googleUrl.trim())) {
+    body.googleUrl = `https://${body.googleUrl.trim()}`;
+  }
+  const parsed = createRestaurantSchema.safeParse(body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "Please check the details.",
+      issues: parsed.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  const { name, address, googleUrl, type, ownerEmail, ownerPassword } = parsed.data;
+  const modules = {
+    review: parsed.data.modules?.review ?? Boolean(googleUrl),
+    menu: parsed.data.modules?.menu ?? type === "restaurant",
+    queue: parsed.data.modules?.queue ?? type === "salon",
+  };
+
+  if (modules.review && googleUrl.length < 6) {
+    res.status(400).json({ error: "A review link is required when the review product is on." });
+    return;
+  }
+  if (ownerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
+    res.status(400).json({ error: "Please enter a valid owner email." });
+    return;
+  }
+  if (ownerEmail && ownerPassword.length < 6) {
+    res.status(400).json({ error: "Owner password must be at least 6 characters." });
+    return;
+  }
+  if (ownerEmail && (await dbGet(`owneremail/${ownerEmail.toLowerCase()}`))) {
+    res.status(409).json({ error: "That owner email is already in use." });
+    return;
+  }
+
+  const { fallbackPool } = await import("./reviews.js");
+  const slug = await uniqueSlug(name);
+  const id = `rest_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+  const ownerToken = randomBytes(18).toString("base64url");
+  const now = new Date().toISOString();
+  const texts = fallbackPool(name, type);
+
+  const business = normalizeBusiness({
+    id,
+    slug,
+    name,
+    address,
+    type,
+    createdAt: now,
+    modules,
+    owner: {
+      token: ownerToken,
+      email: ownerEmail.toLowerCase(),
+      passHash: ownerEmail ? hashPassword(ownerPassword) : "",
+    },
+    googleUrl,
+    review: {
+      googleUrl,
+      texts,
+      poolSource: "template",
+      textsUpdatedAt: now,
+    },
+    menu: { sections: [] },
+    queue: { open: true, counter: 0, day: null },
+    qrs: [
+      {
+        id: `qr_${randomBytes(4).toString("hex")}`,
+        label: modules.menu && !modules.review ? "Menu counter" : "Main counter",
+        purpose: modules.review ? "review" : "menu",
+        createdAt: now,
+      },
+    ],
+  });
+
+  await saveBusiness(business);
+  await dbSet(`slug/${slug}`, id);
+  await dbSet(`owner/${ownerToken}`, id);
+  if (business.owner.email) await dbSet(`owneremail/${business.owner.email}`, id);
+
+  res.status(201).json({
+    restaurant: {
+      ...business,
+      stats: blankStats(),
+      qrs: business.qrs.map((qr) => ({ ...qr, stats: blankStats() })),
+      recent: [],
+      feedback: [],
+    },
+  });
+});
+
+app.post("/api/admin/restaurants/:id/qrs", requireAdmin, async (req, res) => {
+  const label =
+    typeof req.body?.label === "string" ? req.body.label.trim().slice(0, 60) : "";
+  const purpose = req.body?.purpose === "menu" ? "menu" : "review";
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  const qr = {
+    id: `qr_${randomBytes(4).toString("hex")}`,
+    label: label || `QR ${(business.qrs?.length ?? 0) + 1}`,
+    purpose,
+    createdAt: new Date().toISOString(),
+  };
+  const next = { ...business, qrs: [...(business.qrs || []), qr] };
+  await saveBusiness(next);
+
+  const summary = summarize(await readEvents(restEventPrefix(business.id)));
+  res.status(201).json({ restaurant: withAnalytics(next, summary), qr: { ...qr, stats: blankStats() } });
+});
+
+app.post("/api/admin/restaurants/:id/pool/refresh", requireAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+
+  // Cached pools can be old (e.g. generated before the AI key was added or
+  // while the AI call failed). Drop the cache and rebuild on demand.
+  await dbDel(`pool/${business.id}`);
+  const built = await buildReviewPool(business.name, business.address || "", business.type);
+  const next = { ...built, generatedAt: new Date().toISOString() };
+  await dbSet(`pool/${business.id}`, next);
+  const updated = await seedReviewTexts(business.id, next);
+
+  res.json({
+    pool: updated?.review.texts ?? next.byRating,
+    poolSource: next.source,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: DB-backed review texts                                       */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/admin/restaurants/:id/review-texts", requireAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  res.json({
+    texts: business.review.texts,
+    poolSource: business.review.poolSource,
+    updatedAt: business.review.textsUpdatedAt,
+  });
+});
+
+app.put("/api/admin/restaurants/:id/review-texts", requireAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  const texts = sanitizeReviewTexts(req.body?.texts ?? req.body ?? {});
+  const updated = await updateReviewTexts(business.id, texts, "manual");
+  res.json({ texts: updated.review.texts, poolSource: updated.review.poolSource });
+});
+
+app.post("/api/admin/restaurants/:id/review-texts/reset", requireAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  const built = await buildReviewPool(business.name, business.address || "", business.type);
+  const next = { ...built, generatedAt: new Date().toISOString() };
+  await dbSet(`pool/${business.id}`, next);
+  const updated = await seedReviewTexts(business.id, next);
+  res.json({ texts: updated.review.texts, poolSource: next.source });
+});
+
+app.delete("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+
+  // Remove the business document, its lookup keys and every analytics entry so
+  // a deleted client cannot keep inflating agency totals.
+  const keys = [
+    `rest/${business.id}`,
+    `slug/${business.slug}`,
+    `pool/${business.id}`,
+    business.ownerToken ? `owner/${business.ownerToken}` : "",
+    business.owner?.email ? `owneremail/${business.owner.email}` : "",
+  ].filter(Boolean);
+
+  for (const prefix of [restEventPrefix(business.id), `fb/${business.id}~`]) {
+    for (const key of await dbList(prefix)) keys.push(key);
+  }
+
+  for (const key of keys) await dbDel(key);
+
+  res.json({ ok: true, removed: keys.length });
+});
+
+/* ------------------------------------------------------------------ */
+/* Owner auth + dashboard                                              */
+/* ------------------------------------------------------------------ */
+
+app.post("/api/owner/login", rateLimit, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (!email || !password) {
+    res.status(400).json({ error: "Enter your email and password." });
+    return;
+  }
+  const business = await getBusinessByOwnerEmail(email);
+  if (!business || !verifyPassword(password, business.owner?.passHash)) {
+    res.status(401).json({ error: "Wrong email or password." });
+    return;
+  }
+  const token = signToken({ role: "owner", biz: business.id, exp: Date.now() + TOKEN_TTL_MS });
+  res.json({ token, restaurantId: business.id });
+});
+
+app.get("/api/owner", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+
+  const scope = eventScopeFromQuery(req);
+  const events = filterEventsByDate(
+    await readEvents(restEventPrefix(business.id)),
+    scope.from,
+    scope.to
+  );
+  const summary = summarize(events);
+  const view = withAnalytics(business, summary);
+  const hydrated = await hydrateReviews(events.slice(0, 24), 16);
+  const entries = await readEventEntries(events, 300);
+  const feedback = mergeFeedback(await readFeedback(business.id, 30), business.feedback);
+
+  const { owner: _owner, ownerToken: _ownerToken, ...safe } = view;
+  res.json({
+    restaurant: {
+      ...safe,
+      recent: mergeRecent(hydrated.map(toRecent), business.recent),
+      entries: entries.map(toRecent),
+      feedback,
+    },
+  });
+});
+
+app.get("/api/owner/review-texts", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  res.json({
+    texts: business.review.texts,
+    poolSource: business.review.poolSource,
+    updatedAt: business.review.textsUpdatedAt,
+  });
+});
+
+app.put("/api/owner/review-texts", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const texts = sanitizeReviewTexts(req.body?.texts ?? req.body ?? {});
+  const updated = await updateReviewTexts(business.id, texts, "owner");
+  res.json({ texts: updated.review.texts, poolSource: updated.review.poolSource });
+});
+
+app.post("/api/owner/review-texts/reset", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const built = await buildReviewPool(business.name, business.address || "", business.type);
+  const next = { ...built, generatedAt: new Date().toISOString() };
+  await dbSet(`pool/${business.id}`, next);
+  const updated = await seedReviewTexts(business.id, next);
+  res.json({ texts: updated.review.texts, poolSource: next.source });
+});
+
+/* ------------------------------------------------------------------ */
+/* Public review page                                                  */
+/* ------------------------------------------------------------------ */
+
+const poolBuilds = new Map();
+
+const REST_ID_RE = /^rest_[a-z0-9]+$/;
+
+function providedRestaurantId(value) {
+  const id = typeof value === "string" ? value.trim() : "";
+  return REST_ID_RE.test(id) ? id : "";
+}
+
+function hasTexts(texts) {
+  return ["1", "2", "3", "4", "5"].some(
+    (rating) => Array.isArray(texts?.[rating]) && texts[rating].length > 0
+  );
+}
+
+app.get("/api/public/restaurant/:slug", async (req, res) => {
+  // The `b` param carries the business id in every QR link. Blobs reads can lag
+  // right after a business is created, so it acts as a fallback when the slug
+  // mapping is not visible yet.
+  const fallbackId = providedRestaurantId(req.query.b);
+  const business =
+    (await getBusinessBySlug(req.params.slug, fallbackId)) ||
+    (fallbackId ? await getBusiness(fallbackId) : null);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (!business.modules.review) {
+    res.status(404).json({ error: "This business does not have the review page enabled." });
+    return;
+  }
+
+  let poolSource = business.review.poolSource;
+  let texts = business.review.texts;
+  if (!hasTexts(texts)) {
+    // If a crowd scans at once, only let one request build the pool per
+    // instance; the rest wait for the same promise instead of re-calling AI.
+    let pending = poolBuilds.get(business.id);
+    if (!pending) {
+      pending = (async () => {
+        const built = await buildReviewPool(business.name, business.address || "", business.type);
+        const next = { ...built, generatedAt: new Date().toISOString() };
+        await dbSet(`pool/${business.id}`, next);
+        await seedReviewTexts(business.id, next);
+        return next;
+      })().finally(() => poolBuilds.delete(business.id));
+      poolBuilds.set(business.id, pending);
+    }
+    const built = await pending;
+    texts = built.byRating;
+    poolSource = built.source;
+  }
+
+  res.json({
+    restaurant: {
+      id: business.id,
+      slug: business.slug,
+      name: business.name,
+      address: business.address,
+      googleUrl: business.review.googleUrl || business.googleUrl,
+      modules: business.modules,
+    },
+    pool: texts,
+    poolSource: poolSource || "curated",
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Events / analytics                                                  */
+/* ------------------------------------------------------------------ */
+
+const eventSchema = z.object({
+  slug: z.string().trim().min(1).max(80),
+  restaurantId: z.string().trim().max(60).optional().default(""),
+  qrId: z.string().trim().max(80).optional().default(""),
+  type: z.enum(["scan", "select", "push", "private", "rate"]),
+  rating: z.number().int().min(1).max(5).optional(),
+  review: z.string().trim().max(600).optional().default(""),
+  sessionId: z.string().trim().max(80).optional().default(""),
+  deviceId: z.string().trim().max(80).optional().default(""),
+  userAgent: z.string().trim().max(300).optional().default(""),
+  clicked: z.boolean().optional().default(false),
+});
+
+app.post("/api/events", eventLimit, async (req, res) => {
+  const parsed = eventSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Bad event." });
+    return;
+  }
+  const { slug, restaurantId, qrId, type, rating, review, sessionId, deviceId, userAgent, clicked } =
+    parsed.data;
+  // The id from the QR link lets us append the event with no lookup at all, so a
+  // scan is never dropped because a read lagged behind the business creation.
+  const directId = providedRestaurantId(restaurantId);
+  const restId = directId || (await dbGetRetry(`slug/${slug}`));
+  if (!restId) {
+    res.status(404).json({ error: "Restaurant not found." });
+    return;
+  }
+
+  await recordEvent(restId, {
+    type,
+    rating: rating ?? null,
+    qrId,
+    review,
+    sessionId,
+    deviceId,
+    ip: clientIp(req),
+    userAgent: clientUserAgent(req) || userAgent,
+    clicked,
+  });
+
+  res.status(201).json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Private feedback                                                    */
+/* ------------------------------------------------------------------ */
+
+const feedbackSchema = z.object({
+  slug: z.string().trim().min(1).max(80),
+  restaurantId: z.string().trim().max(60).optional().default(""),
+  qrId: z.string().trim().max(80).optional().default(""),
+  rating: z.number().int().min(1).max(5),
+  message: z.string().trim().min(2, "Feedback is too short.").max(1200),
+  consent: z.boolean().optional().default(false),
+  sessionId: z.string().trim().max(80).optional().default(""),
+  deviceId: z.string().trim().max(80).optional().default(""),
+  userAgent: z.string().trim().max(300).optional().default(""),
+});
+
+app.post("/api/feedback", eventLimit, async (req, res) => {
+  const parsed = feedbackSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please write a little more feedback." });
+    return;
+  }
+  const { slug, restaurantId, qrId, rating, message, consent, sessionId, deviceId, userAgent } =
+    parsed.data;
+  const directId = providedRestaurantId(restaurantId);
+  const restId = directId || (await dbGetRetry(`slug/${slug}`));
+  if (!restId) {
+    res.status(404).json({ error: "Restaurant not found." });
+    return;
+  }
+  const ip = clientIp(req);
+  const ua = clientUserAgent(req) || userAgent;
+
+  const entry = {
+    id: `fb_${randomBytes(6).toString("hex")}`,
+    ts: new Date().toISOString(),
+    rating,
+    message,
+    qrId: qrId || null,
+    consent,
+    ip,
+    deviceId: deviceId || null,
+    userAgent: ua,
+    sessionId: sessionId || null,
+  };
+
+  await recordFeedback(restId, entry);
+  await recordEvent(restId, {
+    type: "private",
+    rating,
+    qrId,
+    review: message,
+    sessionId,
+    deviceId,
+    ip,
+    userAgent: ua,
+    clicked: true,
+  });
+
+  res.status(201).json({ ok: true, id: entry.id });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: entries + migration                                          */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/admin/entries", requireAdmin, async (req, res) => {
+  const scope = eventScopeFromQuery(req);
+  const events = await scopedEvents(scope);
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+  const entries = await readEventEntries(events, limit);
+  res.json({ entries: entries.map(toRecent) });
+});
+
+app.post("/api/admin/migrate", requireAdmin, async (_req, res) => {
+  const result = await migrateAllBusinesses();
+  res.json({ ok: true, ...result, schemaVersion: 2 });
+});
+
+/* ------------------------------------------------------------------ */
+/* Public: digital menu                                                */
+/* ------------------------------------------------------------------ */
+
+function publicBusinessView(business) {
+  return {
+    id: business.id,
+    slug: business.slug,
+    name: business.name,
+    address: business.address,
+    type: business.type,
+  };
+}
+
+function activeMenuSections(business) {
+  return (business.menu?.sections ?? [])
+    .map((section) => ({
+      ...section,
+      items: (section.items ?? []).filter((item) => item.active !== false),
+    }))
+    .filter((section) => section.items.length > 0);
+}
+
+app.get("/api/public/menu/:slug", async (req, res) => {
+  const fallbackId = providedRestaurantId(req.query.b);
+  const business =
+    (await getBusinessBySlug(req.params.slug, fallbackId)) ||
+    (fallbackId ? await getBusiness(fallbackId) : null);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (!business.modules.menu) {
+    res.status(404).json({ error: "This business does not have a digital menu." });
+    return;
+  }
+  res.json({
+    restaurant: publicBusinessView(business),
+    sections: activeMenuSections(business),
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Media (menu photos)                                                 */
+/* ------------------------------------------------------------------ */
+
+const MEDIA_DATA_RE = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
+
+app.get("/api/media/:id", async (req, res) => {
+  const id = String(req.params.id || "");
+  if (!/^img_[a-z0-9]{6,40}$/.test(id)) {
+    res.status(404).json({ error: "Not found." });
+    return;
+  }
+  const media = await dbGetRetry(`media/${id}`, 2, 80);
+  if (!media || typeof media.data !== "string") {
+    res.status(404).json({ error: "Not found." });
+    return;
+  }
+  res.set("Content-Type", media.type || "image/jpeg");
+  res.set("Cache-Control", "public, max-age=31536000, immutable");
+  res.send(Buffer.from(media.data, "base64"));
+});
+
+/* ------------------------------------------------------------------ */
+/* Owner: menu management                                              */
+/* ------------------------------------------------------------------ */
+
+function cleanId(value, prefix) {
+  const raw = typeof value === "string" ? value.trim() : "";
+  return /^[A-Za-z0-9_-]{1,40}$/.test(raw) ? raw : `${prefix}_${randomBytes(4).toString("hex")}`;
+}
+
+function cleanStr(value, max) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function sanitizeMenuSections(input) {
+  if (!Array.isArray(input)) return [];
+  return input.slice(0, 25).map((section, si) => ({
+    id: cleanId(section?.id, "sec"),
+    name: cleanStr(section?.name, 60) || `Section ${si + 1}`,
+    items: (Array.isArray(section?.items) ? section.items : [])
+      .slice(0, 100)
+      .map((item) => ({
+        id: cleanId(item?.id, "itm"),
+        name: cleanStr(item?.name, 90),
+        price: cleanStr(item?.price, 24),
+        description: cleanStr(item?.description, 280),
+        image:
+          typeof item?.image === "string" &&
+          (/^\/api\/media\/[A-Za-z0-9_]+$/.test(item.image) ||
+            /^https:\/\//i.test(item.image))
+            ? item.image.slice(0, 500)
+            : null,
+        active: item?.active !== false,
+      }))
+      .filter((item) => item.name.length > 0),
+  }));
+}
+
+app.get("/api/owner/menu", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  res.json({
+    restaurant: publicBusinessView(business),
+    sections: business.menu?.sections ?? [],
+    updatedAt: business.menu?.updatedAt ?? null,
+  });
+});
+
+app.put("/api/owner/menu", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const sections = sanitizeMenuSections(req.body?.sections);
+  const updated = await saveBusiness({
+    ...business,
+    menu: { sections, updatedAt: new Date().toISOString() },
+  });
+  res.json({
+    restaurant: publicBusinessView(updated),
+    sections: updated.menu.sections,
+    updatedAt: updated.menu.updatedAt,
+  });
+});
+
+app.post(
+  "/api/owner/menu/image",
+  express.json({ limit: "3mb" }),
+  async (req, res) => {
+    const business = await resolveOwnerBusiness(req);
+    if (!business) {
+      res.status(401).json({ error: "Missing or invalid access token." });
+      return;
+    }
+    const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
+    const match = MEDIA_DATA_RE.exec(dataUrl);
+    if (!match) {
+      res.status(400).json({ error: "Upload a PNG, JPG or WebP image." });
+      return;
+    }
+    const [, type, data] = match;
+    if (data.length > 900_000) {
+      res.status(413).json({ error: "Image is still too large. Try a smaller photo." });
+      return;
+    }
+    const id = `img_${randomBytes(6).toString("hex")}`;
+    await dbSet(`media/${id}`, { type, data, businessId: business.id, ts: Date.now() });
+    res.status(201).json({ url: `/api/media/${id}` });
+  }
+);
+
+/* ------------------------------------------------------------------ */
+/* Public: salon queue                                                 */
+/* ------------------------------------------------------------------ */
+
+const QUEUE_TZ = process.env.QUEUE_TZ || "Asia/Kolkata";
+
+function queueToday() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: QUEUE_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function queuePrefix(businessId) {
+  return `queue/${businessId}~`;
+}
+
+async function readQueueEntries(businessId, day = queueToday()) {
+  const keys = await dbList(queuePrefix(businessId));
+  const entries = [];
+  for (const key of keys) {
+    // eslint-disable-next-line no-await-in-loop
+    const entry = await dbGet(key);
+    if (entry && entry.day === day) entries.push(entry);
+  }
+  entries.sort((a, b) => a.token - b.token || String(a.id).localeCompare(String(b.id)));
+  return entries;
+}
+
+async function saveQueueEntry(businessId, entry) {
+  const ts = String(entry.joinedAtMs || Date.now()).padStart(15, "0");
+  await dbSet(`${queuePrefix(businessId)}${ts}~${entry.id}`, entry);
+  return entry;
+}
+
+/* ------------------------------------------------------------------ */
+/* Queue OTP                                                           */
+/* ------------------------------------------------------------------ */
+
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_COOLDOWN_MS = 30 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+function queuePhone(value) {
+  const digits = String(value || "").replace(/[^\d]/g, "");
+  return digits.length > 10 ? digits.slice(-10) : digits.replace(/^0+/, "");
+}
+
+function otpStoreKey(businessId, phone) {
+  const phoneHash = createHash("sha256").update(phone).digest("hex").slice(0, 24);
+  return `otp/${businessId}~${phoneHash}`;
+}
+
+function otpCodeHash(businessId, phone, code) {
+  return createHmac("sha256", AUTH_SECRET)
+    .update(`${businessId}:${phone}:${code}`)
+    .digest("hex");
+}
+
+async function verifyQueueOtp(businessId, phone, rawCode) {
+  const key = otpStoreKey(businessId, phone);
+  const record = await dbGet(key);
+  if (!record) return { ok: false, error: "Request a fresh code first." };
+  if (Date.now() > Number(record.expiresAt)) {
+    await dbDel(key);
+    return { ok: false, error: "That code has expired. Request a new one." };
+  }
+  const code = String(rawCode || "").replace(/[^\d]/g, "");
+  if (code.length < 4) return { ok: false, error: "Enter the code we sent you." };
+
+  const expected = Buffer.from(otpCodeHash(businessId, phone, code), "hex");
+  const stored = Buffer.from(String(record.hash || ""), "hex");
+  const matches =
+    expected.length === stored.length && expected.length > 0 && timingSafeEqual(expected, stored);
+
+  if (!matches) {
+    const attempts = Number(record.attempts || 0) + 1;
+    if (attempts >= OTP_MAX_ATTEMPTS) {
+      await dbDel(key);
+      return { ok: false, error: "Too many wrong codes. Request a new one." };
+    }
+    await dbSet(key, { ...record, attempts });
+    return { ok: false, error: "That code is not correct. Try again." };
+  }
+
+  await dbDel(key);
+  return { ok: true };
+}
+
+
+function queueSnapshot(business, entries, entryId) {
+  const current = entries.find((entry) => entry.status === "serving") ?? null;
+  const waitingList = entries.filter((entry) => entry.status === "waiting");
+  const mine = entryId ? entries.find((entry) => entry.id === entryId) ?? null : null;
+  let ahead = 0;
+  if (mine?.status === "waiting") {
+    ahead = waitingList.filter((entry) => entry.token < mine.token).length + (current ? 1 : 0);
+  } else if (mine?.status === "serving") {
+    ahead = 0;
+  }
+  const previous = entries
+    .filter((entry) => entry.status === "done" || entry.status === "skipped")
+    .slice(-5)
+    .reverse();
+  return {
+    restaurant: publicBusinessView(business),
+    day: queueToday(),
+    open: business.queue?.open !== false,
+    otp: { required: otpRequired(), mode: queueOtpMode() },
+    current,
+    waiting: waitingList.length,
+    total: entries.length,
+    entry: mine,
+    ahead,
+    previous,
+  };
+}
+
+/* Queue-turn notifications live in server/notify.js so the channel list can be
+ * swapped (webhook / Telegram / SMS / WhatsApp) with env vars alone. */
+
+
+app.get("/api/public/queue/:slug", async (req, res) => {
+  const fallbackId = providedRestaurantId(req.query.b);
+  const business =
+    (await getBusinessBySlug(req.params.slug, fallbackId)) ||
+    (fallbackId ? await getBusiness(fallbackId) : null);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (!business.modules.queue) {
+    res.status(404).json({ error: "This business does not have a queue." });
+    return;
+  }
+  const entryId = typeof req.query.entry === "string" ? req.query.entry.trim().slice(0, 60) : "";
+  const entries = await readQueueEntries(business.id);
+  res.json(queueSnapshot(business, entries, entryId));
+});
+
+const queueOtpSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .min(10, "Please enter a valid mobile number.")
+    .max(18)
+    .regex(/^[0-9+\-\s()]+$/, "Please enter a valid mobile number."),
+});
+
+app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
+  const parsed = queueOtpSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please enter a valid mobile number." });
+    return;
+  }
+  const business = await getBusinessBySlug(req.params.slug, providedRestaurantId(req.body?.b));
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (!business.modules.queue) {
+    res.status(404).json({ error: "This business does not have a queue." });
+    return;
+  }
+  if (business.queue?.open === false) {
+    res.status(409).json({ error: "The queue is paused right now. Please ask the staff." });
+    return;
+  }
+
+  const mode = queueOtpMode();
+  if (mode === "off") {
+    // Verification disabled: the customer can join with just a number.
+    res.json({ required: false, mode });
+    return;
+  }
+
+  const phone = queuePhone(parsed.data.phone);
+  if (phone.length < 10) {
+    res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+    return;
+  }
+
+  const key = otpStoreKey(business.id, phone);
+  const existing = await dbGet(key);
+  if (existing && Date.now() - Number(existing.sentAt || 0) < OTP_COOLDOWN_MS) {
+    const wait = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - Number(existing.sentAt || 0))) / 1000);
+    res.status(429).json({ error: `Please wait ${wait}s before requesting another code.` });
+    return;
+  }
+
+  // Uniform 6-digit code (no modulo bias).
+  const code = String(randomInt(100000, 1000000));
+  const record = {
+    id: `otp_${randomBytes(4).toString("hex")}`,
+    hash: otpCodeHash(business.id, phone, code),
+    expiresAt: Date.now() + OTP_TTL_MS,
+    attempts: 0,
+    sentAt: Date.now(),
+    channel: mode === "dev" ? "dev" : "pending",
+  };
+
+  if (mode === "dev") {
+    await dbSet(key, record);
+    res.json({ required: true, mode, devCode: code, channel: "dev" });
+    return;
+  }
+
+  const delivery = await deliverOtp(phone, code, business.name);
+  if (!delivery.sent) {
+    res.status(502).json({
+      error: "We could not send the code right now. Please ask the staff to add you.",
+    });
+    return;
+  }
+  await dbSet(key, { ...record, channel: delivery.channel });
+  res.json({ required: true, mode, channel: delivery.channel });
+});
+
+const queueJoinSchema = z.object({
+  name: z.string().trim().max(60).optional().default(""),
+  phone: z
+    .string()
+    .trim()
+    .min(10, "Please enter a valid mobile number.")
+    .max(18)
+    .regex(/^[0-9+\-\s()]+$/, "Please enter a valid mobile number."),
+  code: z.string().trim().max(10).optional().default(""),
+});
+
+app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
+  const parsed = queueJoinSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please enter a valid mobile number." });
+    return;
+  }
+  const business = await getBusinessBySlug(req.params.slug, providedRestaurantId(req.body?.b));
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (!business.modules.queue) {
+    res.status(404).json({ error: "This business does not have a queue." });
+    return;
+  }
+  if (business.queue?.open === false) {
+    res.status(409).json({ error: "The queue is paused right now. Please ask the staff." });
+    return;
+  }
+
+  const entries = await readQueueEntries(business.id);
+  const digits = parsed.data.phone.replace(/[^\d]/g, "").slice(0, 15);
+
+  if (otpRequired()) {
+    const verified = await verifyQueueOtp(business.id, queuePhone(parsed.data.phone), parsed.data.code);
+    if (!verified.ok) {
+      res.status(400).json({ error: verified.error });
+      return;
+    }
+  }
+
+  const duplicate = entries.find(
+    (entry) =>
+      entry.phone === digits &&
+      (entry.status === "waiting" || entry.status === "serving")
+  );
+  if (duplicate) {
+    res.status(200).json({ entry: duplicate, duplicate: true });
+    return;
+  }
+
+  const token = entries.reduce((max, entry) => Math.max(max, Number(entry.token) || 0), 0) + 1;
+  const now = Date.now();
+  const entry = {
+    id: `qe_${randomBytes(5).toString("hex")}`,
+    token,
+    name: parsed.data.name,
+    phone: digits,
+    status: "waiting",
+    joinedAt: new Date(now).toISOString(),
+    joinedAtMs: now,
+    calledAt: null,
+    day: queueToday(),
+  };
+  await saveQueueEntry(business.id, entry);
+  res.status(201).json({ entry });
+});
+
+/* ------------------------------------------------------------------ */
+/* Owner: queue controls                                               */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/owner/queue", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const entries = await readQueueEntries(business.id);
+  const waitingList = entries.filter((entry) => entry.status === "waiting");
+  const doneList = entries
+    .filter((entry) => entry.status === "done" || entry.status === "skipped")
+    .slice()
+    .reverse();
+  res.json({
+    restaurant: publicBusinessView(business),
+    day: queueToday(),
+    open: business.queue?.open !== false,
+    current: entries.find((entry) => entry.status === "serving") ?? null,
+    waiting: waitingList,
+    done: doneList,
+    stats: {
+      waiting: waitingList.length,
+      served: doneList.filter((entry) => entry.status === "done").length,
+      skipped: doneList.filter((entry) => entry.status === "skipped").length,
+      total: entries.length,
+    },
+  });
+});
+
+function findQueueEntry(entries, id) {
+  return entries.find((entry) => entry.id === id) ?? null;
+}
+
+app.post("/api/owner/queue/next", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const entries = await readQueueEntries(business.id);
+  const serving = entries.find((entry) => entry.status === "serving");
+  if (serving) {
+    serving.status = "done";
+    serving.finishedAt = new Date().toISOString();
+    await saveQueueEntry(business.id, serving);
+  }
+  const nextEntry = entries.find((entry) => entry.status === "waiting");
+  if (nextEntry) {
+    nextEntry.status = "serving";
+    nextEntry.calledAt = new Date().toISOString();
+    await saveQueueEntry(business.id, nextEntry);
+  }
+  const after = await readQueueEntries(business.id);
+  await notifyQueueTurn(business, after);
+  res.json({
+    current: nextEntry ?? null,
+    waiting: after.filter((entry) => entry.status === "waiting"),
+  });
+});
+
+app.post("/api/owner/queue/:entryId/:action", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const action = req.params.action;
+  if (!["done", "skip", "recall"].includes(action)) {
+    res.status(400).json({ error: "Unknown queue action." });
+    return;
+  }
+  const entries = await readQueueEntries(business.id);
+  const entry = findQueueEntry(entries, req.params.entryId);
+  if (!entry) {
+    res.status(404).json({ error: "Queue entry not found." });
+    return;
+  }
+  if (action === "recall") {
+    for (const other of entries) {
+      if (other.status === "serving" && other.id !== entry.id) other.status = "done";
+    }
+    entry.status = "serving";
+    entry.calledAt = new Date().toISOString();
+  } else {
+    entry.status = action === "done" ? "done" : "skipped";
+    entry.finishedAt = new Date().toISOString();
+  }
+  await saveQueueEntry(business.id, entry);
+  const after = await readQueueEntries(business.id);
+  res.json({
+    ok: true,
+    entry,
+    current: after.find((item) => item.status === "serving") ?? null,
+    waiting: after.filter((item) => item.status === "waiting"),
+  });
+});
+
+app.post("/api/owner/queue/reset", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const keys = await dbList(queuePrefix(business.id));
+  for (const key of keys) await dbDel(key);
+  res.json({ ok: true, removed: keys.length, day: queueToday() });
+});
+
+app.post("/api/owner/queue/open", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const open = req.body?.open !== false;
+  const updated = await saveBusiness({
+    ...business,
+    queue: { ...business.queue, open },
+  });
+  res.json({ ok: true, open: updated.queue.open });
+});
+
+/* ------------------------------------------------------------------ */
+/* Leads (existing)                                                    */
+/* ------------------------------------------------------------------ */
 
 const leadSchema = z.object({
   name: z.string().trim().min(2, "Please enter your name.").max(80),
@@ -30,58 +1524,6 @@ const leadSchema = z.object({
     .optional()
     .default(""),
   tools: z.array(z.string().trim().max(80)).max(20).optional().default([]),
-});
-
-const hits = new Map();
-const WINDOW_MS = 60_000;
-const MAX_REQUESTS = 8;
-
-function rateLimit(req, res, next) {
-  const forwarded = req.headers["x-nf-client-connection-ip"] ?? req.headers["x-forwarded-for"];
-  const ip =
-    (typeof forwarded === "string" ? forwarded.split(",")[0] : "")?.trim() ||
-    req.socket.remoteAddress ||
-    "unknown";
-  const now = Date.now();
-  const entry = hits.get(ip) ?? { count: 0, reset: now + WINDOW_MS };
-  if (now > entry.reset) {
-    entry.count = 0;
-    entry.reset = now + WINDOW_MS;
-  }
-  entry.count += 1;
-  hits.set(ip, entry);
-  if (hits.size > 5000) hits.clear();
-  if (entry.count > MAX_REQUESTS) {
-    res
-      .set("Retry-After", String(Math.max(1, Math.ceil((entry.reset - now) / 1000))))
-      .status(429)
-      .json({ error: "Too many requests. Please try again in a minute." });
-    return;
-  }
-  next();
-}
-
-let leadCount = 0;
-const startedAt = Date.now();
-
-app.get("/api/health", async (_req, res) => {
-  let leads = leadCount;
-  let storage = "memory";
-  if (typeof app.locals.countLeads === "function") {
-    try {
-      leads = await app.locals.countLeads();
-      storage = "blobs";
-    } catch {
-      storage = "memory-fallback";
-    }
-  }
-  res.json({
-    ok: true,
-    service: "silveri-connect-api",
-    leads,
-    storage,
-    uptime: Math.round((Date.now() - startedAt) / 1000),
-  });
 });
 
 app.post("/api/lead", rateLimit, async (req, res) => {
@@ -130,3 +1572,7 @@ app.post("/api/lead", rateLimit, async (req, res) => {
 app.use((_req, res) => {
   res.status(404).json({ error: "Not found." });
 });
+
+
+
+

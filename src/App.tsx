@@ -18,7 +18,14 @@ import { StartCTA } from "./components/StartCTA";
 import { Footer } from "./components/Footer";
 import { MobileNav } from "./components/MobileNav";
 import { ReviewStudio } from "./components/ReviewStudio";
-import { ReviewPage, shouldShowReviewPage } from "./components/ReviewPage";
+import { ReviewPage } from "./components/ReviewPage";
+import { AdminPage } from "./components/product/AdminPage";
+import { OwnerPage } from "./components/product/OwnerPage";
+import { OwnerLoginPage } from "./components/product/OwnerLoginPage";
+import { PublicReviewPage } from "./components/product/PublicReviewPage";
+import { PublicMenuPage } from "./components/product/PublicMenuPage";
+import { PublicQueuePage } from "./components/product/PublicQueuePage";
+import { parseRoute } from "./lib/routes";
 
 function ScrollProgress() {
   const { scrollYProgress } = useScroll();
@@ -37,18 +44,50 @@ function ScrollProgress() {
 }
 
 export default function App() {
-  const [hash, setHash] = useState(() =>
-    typeof window === "undefined" ? "" : window.location.hash
-  );
+  const [location, setLocation] = useState(() => ({
+    pathname: typeof window === "undefined" ? "/" : window.location.pathname,
+    hash: typeof window === "undefined" ? "" : window.location.hash,
+  }));
 
   useEffect(() => {
-    const onHash = () => setHash(window.location.hash);
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    const sync = () =>
+      setLocation({ pathname: window.location.pathname, hash: window.location.hash });
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("hashchange", sync);
+    };
   }, []);
 
-  if (shouldShowReviewPage(hash)) {
-    return <ReviewPage initialHash={hash} />;
+  const route = parseRoute(location.pathname, location.hash);
+
+  if (route.name === "legacy-review") {
+    return <ReviewPage initialHash={location.hash} />;
+  }
+  if (route.name === "admin") {
+    return <AdminPage />;
+  }
+  if (route.name === "owner-login") {
+    return <OwnerLoginPage />;
+  }
+  if (route.name === "owner") {
+    return <OwnerPage token={route.token} />;
+  }
+  if (route.name === "review") {
+    return (
+      <PublicReviewPage
+        slug={route.slug}
+        qrId={route.qrId}
+        restaurantId={route.restaurantId}
+      />
+    );
+  }
+  if (route.name === "menu") {
+    return <PublicMenuPage slug={route.slug} />;
+  }
+  if (route.name === "queue") {
+    return <PublicQueuePage slug={route.slug} />;
   }
 
   return (

@@ -1,0 +1,382 @@
+import { useCallback, useEffect, useState } from "react";
+import clsx from "clsx";
+import {
+  ChevronDown,
+  ImagePlus,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+} from "lucide-react";
+import {
+  getOwnerMenu,
+  saveOwnerMenu,
+  uploadMenuImage,
+  type MenuSection,
+} from "../../../lib/app-api";
+
+/** Compress a photo in the browser so a menu full of images still loads fast. */
+async function compressImage(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read that image."));
+    reader.readAsDataURL(file);
+  });
+
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Could not read that image."));
+    img.src = dataUrl;
+  });
+
+  const max = 900;
+  const scale = Math.min(1, max / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return dataUrl;
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.72);
+}
+
+function newId(prefix: string): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function MenuManager({ credential }: { credential: string }) {
+  const [sections, setSections] = useState<MenuSection[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [openSection, setOpenSection] = useState("");
+  const [uploading, setUploading] = useState("");
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await getOwnerMenu(credential);
+      setSections(data.sections ?? []);
+      setOpenSection(data.sections?.[0]?.id ?? "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load the menu.");
+    } finally {
+      setBusy(false);
+    }
+  }, [credential]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const addSection = () => {
+    const section: MenuSection = { id: newId("sec"), name: "New section", items: [] };
+    setSections((prev) => [...prev, section]);
+    setOpenSection(section.id);
+    setMessage("");
+  };
+
+  const removeSection = (id: string) => {
+    if (!window.confirm("Remove this section and all its items?")) return;
+    setSections((prev) => prev.filter((section) => section.id !== id));
+    setMessage("");
+  };
+
+  const patchSection = (id: string, patch: Partial<MenuSection>) => {
+    setSections((prev) =>
+      prev.map((section) => (section.id === id ? { ...section, ...patch } : section))
+    );
+    setMessage("");
+  };
+
+  const addItem = (sectionId: string) => {
+    setSections((prev) =>
+      prev.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              items: [
+                ...section.items,
+                { id: newId("itm"), name: "", price: "", description: "", image: null, active: true },
+              ],
+            }
+          : section
+      )
+    );
+    setMessage("");
+  };
+
+  const patchItem = (sectionId: string, itemId: string, patch: Record<string, unknown>) => {
+    setSections((prev) =>
+      prev.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              items: section.items.map((item) =>
+                item.id === itemId ? { ...item, ...patch } : item
+              ),
+            }
+          : section
+      )
+    );
+    setMessage("");
+  };
+
+  const removeItem = (sectionId: string, itemId: string) => {
+    setSections((prev) =>
+      prev.map((section) =>
+        section.id === sectionId
+          ? { ...section, items: section.items.filter((item) => item.id !== itemId) }
+          : section
+      )
+    );
+    setMessage("");
+  };
+
+  const uploadPhoto = async (sectionId: string, itemId: string, file: File | null) => {
+    if (!file) return;
+    setUploading(itemId);
+    setError("");
+    try {
+      const dataUrl = await compressImage(file);
+      const { url } = await uploadMenuImage(credential, dataUrl);
+      patchItem(sectionId, itemId, { image: url });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload that photo.");
+    } finally {
+      setUploading("");
+    }
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await saveOwnerMenu(credential, sections);
+      setSections(data.sections ?? []);
+      setMessage("Menu saved. The public page shows active items only.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the menu.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (busy) {
+    return (
+      <div className="flex items-center gap-2 py-6 text-[12px] text-silver-400">
+        <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+        Loading your menu…
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11.5px] text-silver-500">
+          Sections and items appear on the public menu page. Toggle an item off to hide it without
+          deleting it.
+        </p>
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
+          >
+            <RefreshCw className="h-3 w-3" aria-hidden="true" /> Reload
+          </button>
+          <button
+            type="button"
+            onClick={addSection}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15"
+          >
+            <Plus className="h-3 w-3" aria-hidden="true" /> Section
+          </button>
+        </div>
+      </div>
+
+      {sections.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[12px] text-silver-500">
+          No sections yet. Add one, then add items with a photo, name and price.
+        </p>
+      ) : null}
+
+      {sections.map((section) => {
+        const open = openSection === section.id;
+        return (
+          <section key={section.id} className="rounded-2xl border border-white/10 bg-ink-900/60">
+            <div className="flex items-center gap-2 p-2.5">
+              <button
+                type="button"
+                onClick={() => setOpenSection(open ? "" : section.id)}
+                aria-expanded={open}
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 text-silver-400 hover:text-amber-300"
+              >
+                <ChevronDown
+                  className={clsx("h-4 w-4 transition", open && "rotate-180")}
+                  aria-hidden="true"
+                />
+              </button>
+              <input
+                value={section.name}
+                onChange={(event) => patchSection(section.id, { name: event.target.value })}
+                maxLength={60}
+                aria-label="Section name"
+                className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] font-semibold text-white focus:border-amber-500/50 focus:outline-none"
+              />
+              <span className="shrink-0 text-[10.5px] text-silver-500">{section.items.length} items</span>
+              <button
+                type="button"
+                onClick={() => removeSection(section.id)}
+                aria-label="Remove section"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-red-500/20 text-red-300/80 hover:border-red-500/40 hover:bg-red-500/10"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            {open ? (
+              <div className="border-t border-white/[0.08] p-2.5">
+                <ul className="space-y-2">
+                  {section.items.map((item) => (
+                    <li
+                      key={item.id}
+                      className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-2"
+                    >
+                      <div className="flex items-start gap-2">
+                        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.03]">
+                          {item.image ? (
+                            <img
+                              src={item.image}
+                              alt={item.name || "Item photo"}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span className="grid h-full w-full place-items-center text-silver-600">
+                              <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                            </span>
+                          )}
+                          {uploading === item.id ? (
+                            <span className="absolute inset-0 grid place-items-center bg-black/60">
+                              <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+                            </span>
+                          ) : null}
+                          <label className="absolute inset-x-0 bottom-0 cursor-pointer bg-black/60 py-0.5 text-center text-[8.5px] font-semibold uppercase tracking-wide text-silver-200">
+                            Photo
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={(event) => {
+                                void uploadPhoto(section.id, item.id, event.target.files?.[0] ?? null);
+                                event.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex gap-1.5">
+                            <input
+                              value={item.name}
+                              onChange={(event) =>
+                                patchItem(section.id, item.id, { name: event.target.value })
+                              }
+                              placeholder="Item name"
+                              maxLength={90}
+                              className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                            />
+                            <input
+                              value={item.price}
+                              onChange={(event) =>
+                                patchItem(section.id, item.id, { price: event.target.value })
+                              }
+                              placeholder="₹199"
+                              maxLength={24}
+                              className="min-h-[34px] w-20 shrink-0 rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                            />
+                          </div>
+                          <input
+                            value={item.description ?? ""}
+                            onChange={(event) =>
+                              patchItem(section.id, item.id, { description: event.target.value })
+                            }
+                            placeholder="Short description (optional)"
+                            maxLength={280}
+                            className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="flex shrink-0 flex-col items-center gap-1.5">
+                          <label className="flex cursor-pointer items-center gap-1 text-[9.5px] font-semibold text-silver-400">
+                            <input
+                              type="checkbox"
+                              checked={item.active !== false}
+                              onChange={(event) =>
+                                patchItem(section.id, item.id, { active: event.target.checked })
+                              }
+                              className="h-3 w-3 accent-amber-500"
+                            />
+                            On
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => removeItem(section.id, item.id)}
+                            aria-label="Remove item"
+                            className="grid h-7 w-7 place-items-center rounded-md border border-red-500/20 text-red-300/80 hover:border-red-500/40 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <button
+                  type="button"
+                  onClick={() => addItem(section.id)}
+                  className="mt-2 inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" /> Add item
+                </button>
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+
+      {error ? (
+        <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+          {error}
+        </p>
+      ) : null}
+      {message ? (
+        <p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1.5 text-[11px] text-emerald-200">
+          {message}
+        </p>
+      ) : null}
+
+      <button
+        type="button"
+        onClick={() => void save()}
+        disabled={saving}
+        className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+      >
+        {saving ? (
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <Save className="h-4 w-4" aria-hidden="true" />
+        )}
+        {saving ? "Saving…" : "Save menu"}
+      </button>
+    </div>
+  );
+}

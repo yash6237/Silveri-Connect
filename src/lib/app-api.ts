@@ -1,0 +1,674 @@
+export type RatingValue = 1 | 2 | 3 | 4 | 5;
+
+export type Stats = {
+  scans: number;
+  selects: number;
+  pushes: number;
+  private: number;
+  clicks: number;
+  byRating: Record<string, number>;
+};
+
+export type QrRecord = {
+  id: string;
+  label: string;
+  purpose?: "review" | "menu";
+  createdAt: string;
+  stats: Stats;
+};
+
+export type RecentEvent = {
+  ts: string;
+  type: string;
+  rating: number | null;
+  review?: string | null;
+  qrId: string | null;
+  restaurantId?: string | null;
+  ip?: string | null;
+  ipHash?: string | null;
+  deviceId?: string | null;
+  userAgent?: string | null;
+  clicked?: boolean;
+  sessionId?: string | null;
+};
+
+export type FeedbackEntry = {
+  id: string;
+  ts: string;
+  rating: number;
+  message: string;
+  qrId: string | null;
+  consent?: boolean;
+  ip?: string | null;
+  ipHash?: string | null;
+  deviceId?: string | null;
+  userAgent?: string | null;
+  sessionId?: string | null;
+};
+
+export type ReviewTexts = Record<string, string[]>;
+
+export type BusinessModules = {
+  review: boolean;
+  menu: boolean;
+  queue: boolean;
+};
+
+export type MenuItem = {
+  id: string;
+  name: string;
+  price: string;
+  description?: string;
+  image?: string | null;
+  active: boolean;
+};
+
+export type MenuSection = {
+  id: string;
+  name: string;
+  items: MenuItem[];
+};
+
+export type Restaurant = {
+  id: string;
+  slug: string;
+  name: string;
+  address: string;
+  googleUrl: string;
+  type?: "restaurant" | "salon" | "shop";
+  modules?: BusinessModules;
+  ownerToken?: string;
+  owner?: { email?: string };
+  review?: {
+    googleUrl: string;
+    texts: ReviewTexts;
+    poolSource?: string | null;
+    textsUpdatedAt?: string | null;
+  };
+  menu?: { sections: MenuSection[]; updatedAt?: string | null };
+  queue?: { open: boolean; counter: number; day: string | null };
+  createdAt: string;
+  stats: Stats;
+  qrs: QrRecord[];
+  recent: RecentEvent[];
+  entries?: RecentEvent[];
+  feedback?: FeedbackEntry[];
+};
+
+export type PublicRestaurant = {
+  restaurant: {
+    id: string;
+    slug: string;
+    name: string;
+    address: string;
+    googleUrl: string;
+    modules?: BusinessModules;
+  };
+  pool: ReviewTexts;
+  poolSource: string;
+};
+
+export type MenuPayload = {
+  restaurant: {
+    id: string;
+    slug: string;
+    name: string;
+    address: string;
+    type?: string;
+  };
+  sections: MenuSection[];
+};
+
+export type QueueEntry = {
+  id: string;
+  token: number;
+  name: string;
+  phone: string;
+  status: "waiting" | "serving" | "done" | "skipped";
+  joinedAt: string;
+  calledAt?: string | null;
+};
+
+export type QueueSnapshot = {
+  restaurant: { id: string; slug: string; name: string; address: string };
+  day: string;
+  open: boolean;
+  otp: { required: boolean; mode: string };
+  current: QueueEntry | null;
+  waiting: number;
+  total: number;
+  entry: QueueEntry | null;
+  ahead: number;
+  previous: QueueEntry[];
+};
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const message =
+      (data && typeof data === "object" && "error" in data && String((data as { error: unknown }).error)) ||
+      `Request failed (${res.status})`;
+    throw new Error(message);
+  }
+  return data as T;
+}
+
+function randomId(): string {
+  try {
+    if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  } catch {
+    /* ignore */
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+}
+
+export function getDeviceId(): string {
+  try {
+    const key = "silveri_device_id";
+    let value = localStorage.getItem(key);
+    if (!value) {
+      value = randomId();
+      localStorage.setItem(key, value);
+    }
+    return value;
+  } catch {
+    return "anon";
+  }
+}
+
+export function getSessionId(): string {
+  try {
+    const key = "silveri_session_id";
+    let value = sessionStorage.getItem(key);
+    if (!value) {
+      value = randomId();
+      sessionStorage.setItem(key, value);
+    }
+    return value;
+  } catch {
+    return "anon";
+  }
+}
+
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall through */
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function ownerHeaders(credential: string): Record<string, string> {
+  // Signed session tokens contain a dot; legacy access links do not.
+  return credential.includes(".") ? { Authorization: `Bearer ${credential}` } : {};
+}
+
+function ownerQuery(credential: string): string {
+  return credential.includes(".") ? "" : `?token=${encodeURIComponent(credential)}`;
+}
+
+export async function adminLogin(password: string): Promise<{ token: string }> {
+  return api<{ token: string }>("/admin/login", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+}
+
+export async function listRestaurants(
+  token: string,
+  filters?: { restaurantId?: string; from?: string; to?: string }
+): Promise<Restaurant[]> {
+  const params = new URLSearchParams();
+  if (filters?.restaurantId) params.set("restaurantId", filters.restaurantId);
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const data = await api<{ restaurants: Restaurant[] }>(`/admin/restaurants${query}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return data.restaurants;
+}
+
+export async function createRestaurant(
+  token: string,
+  input: {
+    name: string;
+    address: string;
+    googleUrl: string;
+    type?: "restaurant" | "salon" | "shop";
+    modules?: Partial<BusinessModules>;
+    ownerEmail?: string;
+    ownerPassword?: string;
+  }
+): Promise<Restaurant> {
+  const data = await api<{ restaurant: Restaurant }>("/admin/restaurants", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  });
+  return data.restaurant;
+}
+
+export async function addQr(
+  token: string,
+  id: string,
+  label: string,
+  purpose: "review" | "menu" = "review"
+): Promise<Restaurant> {
+  const data = await api<{ restaurant: Restaurant }>(`/admin/restaurants/${id}/qrs`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ label, purpose }),
+  });
+  return data.restaurant;
+}
+
+export async function refreshPool(
+  token: string,
+  id: string
+): Promise<{ pool: ReviewTexts; poolSource: string }> {
+  return api<{ pool: ReviewTexts; poolSource: string }>(
+    `/admin/restaurants/${id}/pool/refresh`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+}
+
+export async function deleteRestaurant(token: string, id: string): Promise<void> {
+  await api<{ ok: boolean }>(`/admin/restaurants/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function migrateBusinesses(token: string): Promise<void> {
+  await api<{ ok: boolean }>("/admin/migrate", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Review texts                                                        */
+/* ------------------------------------------------------------------ */
+
+export async function getReviewTextsAdmin(
+  token: string,
+  id: string
+): Promise<{ texts: ReviewTexts; poolSource: string | null }> {
+  return api(`/admin/restaurants/${id}/review-texts`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function saveReviewTextsAdmin(
+  token: string,
+  id: string,
+  texts: ReviewTexts
+): Promise<{ texts: ReviewTexts; poolSource: string | null }> {
+  return api(`/admin/restaurants/${id}/review-texts`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ texts }),
+  });
+}
+
+export async function resetReviewTextsAdmin(
+  token: string,
+  id: string
+): Promise<{ texts: ReviewTexts; poolSource: string | null }> {
+  return api(`/admin/restaurants/${id}/review-texts/reset`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function getReviewTextsOwner(
+  credential: string
+): Promise<{ texts: ReviewTexts; poolSource: string | null }> {
+  return api(`/owner/review-texts${ownerQuery(credential)}`, {
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function saveReviewTextsOwner(
+  credential: string,
+  texts: ReviewTexts
+): Promise<{ texts: ReviewTexts; poolSource: string | null }> {
+  return api(`/owner/review-texts${ownerQuery(credential)}`, {
+    method: "PUT",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ texts }),
+  });
+}
+
+export async function resetReviewTextsOwner(
+  credential: string
+): Promise<{ texts: ReviewTexts; poolSource: string | null }> {
+  return api(`/owner/review-texts/reset${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Owner                                                               */
+/* ------------------------------------------------------------------ */
+
+export async function ownerLogin(
+  email: string,
+  password: string
+): Promise<{ token: string; restaurantId: string }> {
+  return api("/owner/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function getOwnerRestaurant(
+  credential: string,
+  filters?: { from?: string; to?: string }
+): Promise<Restaurant> {
+  const params = new URLSearchParams();
+  if (!credential.includes(".")) params.set("token", credential);
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const data = await api<{ restaurant: Restaurant }>(`/owner${query}`, {
+    headers: ownerHeaders(credential),
+  });
+  return data.restaurant;
+}
+
+/* ------------------------------------------------------------------ */
+/* Public                                                              */
+/* ------------------------------------------------------------------ */
+
+export async function getPublicRestaurant(
+  slug: string,
+  restaurantId = ""
+): Promise<PublicRestaurant> {
+  const query = restaurantId ? `?b=${encodeURIComponent(restaurantId)}` : "";
+  return api<PublicRestaurant>(`/public/restaurant/${encodeURIComponent(slug)}${query}`);
+}
+
+export async function getPublicMenu(slug: string): Promise<MenuPayload> {
+  return api<MenuPayload>(`/public/menu/${encodeURIComponent(slug)}`);
+}
+
+export async function sendQueueOtp(
+  slug: string,
+  phone: string
+): Promise<{ required: boolean; mode: string; devCode?: string; channel?: string }> {
+  return api(`/public/queue/${encodeURIComponent(slug)}/otp`, {
+    method: "POST",
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export async function joinQueue(
+  slug: string,
+  input: { name: string; phone: string; code?: string }
+): Promise<{ entry: QueueEntry }> {
+  return api<{ entry: QueueEntry }>(`/public/queue/${encodeURIComponent(slug)}/join`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getQueueStatus(
+  slug: string,
+  entryId: string
+): Promise<QueueSnapshot> {
+  const query = entryId ? `?entry=${encodeURIComponent(entryId)}` : "";
+  return api<QueueSnapshot>(`/public/queue/${encodeURIComponent(slug)}${query}`);
+}
+
+export async function recordEvent(input: {
+  slug: string;
+  restaurantId?: string;
+  qrId?: string;
+  type: "scan" | "select" | "push" | "private" | "rate";
+  rating?: number;
+  review?: string;
+  clicked?: boolean;
+}): Promise<void> {
+  try {
+    await api("/events", {
+      method: "POST",
+      body: JSON.stringify({
+        ...input,
+        restaurantId: input.restaurantId || "",
+        qrId: input.qrId || "",
+        sessionId: getSessionId(),
+        deviceId: getDeviceId(),
+        userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent.slice(0, 300),
+      }),
+    });
+  } catch {
+    /* analytics must never break the customer flow */
+  }
+}
+
+export async function submitFeedback(input: {
+  slug: string;
+  restaurantId?: string;
+  qrId?: string;
+  rating: number;
+  message: string;
+  consent?: boolean;
+}): Promise<void> {
+  await api("/feedback", {
+    method: "POST",
+    body: JSON.stringify({
+      ...input,
+      restaurantId: input.restaurantId || "",
+      qrId: input.qrId || "",
+      consent: input.consent ?? false,
+      sessionId: getSessionId(),
+      deviceId: getDeviceId(),
+      userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent.slice(0, 300),
+    }),
+  });
+}
+
+export type AdminOverview = {
+  restaurants: number;
+  qrCodes: number;
+  feedback: number;
+  totals: Stats;
+  perRestaurant: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    type?: string;
+    modules?: BusinessModules;
+    stats: Stats;
+  }>;
+};
+
+export async function getAdminOverview(
+  token: string,
+  filters?: { restaurantId?: string; from?: string; to?: string }
+): Promise<AdminOverview> {
+  const params = new URLSearchParams();
+  if (filters?.restaurantId) params.set("restaurantId", filters.restaurantId);
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return api<AdminOverview>(`/admin/overview${query}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function getAdminEntries(
+  token: string,
+  filters?: { restaurantId?: string; from?: string; to?: string; limit?: number }
+): Promise<RecentEvent[]> {
+  const params = new URLSearchParams();
+  if (filters?.restaurantId) params.set("restaurantId", filters.restaurantId);
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  if (filters?.limit) params.set("limit", String(filters.limit));
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const data = await api<{ entries: RecentEvent[] }>(`/admin/entries${query}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return data.entries;
+}
+
+/* ------------------------------------------------------------------ */
+/* Owner: menu                                                         */
+/* ------------------------------------------------------------------ */
+
+export async function getOwnerMenu(
+  credential: string
+): Promise<{ restaurant: MenuPayload["restaurant"]; sections: MenuSection[]; updatedAt: string | null }> {
+  return api(`/owner/menu${ownerQuery(credential)}`, {
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function saveOwnerMenu(
+  credential: string,
+  sections: MenuSection[]
+): Promise<{ restaurant: MenuPayload["restaurant"]; sections: MenuSection[]; updatedAt: string | null }> {
+  return api(`/owner/menu${ownerQuery(credential)}`, {
+    method: "PUT",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ sections }),
+  });
+}
+
+export async function uploadMenuImage(
+  credential: string,
+  dataUrl: string
+): Promise<{ url: string }> {
+  return api(`/owner/menu/image${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ dataUrl }),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Owner: queue                                                        */
+/* ------------------------------------------------------------------ */
+
+export type OwnerQueue = {
+  restaurant: MenuPayload["restaurant"];
+  day: string;
+  open: boolean;
+  current: QueueEntry | null;
+  waiting: QueueEntry[];
+  done: QueueEntry[];
+  stats: { waiting: number; served: number; skipped: number; total: number };
+};
+
+export async function getOwnerQueue(credential: string): Promise<OwnerQueue> {
+  return api(`/owner/queue${ownerQuery(credential)}`, {
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function queueNext(
+  credential: string
+): Promise<{ current: QueueEntry | null; waiting: QueueEntry[] }> {
+  return api(`/owner/queue/next${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function queueEntryAction(
+  credential: string,
+  entryId: string,
+  action: "done" | "skip" | "recall"
+): Promise<{ ok: boolean; entry: QueueEntry; current: QueueEntry | null; waiting: QueueEntry[] }> {
+  return api(`/owner/queue/${encodeURIComponent(entryId)}/${action}${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function queueReset(credential: string): Promise<{ ok: boolean; removed: number }> {
+  return api(`/owner/queue/reset${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function queueSetOpen(
+  credential: string,
+  open: boolean
+): Promise<{ ok: boolean; open: boolean }> {
+  return api(`/owner/queue/open${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ open }),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Links                                                               */
+/* ------------------------------------------------------------------ */
+
+function origin(): string {
+  return typeof window === "undefined" ? "" : window.location.origin;
+}
+
+export function ownerLink(token: string): string {
+  return `${origin()}/owner/${encodeURIComponent(token)}`;
+}
+
+export function publicLink(slug: string, restaurantId = ""): string {
+  const base = `${origin()}/review/${encodeURIComponent(slug)}`;
+  return restaurantId ? `${base}?b=${encodeURIComponent(restaurantId)}` : base;
+}
+
+export function reviewQrLink(
+  slug: string,
+  restaurantId: string,
+  qrId: string
+): string {
+  const base = `${origin()}/review/${encodeURIComponent(slug)}`;
+  const params = new URLSearchParams();
+  if (restaurantId) params.set("b", restaurantId);
+  if (qrId) params.set("q", qrId);
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
+}
+
+export function menuLink(slug: string): string {
+  return `${origin()}/menu/${encodeURIComponent(slug)}`;
+}
+
+export function queueLink(slug: string): string {
+  return `${origin()}/queue/${encodeURIComponent(slug)}`;
+}

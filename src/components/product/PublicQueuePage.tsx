@@ -1,0 +1,590 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import clsx from "clsx";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Bell,
+  Check,
+  ChevronLeft,
+  Clock,
+  Loader2,
+  Phone,
+  RefreshCw,
+  Scissors,
+  Users,
+} from "lucide-react";
+import {
+  getQueueStatus,
+  joinQueue,
+  sendQueueOtp,
+  type QueueEntry,
+  type QueueSnapshot,
+} from "../../lib/app-api";
+import { ProductShell } from "./ProductShell";
+
+type Screen = "loading" | "error" | "join" | "live";
+
+function storageKey(slug: string) {
+  return `silveri_queue_${slug}`;
+}
+
+function readEntryId(slug: string): string {
+  try {
+    return localStorage.getItem(storageKey(slug)) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveEntryId(slug: string, id: string) {
+  try {
+    if (id) localStorage.setItem(storageKey(slug), id);
+    else localStorage.removeItem(storageKey(slug));
+  } catch {
+    /* ignore */
+  }
+}
+
+function Token({ value, label }: { value: number; label: string }) {
+  return (
+    <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] p-4 text-center">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-300/90">{label}</p>
+      <p className="mt-1 font-display text-4xl font-bold text-white">{value}</p>
+    </div>
+  );
+}
+
+function EntryRow({ entry, tone }: { entry: QueueEntry; tone: string }) {
+  return (
+    <li className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-ink-950/40 px-2.5 py-1.5">
+      <span className="truncate text-[11.5px] text-silver-300">
+        Token {entry.token} · {entry.name || "Guest"}
+      </span>
+      <span className={clsx("shrink-0 text-[10px] font-semibold uppercase tracking-wide", tone)}>
+        {entry.status}
+      </span>
+    </li>
+  );
+}
+
+export function PublicQueuePage({ slug }: { slug: string }) {
+  const [screen, setScreen] = useState<Screen>("loading");
+  const [snapshot, setSnapshot] = useState<QueueSnapshot | null>(null);
+  const [error, setError] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [code, setCode] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [devCode, setDevCode] = useState("");
+  const [otpChannel, setOtpChannel] = useState("");
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [entryId, setEntryId] = useState(() => readEntryId(slug));
+  const [notified, setNotified] = useState(false);
+  const timer = useRef<number | null>(null);
+
+  const load = useCallback(
+    async (id: string, quiet = false) => {
+      if (!quiet) setScreen("loading");
+      try {
+        const data = await getQueueStatus(slug, id);
+        setSnapshot(data);
+        setError("");
+        setScreen(data.entry || !id ? "live" : id ? "error" : "join");
+        if (!data.entry) {
+          setScreen("join");
+        }
+        return data;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Queue is unavailable.");
+        setScreen("error");
+        return null;
+      }
+    },
+    [slug]
+  );
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const data = await load(entryId, true);
+      if (!alive) return;
+      if (!data) return;
+      if (!data.entry && data.open) setScreen("join");
+      else if (!data.open) setScreen("live");
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug]);
+
+  useEffect(() => {
+    if (screen !== "live") return;
+    if (timer.current) window.clearInterval(timer.current);
+    timer.current = window.setInterval(() => {
+      void load(entryId, true);
+    }, 3000);
+    return () => {
+      if (timer.current) window.clearInterval(timer.current);
+    };
+  }, [screen, entryId, load]);
+
+  // Browser notification when the customer is 1-2 turns away. This works while
+  // the page is open; the server hook (SMS/WhatsApp/Telegram) is the durable
+  // channel for closed tabs.
+  useEffect(() => {
+    const entry = snapshot?.entry;
+    if (!entry || notified) return;
+    const ahead = snapshot?.ahead ?? 99;
+    if (entry.status === "waiting" && ahead <= 1) {
+      setNotified(true);
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification("Your turn is close", {
+            body:
+              ahead <= 0
+                ? "Please go to the counter now."
+                : "You are next. Please stay near the counter.",
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [snapshot, notified]);
+
+  const cleanPhone = () => phone.replace(/[^\d]/g, "");
+
+  const sendCode = async () => {
+    const clean = cleanPhone();
+    if (clean.length < 10) {
+      setError("Please enter a valid mobile number.");
+      return;
+    }
+    setSendingOtp(true);
+    setError("");
+    try {
+      const result = await sendQueueOtp(slug, clean);
+      setOtpSent(true);
+      setOtpChannel(result.channel || "");
+      setDevCode(result.devCode || "");
+      if (result.devCode) setCode(result.devCode);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send the code.");
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const join = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const clean = cleanPhone();
+    if (clean.length < 10) {
+      setError("Please enter a valid mobile number.");
+      return;
+    }
+    if (snapshot?.otp?.required && !otpSent) {
+      await sendCode();
+      return;
+    }
+    if (snapshot?.otp?.required && code.replace(/[^\d]/g, "").length < 4) {
+      setError("Enter the code we sent to your phone.");
+      return;
+    }
+    setJoining(true);
+    setError("");
+    try {
+      const result = await joinQueue(slug, {
+        name: name.trim(),
+        phone: clean,
+        code: code.replace(/[^\d]/g, ""),
+      });
+      saveEntryId(slug, result.entry.id);
+      setEntryId(result.entry.id);
+      setNotified(false);
+      setOtpSent(false);
+      setDevCode("");
+      try {
+        if (typeof Notification !== "undefined" && Notification.permission === "default") {
+          void Notification.requestPermission();
+        }
+      } catch {
+        /* ignore */
+      }
+      await load(result.entry.id, true);
+      setScreen("live");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not join the queue.");
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const rejoin = () => {
+    saveEntryId(slug, "");
+    setEntryId("");
+    setSnapshot(null);
+    setNotified(false);
+    setOtpSent(false);
+    setCode("");
+    setDevCode("");
+    void load("", true);
+  };
+
+  if (screen === "loading" || screen === "error") {
+    return (
+      <ProductShell maxWidth="max-w-md" label="Queue">
+        <div className="mx-auto mt-10 w-full max-w-md">
+          {screen === "loading" ? (
+            <div className="rounded-3xl border border-white/10 bg-ink-900/70 p-8 text-center">
+              <Loader2 className="mx-auto h-7 w-7 animate-spin text-amber-400" aria-hidden="true" />
+              <p className="mt-3 text-[13px] font-semibold text-white">Checking the queue…</p>
+            </div>
+          ) : (
+            <div className="rounded-3xl border border-red-500/25 bg-red-500/[0.07] p-6 text-center">
+              <AlertTriangle className="mx-auto h-6 w-6 text-red-400" aria-hidden="true" />
+              <p className="mt-3 text-[13px] font-semibold text-red-300">Queue unavailable</p>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-silver-400">
+                {error || "This QR code may be old or the business was removed."}
+              </p>
+              <button
+                type="button"
+                onClick={() => void load(entryId, false)}
+                className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3.5 text-[12px] font-semibold text-silver-200 transition hover:bg-white/[0.07]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Retry
+              </button>
+            </div>
+          )}
+        </div>
+      </ProductShell>
+    );
+  }
+
+  if (!snapshot) {
+    return (
+      <ProductShell maxWidth="max-w-md" label="Queue">
+        <div className="mx-auto mt-10 max-w-sm rounded-2xl border border-white/10 bg-ink-900/70 p-5 text-center">
+          <p className="text-[13px] font-semibold text-white">Queue is not available</p>
+          <a href="/" className="mt-3 inline-flex min-h-[40px] items-center rounded-lg bg-amber-500 px-4 text-[12px] font-bold text-ink-950">
+            Back to site
+          </a>
+        </div>
+      </ProductShell>
+    );
+  }
+
+  const entry = snapshot.entry;
+  const business = snapshot.restaurant;
+
+  if (screen === "join") {
+    return (
+      <ProductShell maxWidth="max-w-md" label="Queue">
+        <div className="mx-auto w-full max-w-md">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-ink-950">
+              <Scissors className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="truncate text-[16px] font-semibold text-white">{business.name}</h1>
+              <p className="truncate text-[11.5px] text-silver-500">
+                {business.address || "Join the queue from your phone"}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">Now serving</p>
+                <p className="mt-1 font-display text-2xl font-bold text-white">
+                  {snapshot.current?.token ?? "—"}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">Waiting</p>
+                <p className="mt-1 font-display text-2xl font-bold text-white">{snapshot.waiting}</p>
+              </div>
+            </div>
+
+            {!snapshot.open ? (
+              <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-200">
+                The queue is paused right now. Please ask the staff.
+              </p>
+            ) : null}
+
+            <form onSubmit={join} className="mt-4 space-y-3">
+              <label className="block">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Mobile number
+                </span>
+                <div className="relative mt-1.5">
+                  <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
+                  <input
+                    type="tel"
+                    required
+                    inputMode="tel"
+                    value={phone}
+                    disabled={otpSent}
+                    onChange={(event) => setPhone(event.target.value)}
+                    placeholder="98765 43210"
+                    className="min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 pl-9 pr-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none disabled:opacity-60"
+                  />
+                </div>
+                <span className="mt-1 block text-[10px] text-silver-600">
+                  Used only for your token and turn updates.
+                </span>
+              </label>
+
+              {snapshot.otp?.required ? (
+                otpSent ? (
+                  <label className="block">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                      Verification code
+                    </span>
+                    <input
+                      value={code}
+                      onChange={(event) => setCode(event.target.value)}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder="6-digit code"
+                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-center text-lg font-semibold tracking-[0.3em] text-white placeholder:text-sm placeholder:tracking-normal placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                    />
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-silver-600">
+                      Sent to {phone}
+                      {otpChannel === "whatsapp" ? " on WhatsApp" : ""}.
+                      <button
+                        type="button"
+                        onClick={() => void sendCode()}
+                        disabled={sendingOtp}
+                        className="font-semibold text-amber-300 underline-offset-2 hover:underline disabled:opacity-50"
+                      >
+                        {sendingOtp ? "Sending…" : "Resend"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpSent(false);
+                          setCode("");
+                          setDevCode("");
+                          setOtpChannel("");
+                          setError("");
+                        }}
+                        className="font-semibold text-silver-400 underline-offset-2 hover:underline"
+                      >
+                        Change number
+                      </button>
+                    </span>
+                  </label>
+                ) : (
+                  <p className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[10.5px] leading-relaxed text-silver-400">
+                    We&apos;ll send a one-time code to confirm this number before giving you a token.
+                  </p>
+                )
+              ) : null}
+
+              {devCode ? (
+                <p className="rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-[11px] text-emerald-200">
+                  Dev mode: your code is <strong className="tracking-[0.2em]">{devCode}</strong>
+                </p>
+              ) : null}
+
+              <label className="block">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Name <span className="text-silver-600">(optional)</span>
+                </span>
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Your name"
+                  maxLength={60}
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                />
+              </label>
+
+              {error ? (
+                <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
+                  {error}
+                </p>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={joining || sendingOtp || !snapshot.open}
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {joining || sendingOtp ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                )}
+                {snapshot.otp?.required && !otpSent
+                  ? sendingOtp
+                    ? "Sending code…"
+                    : "Send code"
+                  : joining
+                    ? "Joining…"
+                    : snapshot.otp?.required
+                      ? "Verify & get my token"
+                      : "Get my token"}
+              </button>
+            </form>
+          </div>
+
+          <p className="mt-4 text-center text-[10.5px] leading-relaxed text-silver-600">
+            You can wait anywhere. Keep this page open for a notification when your turn is close.
+          </p>
+        </div>
+      </ProductShell>
+    );
+  }
+
+  if (!entry) {
+    return (
+      <ProductShell maxWidth="max-w-md" label="Queue">
+        <div className="mx-auto mt-10 max-w-sm rounded-2xl border border-white/10 bg-ink-900/70 p-5 text-center">
+          <p className="text-[13px] font-semibold text-white">
+            {snapshot.open ? "Join the queue to get your token." : "The queue is paused right now."}
+          </p>
+          <button
+            type="button"
+            onClick={() => setScreen("join")}
+            className="mt-3 inline-flex min-h-[40px] items-center rounded-lg bg-amber-500 px-4 text-[12px] font-bold text-ink-950"
+          >
+            Join queue
+          </button>
+        </div>
+      </ProductShell>
+    );
+  }
+
+  const done = entry.status === "done" || entry.status === "skipped";
+
+  return (
+    <ProductShell maxWidth="max-w-md" label="Queue">
+      <div className="mx-auto w-full max-w-md">
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-ink-950">
+            <Scissors className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[16px] font-semibold text-white">{business.name}</h1>
+            <p className="truncate text-[11.5px] text-silver-500">
+              {business.address || `Today · ${snapshot.day}`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void load(entryId, true)}
+            aria-label="Refresh"
+            className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-silver-400 transition hover:text-amber-300"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
+          {done ? (
+            <div className="text-center">
+              <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-emerald-400/15 text-emerald-300">
+                <Check className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <p className="mt-3 text-[15px] font-semibold text-white">
+                {entry.status === "done" ? "All done — thank you!" : "Your turn was skipped."}
+              </p>
+              <p className="mt-1 text-[11.5px] text-silver-500">
+                Token {entry.token} is closed for today.
+              </p>
+              <button
+                type="button"
+                onClick={rejoin}
+                className="mt-4 inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400"
+              >
+                <Users className="h-4 w-4" aria-hidden="true" /> Join again
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <Token value={entry.token} label="Your token" />
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4 text-center">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-silver-500">Now serving</p>
+                  <p className="mt-1 font-display text-4xl font-bold text-white">
+                    {snapshot.current?.token ?? "—"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 text-center">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                    People ahead
+                  </p>
+                  <p className="mt-1 font-display text-2xl font-bold text-white">{snapshot.ahead}</p>
+                </div>
+                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 text-center">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                    Waiting
+                  </p>
+                  <p className="mt-1 font-display text-2xl font-bold text-white">{snapshot.waiting}</p>
+                </div>
+              </div>
+
+              <p
+                className={clsx(
+                  "mt-3 flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-center text-[11.5px] font-medium",
+                  entry.status === "serving"
+                    ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
+                    : snapshot.ahead <= 1
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                      : "border-white/[0.08] bg-white/[0.02] text-silver-400"
+                )}
+                aria-live="polite"
+              >
+                {entry.status === "serving" ? (
+                  <>It&apos;s your turn — please go to the counter.</>
+                ) : snapshot.ahead <= 1 ? (
+                  <>
+                    <Bell className="h-3.5 w-3.5" aria-hidden="true" /> You are next. Stay nearby.
+                  </>
+                ) : (
+                  <>
+                    <Clock className="h-3.5 w-3.5" aria-hidden="true" /> We&apos;ll update this page automatically.
+                  </>
+                )}
+              </p>
+
+              <p className="mt-2 text-center text-[10px] text-silver-600">
+                Live · refreshes every 3 seconds
+              </p>
+            </>
+          )}
+        </div>
+
+        {snapshot.previous.length > 0 ? (
+          <div className="mt-4 rounded-2xl border border-white/[0.08] bg-ink-900/50 p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+              Recently called
+            </p>
+            <ul className="mt-2 space-y-1">
+              {snapshot.previous.slice(0, 4).map((item) => (
+                <EntryRow key={item.id} entry={item} tone="text-emerald-300" />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="mt-4 text-center">
+          <a
+            href="/"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 text-[11px] font-semibold text-silver-500 transition hover:text-amber-300"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> Silveri Connect
+          </a>
+        </div>
+      </div>
+    </ProductShell>
+  );
+}

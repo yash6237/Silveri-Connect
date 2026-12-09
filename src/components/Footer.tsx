@@ -182,6 +182,11 @@ export function Footer() {
                   Contact
                 </a>
               </li>
+              <li>
+                <a href="/admin" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
+                  Review console
+                </a>
+              </li>
             </ul>
 
             <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">

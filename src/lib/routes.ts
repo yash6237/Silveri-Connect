@@ -1,0 +1,95 @@
+export type AppRoute =
+  | { name: "landing" }
+  | { name: "legacy-review"; hash: string }
+  | { name: "admin" }
+  | { name: "owner-login" }
+  | { name: "owner"; token: string }
+  | { name: "review"; slug: string; qrId: string; restaurantId: string }
+  | { name: "menu"; slug: string }
+  | { name: "queue"; slug: string };
+
+function decode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function segments(pathname: string): string[] {
+  return pathname
+    .replace(/\/+$/, "")
+    .split("/")
+    .filter(Boolean)
+    .map(decode);
+}
+
+/**
+ * URL map:
+ *   /                         → marketing landing page
+ *   /admin                    → super-admin console
+ *   /owner/login              → owner email + password login
+ *   /owner/<token>            → owner dashboard (access link)
+ *   /review/<businessSlug>    → public review page (?b=<id>&q=<qrId>)
+ *   /menu/<businessSlug>      → public digital menu
+ *   /queue/<businessSlug>     → public queue join + live token
+ *
+ * Old hash links (#admin, #owner?token=, #r/<slug>) still resolve so QR codes
+ * printed before the path migration keep working.
+ */
+export function parseRoute(pathname: string, hash = ""): AppRoute {
+  const parts = segments(pathname);
+
+  if (parts.length === 0) {
+    const raw = hash.replace(/^#/, "");
+    if (!raw) return { name: "landing" };
+
+    const [pathPart, queryPart = ""] = raw.split("?");
+    const params = new URLSearchParams(queryPart);
+
+    if (pathPart === "admin") return { name: "admin" };
+    if (pathPart === "owner/login") return { name: "owner-login" };
+    if (pathPart === "owner") {
+      return { name: "owner", token: params.get("token")?.trim() ?? "" };
+    }
+    if (pathPart.startsWith("r/")) {
+      const slug = decode(pathPart.slice(2));
+      if (!slug) return { name: "landing" };
+      return {
+        name: "review",
+        slug,
+        qrId: params.get("q")?.trim() ?? "",
+        restaurantId: params.get("b")?.trim() ?? "",
+      };
+    }
+    if (pathPart === "review") return { name: "legacy-review", hash };
+    return { name: "landing" };
+  }
+
+  const [first, second] = parts;
+  const params = new URLSearchParams(hash.includes("?") ? hash.split("?")[1] : "");
+  // Path query is read from window.location by callers when needed; hash params
+  // are still accepted for old links that carried ?b=&q= after the hash.
+  const search =
+    typeof window !== "undefined" && parts.length > 0
+      ? new URLSearchParams(window.location.search)
+      : new URLSearchParams();
+
+  if (first === "admin") return { name: "admin" };
+  if (first === "owner" && second === "login") return { name: "owner-login" };
+  if (first === "owner" && second) return { name: "owner", token: second };
+
+  if (first === "review" && second) {
+    return {
+      name: "review",
+      slug: second,
+      qrId: search.get("q")?.trim() || params.get("q")?.trim() || "",
+      restaurantId: search.get("b")?.trim() || params.get("b")?.trim() || "",
+    };
+  }
+
+  if (first === "menu" && second) return { name: "menu", slug: second };
+  if (first === "queue" && second) return { name: "queue", slug: second };
+
+  return { name: "landing" };
+}

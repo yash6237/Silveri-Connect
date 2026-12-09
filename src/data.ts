@@ -67,9 +67,9 @@ export const products: Product[] = [
   {
     id: "ai-review",
     name: "AI Review Assistant",
-    tagline: "More 5-star Google reviews, without the awkward ask.",
+    tagline: "Turn a happy visit into a Google review before they leave.",
     description:
-      "Customer scans your QR, answers two quick taps, and AI writes a natural review they can post in seconds.",
+      "One scan opens a short, friendly flow: pick a rating, choose a draft that sounds human, and post it on Google. No typing, no app, no awkward ask.",
     price: "From ₹58.25/mo",
     badge: "Most popular",
     badgeTone: "amber",
@@ -81,9 +81,9 @@ export const products: Product[] = [
   {
     id: "smart-review",
     name: "Smart Review Filter",
-    tagline: "Send happy customers to Google. Catch unhappy ones privately.",
+    tagline: "Good feedback goes public. Rough feedback reaches you first.",
     description:
-      "Route feedback by sentiment: positive reviews go public, negative feedback lands in your inbox before it hurts you.",
+      "The rating decides the route: 4–5★ guests get help posting publicly, while 1–2★ notes land in your private inbox so you can fix things quietly.",
     price: "₹699 one-time",
     badge: "Rating shield",
     badgeTone: "green",
@@ -95,9 +95,9 @@ export const products: Product[] = [
   {
     id: "qr-menu",
     name: "QR Digital Menu",
-    tagline: "Contactless menus with WhatsApp ordering built in.",
+    tagline: "A menu you can update from your phone, any time.",
     description:
-      "Give every table a scannable menu with combos, live availability, table ordering, takeaway and delivery options.",
+      "Add sections, photos and prices in minutes. Guests scan the code on the table and get a clean mobile menu — no reprinting, no app, no waiting for a waiter.",
     price: "From ₹49/mo",
     category: "Menu & Orders",
     icon: QrCode,
@@ -107,9 +107,9 @@ export const products: Product[] = [
   {
     id: "loyalty",
     name: "Digital Loyalty Cards",
-    tagline: "Replace paper stamp cards with digital rewards.",
+    tagline: "Reward the people who keep coming back.",
     description:
-      "Customers collect stamps on their phone and come back for rewards. You see who returns, how often, and why.",
+      "Digital stamp cards live in the customer's browser. Set the reward, watch visits add up, and see which regulars are due for a nudge.",
     price: "From ₹99/mo",
     category: "Loyalty",
     icon: Gift,
@@ -119,9 +119,9 @@ export const products: Product[] = [
   {
     id: "tapqueue",
     name: "TapQueue",
-    tagline: "Digital waiting tokens with SMS alerts and live analytics.",
+    tagline: "Give every guest a token, not a crowded waiting area.",
     description:
-      "Customers join the queue from a QR code, wait anywhere, and get an SMS when their turn is close. No crowded waiting areas.",
+      "Guests join from a QR code, follow their position live and get a message when their turn is close. Staff call the next token from one simple screen.",
     price: "Free trial · ₹299/mo",
     badge: "New",
     badgeTone: "amber",
@@ -133,9 +133,9 @@ export const products: Product[] = [
   {
     id: "appointment-booking",
     name: "Appointment Booking",
-    tagline: "Let customers book a service and a time slot online.",
+    tagline: "Let clients pick a service and a slot without calling.",
     description:
-      "Show your services, available slots and staff. Customers book in under a minute and get SMS confirmation automatically.",
+      "Show your services, team and open times. Bookings land on your calendar with a confirmation message, and reminders cut down on no-shows.",
     price: "Free trial · ₹199/mo",
     category: "Queue & Booking",
     icon: CalendarCheck,
@@ -145,9 +145,9 @@ export const products: Product[] = [
   {
     id: "reply-gen",
     name: "AI Review Reply",
-    tagline: "Reply to Google reviews in your own voice, faster.",
+    tagline: "Answer every Google review in minutes, in your own voice.",
     description:
-      "Paste a review and get a natural, polite reply with sentiment read-out. Edit, copy, post. Free to start.",
+      "Paste a review and get a polite draft that matches the tone. Tweak a line if you want, then copy and post. Sentiment tags show what needs attention first.",
     price: "Free to start",
     category: "Reviews",
     icon: MessageSquareReply,
@@ -157,9 +157,9 @@ export const products: Product[] = [
   {
     id: "nfc-profile",
     name: "NFC Digital Profile",
-    tagline: "One tap shares your phone, links, location and business.",
+    tagline: "Your whole business card, one tap away.",
     description:
-      "A digital visiting card that lives on your phone, QR code or NFC card. Update it once, share it forever.",
+      "Share contact details, location, menu and social links from a single link, QR code or NFC card. Change anything later without reprinting.",
     price: "Free to create",
     badge: "Free",
     badgeTone: "green",
@@ -171,9 +171,9 @@ export const products: Product[] = [
   {
     id: "qr-generator",
     name: "Free QR Generator",
-    tagline: "Create QR codes for anything. No signup required.",
+    tagline: "Any link, any message, one clean QR code.",
     description:
-      "Generate QR codes for URLs, WhatsApp, text, email, location or UPI. Download instantly and use anywhere.",
+      "Make codes for a URL, WhatsApp chat, UPI payment, email or plain text. Preview it, download it and start using it — no account needed.",
     price: "100% free",
     badge: "Free",
     badgeTone: "green",
@@ -185,9 +185,9 @@ export const products: Product[] = [
   {
     id: "nfc-cards",
     name: "NFC Cards & QR Stands",
-    tagline: "Premium hardware that connects your counter to digital.",
+    tagline: "Physical pieces that make the digital handoff effortless.",
     description:
-      "NFC business cards, review cards, table tents and QR stands that look good on your counter and work every time.",
+      "Durable NFC cards, review cards, table tents and counter stands. Tap or scan works every time, and the design fits a busy Indian counter.",
     price: "Shop online",
     category: "Hardware",
     icon: Nfc,
@@ -208,56 +208,56 @@ export type Goal = {
 export const goals: Goal[] = [
   {
     id: "more-reviews",
-    title: "Get more Google reviews",
-    description: "Make it easy for happy customers to share their experience.",
+    title: "Collect more Google reviews",
+    description: "Give happy guests a fast, friendly way to say what they liked.",
     productId: "ai-review",
     icon: Star,
     mockup: "review",
   },
   {
     id: "repeat-customers",
-    title: "Get more repeat customers",
-    description: "Reward visits and give people a reason to come back.",
+    title: "Bring regulars back",
+    description: "Reward visits automatically and give people a reason to return.",
     productId: "loyalty",
     icon: Gift,
     mockup: "loyalty",
   },
   {
     id: "digital-orders",
-    title: "Take digital orders",
-    description: "Put your menu online and accept orders on WhatsApp.",
+    title: "Take orders online",
+    description: "Publish your menu and let customers order without downloading anything.",
     productId: "qr-menu",
     icon: QrCode,
     mockup: "menu",
   },
   {
     id: "less-crowding",
-    title: "Reduce waiting crowds",
-    description: "Let customers wait anywhere with a digital token.",
+    title: "Keep the waiting area calm",
+    description: "Hand out digital tokens so guests can wait wherever they like.",
     productId: "tapqueue",
     icon: ListOrdered,
     mockup: "queue",
   },
   {
     id: "more-appointments",
-    title: "Get more appointments",
-    description: "Let customers pick a service and book a slot online.",
+    title: "Fill your appointment book",
+    description: "Let clients choose a service and a time that suits them.",
     productId: "appointment-booking",
     icon: CalendarCheck,
     mockup: "appointment",
   },
   {
     id: "digital-presence",
-    title: "Build digital presence",
-    description: "Share your business with one tap or scan.",
+    title: "Look professional online",
+    description: "Share your details, menu and links with a single tap or scan.",
     productId: "nfc-profile",
     icon: IdCard,
     mockup: "profile",
   },
   {
     id: "reply-faster",
-    title: "Reply to reviews faster",
-    description: "Use AI to write natural replies and read sentiment.",
+    title: "Stay on top of reviews",
+    description: "Draft thoughtful replies quickly and spot the feedback that needs action.",
     productId: "reply-gen",
     icon: MessageSquareReply,
     mockup: "reply",
@@ -285,35 +285,35 @@ export const journey: JourneyStep[] = [
     id: "discover",
     title: "Discover",
     subtitle: "QR & NFC",
-    description: "A customer sees your stand, card or link and taps in.",
+    description: "A guest spots your stand, card or link and opens it in seconds.",
     icon: QrCode,
   },
   {
     id: "engage",
     title: "Engage",
     subtitle: "Menu & Profile",
-    description: "They browse your menu or profile right in the browser.",
+    description: "Your menu or profile loads in the browser — no install, no sign-up.",
     icon: Smartphone,
   },
   {
     id: "review",
     title: "Review",
     subtitle: "Smart & AI",
-    description: "Happy customers post a review. Unhappy ones reach you privately.",
+    description: "Happy guests post publicly; unhappy ones tell you privately.",
     icon: Star,
   },
   {
     id: "return",
     title: "Return",
     subtitle: "Loyalty & Rewards",
-    description: "Stamps and rewards bring them back without discounts.",
+    description: "Digital rewards give them a reason to come back.",
     icon: Gift,
   },
   {
     id: "grow",
     title: "Grow",
     subtitle: "AI & Insights",
-    description: "See what works and add the next tool when you are ready.",
+    description: "See what is working and switch on the next tool when you need it.",
     icon: TrendingUp,
   },
 ];
@@ -334,7 +334,7 @@ export const industries: Industry[] = [
     name: "Restaurants & Cafés",
     icon: UtensilsCrossed,
     summary:
-      "Menus, WhatsApp orders, reviews and queues working together so your tables turn faster.",
+      "Menus, reviews and queue tokens that keep tables moving and guests coming back.",
     tools: ["QR Menu", "Reviews", "TapQueue", "Loyalty"],
     metric: { value: "+23%", label: "repeat visits" },
     mockup: "menu",
@@ -344,7 +344,7 @@ export const industries: Industry[] = [
     name: "Salons & Barbers",
     icon: Scissors,
     summary:
-      "Fill empty slots with online booking and keep clients coming back with digital rewards.",
+      "Let clients book their own slot and reward the ones who return.",
     tools: ["Appointments", "Loyalty", "Reviews"],
     metric: { value: "-34%", label: "no-shows" },
     mockup: "appointment",
@@ -354,7 +354,7 @@ export const industries: Industry[] = [
     name: "Clinics & Hospitals",
     icon: Stethoscope,
     summary:
-      "A calmer waiting room with digital tokens, plus a profile patients can trust and share.",
+      "Digital tokens keep the waiting room calm, while your profile builds trust.",
     tools: ["TapQueue", "Profile", "Reviews"],
     metric: { value: "2.1x", label: "quieter waiting room" },
     mockup: "queue",
@@ -364,7 +364,7 @@ export const industries: Industry[] = [
     name: "Shops & Retail",
     icon: Store,
     summary:
-      "Turn every counter and bag into a repeat-visit engine with loyalty and review cards.",
+      "Turn every counter and carry bag into a reason for the next visit.",
     tools: ["Loyalty", "Reviews", "NFC Cards"],
     metric: { value: "+18%", label: "repeat customers" },
     mockup: "loyalty",
@@ -374,7 +374,7 @@ export const industries: Industry[] = [
     name: "Professionals",
     icon: Briefcase,
     summary:
-      "A sharp digital profile and NFC card that makes a first impression feel premium.",
+      "A polished profile and NFC card that make a first meeting feel premium.",
     tools: ["NFC Profile", "Reviews", "QR"],
     metric: { value: "1 tap", label: "to share everything" },
     mockup: "profile",
@@ -392,37 +392,37 @@ export const reasons: Reason[] = [
     icon: Smartphone,
     title: "No app required",
     description:
-      "Customers open everything in their phone browser through a QR code or NFC tap. Nothing to install.",
+      "Everything opens in the phone browser after a scan or tap. There is nothing for customers to download.",
   },
   {
     icon: Nfc,
     title: "QR + NFC together",
     description:
-      "Connect your counter, table, bag and business card to the same digital experience.",
+      "Your counter, table, bag and business card all point to the same live page.",
   },
   {
     icon: Bot,
     title: "AI where it saves time",
     description:
-      "Reviews, replies and sentiment read-outs use AI to remove the busywork, not to replace your voice.",
+      "AI handles the blank-page moments — review drafts, replies and sentiment — while your voice stays yours.",
   },
   {
     icon: Rocket,
     title: "Easy to start",
     description:
-      "Start with the one tool you need today. No tech skills, no long setup, no forced bundle.",
+      "Pick one tool, finish setup in a few minutes and add more only when you need them.",
   },
   {
     icon: Sprout,
     title: "Built to grow",
     description:
-      "Add menus, loyalty, queues and booking as your business grows, all on one account.",
+      "Menus, queues, loyalty and bookings can share one account as your business expands.",
   },
   {
     icon: MapPin,
     title: "Made for India",
     description:
-      "Indian English, Razorpay payments, Indian pricing and support that understands local businesses.",
+      "Local pricing, Indian English and payments through Razorpay make it feel familiar from day one.",
   },
 ];
 
@@ -439,42 +439,42 @@ export const faqs: FAQ[] = [
   {
     question: "What is Silveri Connect?",
     answer:
-      "Silveri Connect is a digital business platform for Indian local businesses. It brings QR menus, Google review tools, digital loyalty, digital queues, appointment booking and NFC cards into one place.",
+      "Silveri Connect is a set of browser-based tools for local businesses: QR reviews, a digital menu, queue tokens, loyalty and appointment booking. Each tool can run on its own or together.",
   },
   {
     question: "Do my customers need to install an app?",
     answer:
-      "No. Customers open your menu, review page, queue token or profile directly in their phone browser by scanning a QR code or tapping an NFC card.",
+      "Not at all. A QR scan or NFC tap opens the page in the phone's browser, so there is nothing to download or update.",
   },
   {
     question: "Can I start with only one tool?",
     answer:
-      "Yes. Start with the one tool your business needs today, then add more as you grow. There is no need to buy the whole suite upfront.",
+      "Yes. You can begin with reviews, a menu or a queue and add the rest later. No bundle is forced on you.",
   },
   {
     question: "Which businesses use Silveri Connect?",
     answer:
-      "Restaurants, cafes, salons, clinics, retail shops and independent professionals use Silveri Connect to improve reviews, repeat visits and customer flow.",
+      "Cafés, restaurants, salons, clinics, shops and solo professionals — anyone who serves customers face to face.",
   },
   {
     question: "Do you provide NFC cards and QR stands?",
     answer:
-      "Yes. Silveri Connect provides NFC business cards, NFC review cards, table stands and QR stands that connect your physical counter to your digital tools.",
+      "We supply NFC cards, review cards, table tents and QR stands. They are optional; the digital tools work without them.",
   },
   {
     question: "Is there a free plan?",
     answer:
-      "Yes. The QR generator and digital profile are free to start, AI Review Reply has a free tier, and TapQueue and Appointment Booking include a free trial.",
+      "The QR generator and digital profile cost nothing to start. Review replies have a free tier, and the queue and booking tools include a trial.",
   },
   {
     question: "How do payments work?",
     answer:
-      "Payments are handled securely through Razorpay for Indian businesses, with international payments supported through PayPal on request.",
+      "Indian payments run through Razorpay. For international cards, PayPal can be arranged on request.",
   },
   {
     question: "How fast can I go live?",
     answer:
-      "Most businesses can create their menu, review link or profile in a few minutes. Physical NFC cards and stands are shipped after the order is confirmed.",
+      "A menu, review link or profile usually takes a few minutes. Physical cards and stands are dispatched after the order is confirmed.",
   },
 ];
 

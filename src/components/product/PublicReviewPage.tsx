@@ -1,0 +1,521 @@
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import clsx from "clsx";
+import {
+  AlertTriangle,
+  Check,
+  ChevronLeft,
+  Copy,
+  ExternalLink,
+  Loader2,
+  MessageSquare,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  X,
+} from "lucide-react";
+import {
+  copyText,
+  getPublicRestaurant,
+  recordEvent,
+  submitFeedback,
+  type PublicRestaurant,
+} from "../../lib/app-api";
+import { getRating, RATINGS, type RatingValue } from "../../lib/review";
+import { ProductShell } from "./ProductShell";
+
+type Step = "loading" | "error" | "flow";
+type CopyState = "idle" | "copied";
+
+function ThankYou({
+  business,
+  onClose,
+}: {
+  business: string;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="thanks-title"
+        className="w-full max-w-sm rounded-3xl border border-white/10 bg-ink-900 p-6 text-center shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)]"
+      >
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-emerald-400/15 text-emerald-300">
+          <Check className="h-6 w-6" aria-hidden="true" />
+        </span>
+        <h2 id="thanks-title" className="mt-3 text-[16px] font-semibold text-white">
+          Thank you for your feedback!
+        </h2>
+        <p className="mt-1.5 text-[12px] leading-relaxed text-silver-400">
+          Your note went privately to {business}. It helps the team fix things for next time.
+        </p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-4 inline-flex min-h-[42px] w-full items-center justify-center rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 transition hover:bg-amber-400"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function PublicReviewPage({
+  slug,
+  qrId,
+  restaurantId,
+}: {
+  slug: string;
+  qrId: string;
+  restaurantId: string;
+}) {
+  const [step, setStep] = useState<Step>("loading");
+  const [data, setData] = useState<PublicRestaurant | null>(null);
+  const [error, setError] = useState("");
+  const [rating, setRating] = useState<RatingValue | 0>(0);
+  const [selected, setSelected] = useState(-1);
+  const [copyState, setCopyState] = useState<CopyState>("idle");
+  const [toast, setToast] = useState("");
+  const [sending, setSending] = useState(false);
+  const [thankYou, setThankYou] = useState(false);
+  const [actionError, setActionError] = useState("");
+
+  const load = useCallback(async () => {
+    setStep("loading");
+    setError("");
+    try {
+      const result = await getPublicRestaurant(slug, restaurantId);
+      setData(result);
+      setStep("flow");
+      void recordEvent({
+        slug,
+        restaurantId: restaurantId || result.restaurant.id,
+        qrId,
+        type: "scan",
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "This review page is unavailable.");
+      setStep("error");
+    }
+  }, [slug, qrId, restaurantId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const business = data?.restaurant.name ?? "this business";
+  const googleUrl = data?.restaurant.googleUrl ?? "";
+  const lowRating = rating === 1 || rating === 2;
+
+  const drafts = useMemo(() => {
+    if (!data || !rating) return [];
+    return data.pool[String(rating)] ?? [];
+  }, [data, rating]);
+
+  const selectedText = selected >= 0 ? drafts[selected] ?? "" : "";
+  const meta = rating ? getRating(rating) : null;
+
+  const pickRating = (value: RatingValue) => {
+    setRating(value);
+    setSelected(-1);
+    setCopyState("idle");
+    setActionError("");
+    void recordEvent({
+      slug,
+      restaurantId: restaurantId || data?.restaurant.id || "",
+      qrId,
+      type: "rate",
+      rating: value,
+    });
+  };
+
+  const resetRating = () => {
+    setRating(0);
+    setSelected(-1);
+    setCopyState("idle");
+    setActionError("");
+  };
+
+  const pickDraft = (index: number) => {
+    if (!rating) return;
+    setSelected(index);
+    setCopyState("idle");
+    setActionError("");
+    void recordEvent({
+      slug,
+      restaurantId: restaurantId || data?.restaurant.id || "",
+      qrId,
+      type: "select",
+      rating,
+      review: drafts[index] ?? "",
+    });
+  };
+
+  const submitLowRating = async () => {
+    if (!selectedText || !rating) return;
+    setSending(true);
+    setActionError("");
+    try {
+      await submitFeedback({
+        slug,
+        restaurantId: restaurantId || data?.restaurant.id || "",
+        qrId,
+        rating,
+        message: selectedText,
+      });
+      setThankYou(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not send feedback. Try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const postReview = async () => {
+    if (!selectedText || !rating) return;
+    const copied = await copyText(selectedText);
+    setCopyState(copied ? "copied" : "idle");
+    setToast(copied ? "Review copied – just paste it" : "Copy failed — select the text manually");
+    void recordEvent({
+      slug,
+      restaurantId: restaurantId || data?.restaurant.id || "",
+      qrId,
+      type: "push",
+      rating,
+      review: selectedText,
+      clicked: true,
+    });
+    if (copied && googleUrl) {
+      window.setTimeout(() => {
+        window.location.href = googleUrl;
+      }, 1100);
+    }
+  };
+
+  if (step !== "flow" || !data) {
+    return (
+      <ProductShell maxWidth="max-w-md" label="Reviews">
+        <div className="mx-auto mt-10 w-full max-w-md">
+          {step === "loading" ? (
+            <div className="rounded-3xl border border-white/10 bg-ink-900/70 p-8 text-center">
+              <Loader2 className="mx-auto h-7 w-7 animate-spin text-amber-400" aria-hidden="true" />
+              <p className="mt-3 text-[13px] font-semibold text-white">Preparing your review options…</p>
+              <p className="mt-1 text-[11.5px] text-silver-500">
+                Loading fresh, original options for this business.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-3xl border border-red-500/25 bg-red-500/[0.07] p-6 text-center">
+              <AlertTriangle className="mx-auto h-6 w-6 text-red-400" aria-hidden="true" />
+              <p className="mt-3 text-[13px] font-semibold text-red-300">Page unavailable</p>
+              <p className="mt-1.5 text-[12px] leading-relaxed text-silver-400">
+                {error || "This QR code may be old or the business was removed."}
+              </p>
+              <div className="mt-4 flex justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void load()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3.5 text-[12px] font-semibold text-silver-200 transition hover:bg-white/[0.07]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Retry
+                </button>
+                <a
+                  href="/"
+                  className="inline-flex min-h-[40px] items-center rounded-lg bg-amber-500 px-3.5 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400"
+                >
+                  Home
+                </a>
+              </div>
+            </div>
+          )}
+        </div>
+      </ProductShell>
+    );
+  }
+
+  return (
+    <ProductShell maxWidth="max-w-md" label="Reviews">
+      <div className="mx-auto w-full max-w-md">
+        {/* Business header */}
+        <div className="flex items-center gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-[11px] font-bold text-ink-950 shadow-[inset_-3px_-4px_8px_rgba(0,0,0,0.35)]">
+            {business.slice(0, 2).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-[15px] font-semibold text-white">{business}</p>
+            <p className="truncate text-[11.5px] text-silver-500">
+              {data.restaurant.address || "Share your experience"}
+            </p>
+          </div>
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+            <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Verified
+          </span>
+        </div>
+
+        <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
+          {/* Step 1: rating */}
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+              <span className="grid h-4 w-4 place-items-center rounded-full bg-amber-500 text-[9px] font-bold text-ink-950">
+                1
+              </span>
+              Rate your visit
+            </span>
+            {rating ? (
+              <button
+                type="button"
+                onClick={resetRating}
+                className="text-[10.5px] font-semibold text-silver-500 hover:text-amber-300"
+              >
+                Reset
+              </button>
+            ) : null}
+          </div>
+
+          <fieldset className="mt-2.5">
+            <legend className="sr-only">How was your experience?</legend>
+            <div className="flex items-center justify-between gap-1.5">
+              {RATINGS.map((item) => {
+                const filled = rating >= item.value;
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    aria-label={`${item.value} star${item.value > 1 ? "s" : ""} — ${item.label}`}
+                    aria-pressed={rating === item.value}
+                    onClick={() => pickRating(item.value)}
+                    className={clsx(
+                      "group flex min-h-[54px] flex-1 flex-col items-center justify-center gap-1 rounded-xl border transition duration-150",
+                      rating === item.value
+                        ? "border-amber-500/50 bg-amber-500/[0.12]"
+                        : "border-white/10 bg-white/[0.03] hover:border-amber-500/30 hover:bg-white/[0.06]"
+                    )}
+                  >
+                    <Star
+                      className={clsx(
+                        "h-5 w-5 transition",
+                        filled ? "fill-amber-400 text-amber-400" : "text-silver-600"
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={clsx(
+                        "text-[9px] font-semibold uppercase tracking-wide",
+                        filled ? "text-amber-200" : "text-silver-600"
+                      )}
+                    >
+                      {item.value}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p
+              aria-live="polite"
+              className={clsx(
+                "mt-2 min-h-[20px] text-[12px] font-medium",
+                meta ? meta.tone : "text-silver-500"
+              )}
+            >
+              {meta ? (
+                <>
+                  {meta.emoji} {meta.label} — <span className="text-silver-400">{meta.tagline}</span>
+                </>
+              ) : (
+                "Tap a star to rate"
+              )}
+            </p>
+          </fieldset>
+
+          {/* Step 2: pick a text — every rating has its own DB-backed set */}
+          {rating ? (
+            <div className="mt-3">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  <span className="grid h-4 w-4 place-items-center rounded-full bg-amber-500 text-[9px] font-bold text-ink-950">
+                    2
+                  </span>
+                  {lowRating ? "Pick what went wrong" : "Pick a review that sounds like you"}
+                </span>
+                <span className="inline-flex items-center gap-1 text-[10px] text-silver-600">
+                  <Sparkles className="h-3 w-3 text-amber-400" aria-hidden="true" />
+                  {data.poolSource === "ai" ? "AI written" : "Curated"}
+                </span>
+              </div>
+
+              {drafts.length === 0 ? (
+                <p className="mt-2 rounded-xl border border-white/[0.08] bg-ink-950/50 p-3 text-[12px] text-silver-400">
+                  No options available for this rating yet. Please tell the staff directly.
+                </p>
+              ) : (
+                <ul className="mt-2 max-h-[320px] space-y-1.5 overflow-y-auto pr-0.5">
+                  {drafts.map((draft, index) => {
+                    const active = selected === index;
+                    return (
+                      <li key={`${rating}-${index}`}>
+                        <button
+                          type="button"
+                          onClick={() => pickDraft(index)}
+                          aria-pressed={active}
+                          className={clsx(
+                            "flex w-full items-start gap-2.5 rounded-xl border p-2.5 text-left transition",
+                            active
+                              ? "border-amber-500/50 bg-amber-500/[0.09]"
+                              : "border-white/[0.08] bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.05]"
+                          )}
+                        >
+                          <span
+                            className={clsx(
+                              "mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border",
+                              active
+                                ? "border-amber-400 bg-amber-400 text-ink-950"
+                                : "border-white/25 text-transparent"
+                            )}
+                          >
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                          </span>
+                          <span className="text-[11.5px] leading-relaxed text-silver-200">{draft}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : null}
+
+          {/* Step 3: action */}
+          {rating ? (
+            <div className="mt-4">
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                <span className="grid h-4 w-4 place-items-center rounded-full bg-amber-500 text-[9px] font-bold text-ink-950">
+                  3
+                </span>
+                {lowRating ? "Send it privately" : "Post it"}
+              </span>
+
+              <div className="mt-2.5 space-y-2">
+                {lowRating ? (
+                  <button
+                    type="button"
+                    onClick={() => void submitLowRating()}
+                    disabled={!selectedText || sending}
+                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {sending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {sending ? "Sending…" : "Submit Feedback"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void postReview()}
+                    disabled={!selectedText}
+                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {copyState === "copied" ? (
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {copyState === "copied" ? "Copied — opening Google…" : "Post Your Review"}
+                  </button>
+                )}
+
+                {lowRating ? (
+                  <p className="text-center text-[10px] leading-relaxed text-silver-600">
+                    This stays private. Your rating is already counted.
+                  </p>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!selectedText) return;
+                        const ok = await copyText(selectedText);
+                        if (ok) {
+                          setCopyState("copied");
+                          setToast("Review copied – just paste it");
+                        }
+                      }}
+                      disabled={!selectedText}
+                      className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 text-[11.5px] font-semibold text-silver-200 transition hover:border-white/20 hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {copyState === "copied" ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy only
+                        </>
+                      )}
+                    </button>
+                    <p className="text-center text-[10px] leading-relaxed text-silver-600">
+                      We copy your review and open Google — just paste and post.
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {actionError ? (
+                <p role="alert" className="mt-2 rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+                  {actionError}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        <p className="mt-4 text-center text-[10.5px] leading-relaxed text-silver-600">
+          Powered by <span className="font-semibold text-silver-400">Silveri Connect</span> · No app
+          needed
+        </p>
+        <div className="mt-2 text-center">
+          <a
+            href="/"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 text-[11px] font-semibold text-silver-500 transition hover:text-amber-300"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> Business owner? Get your own
+            review QR
+          </a>
+        </div>
+      </div>
+
+      {toast ? (
+        <div
+          role="status"
+          className="fixed inset-x-0 bottom-6 z-50 flex justify-center px-4"
+        >
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-ink-900/95 px-4 py-2.5 text-[12px] font-semibold text-emerald-200 shadow-lg backdrop-blur">
+            <Check className="h-4 w-4" aria-hidden="true" />
+            {toast}
+          </div>
+        </div>
+      ) : null}
+
+      {thankYou ? <ThankYou business={business} onClose={() => setThankYou(false)} /> : null}
+
+      <button
+        type="button"
+        onClick={() => setToast("")}
+        className="sr-only"
+        aria-label="Dismiss notification"
+      >
+        <X className="h-4 w-4" />
+      </button>
+    </ProductShell>
+  );
+}

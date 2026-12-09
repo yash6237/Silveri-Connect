@@ -77,7 +77,7 @@ export function Pricing() {
                 <span className="text-silver-400">it pays for itself.</span>
               </>
             }
-            description="No setup fee, no lock-in. Start with free tools and move to a plan when you are ready for more."
+            description="No setup fee and no lock-in. Use the free tools for as long as you like, then upgrade when the extra features pay for themselves."
           />
         </Reveal>
 

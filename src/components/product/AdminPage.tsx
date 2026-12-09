@@ -1,0 +1,1046 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { QRCodeCanvas } from "qrcode.react";
+import clsx from "clsx";
+import {
+  BarChart3,
+  Check,
+  ChevronDown,
+  Copy,
+  Download,
+  ExternalLink,
+  Loader2,
+  LogOut,
+  Plus,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  Store,
+  Trash2,
+  Users,
+} from "lucide-react";
+import {
+  addQr,
+  adminLogin,
+  copyText,
+  createRestaurant,
+  deleteRestaurant,
+  getAdminEntries,
+  getAdminOverview,
+  listRestaurants,
+  menuLink,
+  ownerLink,
+  queueLink,
+  refreshPool,
+  reviewQrLink,
+  type AdminOverview,
+  type RecentEvent,
+  type Restaurant,
+} from "../../lib/app-api";
+import { slugify } from "../../lib/review";
+import { ProductShell } from "./ProductShell";
+import { EntriesTable } from "./admin/EntriesTable";
+import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
+
+const TOKEN_KEY = "silveri_admin_token";
+
+type Tab = "businesses" | "analytics";
+
+type Filters = { restaurantId: string; from: string; to: string };
+
+const EMPTY_FILTERS: Filters = { restaurantId: "", from: "", to: "" };
+
+function downloadQr(canvasId: string, name: string) {
+  const canvas = document.getElementById(canvasId) as HTMLCanvasElement | null;
+  if (!canvas) return;
+  const link = document.createElement("a");
+  link.download = `${slugify(name)}-qr.png`;
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+function Stat({
+  label,
+  value,
+  icon: Icon,
+  tone,
+}: {
+  label: string;
+  value: number | string;
+  icon: typeof Store;
+  tone?: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
+        <Icon className={clsx("h-3.5 w-3.5", tone || "text-amber-400")} aria-hidden="true" />
+        {label}
+      </div>
+      <p className="mt-1.5 font-display text-2xl font-semibold text-white">{value}</p>
+    </div>
+  );
+}
+
+function ratingTotals(stats: AdminOverview["totals"] | undefined) {
+  const byRating = stats?.byRating ?? {};
+  const positive = Number(byRating["3"] || 0) + Number(byRating["4"] || 0) + Number(byRating["5"] || 0);
+  const negative = Number(byRating["1"] || 0) + Number(byRating["2"] || 0);
+  const total = positive + negative;
+  const weighted =
+    Number(byRating["1"] || 0) * 1 +
+    Number(byRating["2"] || 0) * 2 +
+    Number(byRating["3"] || 0) * 3 +
+    Number(byRating["4"] || 0) * 4 +
+    Number(byRating["5"] || 0) * 5;
+  const average = total > 0 ? weighted / total : 0;
+  return { positive, negative, total, average };
+}
+
+export function AdminPage() {
+  const [token, setToken] = useState(() => {
+    try {
+      return localStorage.getItem(TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState<Tab>("businesses");
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const [activeQrId, setActiveQrId] = useState("");
+  const [qrPurpose, setQrPurpose] = useState<"review" | "menu" | "queue">("review");
+  const [copied, setCopied] = useState("");
+  const [qrLabel, setQrLabel] = useState("");
+  const [textsFor, setTextsFor] = useState("");
+  const [entries, setEntries] = useState<RecentEvent[]>([]);
+  const [entriesLoading, setEntriesLoading] = useState(false);
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [form, setForm] = useState({
+    name: "",
+    address: "",
+    googleUrl: "",
+    type: "restaurant" as "restaurant" | "salon" | "shop",
+    review: true,
+    menu: true,
+    queue: false,
+    ownerEmail: "",
+    ownerPassword: "",
+  });
+
+  const load = useCallback(
+    async (authToken: string, scope: Filters = EMPTY_FILTERS) => {
+      const query = {
+        restaurantId: scope.restaurantId || undefined,
+        from: scope.from || undefined,
+        to: scope.to || undefined,
+      };
+      const [list, summary] = await Promise.all([
+        listRestaurants(authToken),
+        getAdminOverview(authToken, query),
+      ]);
+      setRestaurants(list);
+      setOverview(summary);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    (async () => {
+      try {
+        await load(token, appliedFilters);
+      } catch (err) {
+        if (!alive) return;
+        setError(err instanceof Error ? err.message : "Could not load dashboard.");
+        setToken("");
+        try {
+          localStorage.removeItem(TOKEN_KEY);
+        } catch {
+          /* ignore */
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, appliedFilters, load]);
+
+  useEffect(() => {
+    if (!token || tab !== "analytics") return;
+    let alive = true;
+    (async () => {
+      setEntriesLoading(true);
+      try {
+        const list = await getAdminEntries(token, {
+          restaurantId: appliedFilters.restaurantId || undefined,
+          from: appliedFilters.from || undefined,
+          to: appliedFilters.to || undefined,
+          limit: 300,
+        });
+        if (alive) setEntries(list);
+      } catch (err) {
+        if (alive) setError(err instanceof Error ? err.message : "Could not load entries.");
+      } finally {
+        if (alive) setEntriesLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [token, tab, appliedFilters]);
+
+  const flash = (key: string) => {
+    setCopied(key);
+    window.setTimeout(() => setCopied((current) => (current === key ? "" : current)), 2000);
+  };
+
+  const handleLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const data = await adminLogin(password);
+      try {
+        localStorage.setItem(TOKEN_KEY, data.token);
+      } catch {
+        /* ignore */
+      }
+      setToken(data.token);
+      setPassword("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Login failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      /* ignore */
+    }
+    setToken("");
+    setRestaurants([]);
+    setOverview(null);
+    setSelectedId("");
+  };
+
+  const handleCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const created = await createRestaurant(token, {
+        name: form.name.trim(),
+        address: form.address.trim(),
+        googleUrl: form.googleUrl.trim(),
+        type: form.type,
+        modules: { review: form.review, menu: form.menu, queue: form.queue },
+        ownerEmail: form.ownerEmail.trim(),
+        ownerPassword: form.ownerPassword,
+      });
+      setForm({
+        name: "",
+        address: "",
+        googleUrl: "",
+        type: "restaurant",
+        review: true,
+        menu: true,
+        queue: false,
+        ownerEmail: "",
+        ownerPassword: "",
+      });
+      setSelectedId(created.id);
+      setActiveQrId(created.qrs?.[0]?.id ?? "");
+      setRestaurants((prev) => [created, ...prev.filter((rest) => rest.id !== created.id)]);
+      setOverview((prev) =>
+        prev
+          ? { ...prev, restaurants: prev.restaurants + 1, qrCodes: prev.qrCodes + created.qrs.length }
+          : prev
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create business.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (rest: Restaurant) => {
+    if (
+      !window.confirm(
+        `${rest.name} delete karna hai? QR codes, scans, menu, queue aur feedback permanently remove ho jayenge.`
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await deleteRestaurant(token, rest.id);
+      setRestaurants((prev) => prev.filter((item) => item.id !== rest.id));
+      if (selectedId === rest.id) {
+        setSelectedId("");
+        setActiveQrId("");
+      }
+      if (textsFor === rest.id) setTextsFor("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete business.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddQr = async (rest: Restaurant) => {
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await addQr(token, rest.id, qrLabel.trim(), "review");
+      setQrLabel("");
+      setSelectedId(updated.id);
+      setActiveQrId(updated.qrs?.[updated.qrs.length - 1]?.id ?? "");
+      setRestaurants((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add QR.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopy = async (text: string, key: string) => {
+    const ok = await copyText(text);
+    if (ok) flash(key);
+  };
+
+  const handleRefreshPool = async (rest: Restaurant) => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await refreshPool(token, rest.id);
+      flash(`pool-${rest.id}`);
+      if (result.poolSource !== "ai") {
+        setError("AI was busy, so starter drafts were saved. Try again in a minute.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refresh reviews.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selected = useMemo(
+    () => restaurants.find((item) => item.id === selectedId) ?? null,
+    [restaurants, selectedId]
+  );
+
+  const summary = ratingTotals(overview?.totals);
+
+  /* ----------------------------- Login screen ---------------------------- */
+  if (!token) {
+    return (
+      <ProductShell maxWidth="max-w-md" label="Console">
+        <div className="mx-auto mt-8 w-full max-w-sm">
+          <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
+            <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <h1 className="mt-4 text-xl font-semibold text-white">Super admin console</h1>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-silver-500">
+              Sign in to manage every business, product, QR code and analytics entry.
+            </p>
+
+            <form onSubmit={handleLogin} className="mt-5 space-y-3">
+              <label className="block">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Admin password
+                </span>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="current-password"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  placeholder="••••••••"
+                />
+              </label>
+
+              {error ? (
+                <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
+                  {error}
+                </p>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={busy || password.length < 1}
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                {busy ? "Signing in…" : "Sign in"}
+              </button>
+            </form>
+          </div>
+        </div>
+      </ProductShell>
+    );
+  }
+
+  /* ------------------------------ Dashboard ------------------------------ */
+  return (
+    <ProductShell maxWidth="max-w-6xl" label="Console">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-semibold text-white sm:text-3xl">
+            Super admin
+          </h1>
+          <p className="mt-1 text-[12.5px] text-silver-500">
+            All businesses, products, QR codes, review texts and tracked actions.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              load(token, appliedFilters).catch((err) =>
+                setError(err instanceof Error ? err.message : "Refresh failed.")
+              )
+            }
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-300 transition hover:border-red-500/30 hover:text-red-300"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Sign out
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <p role="alert" className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[12px] text-red-300">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="mt-4 flex gap-1 rounded-xl border border-white/10 bg-ink-900/60 p-1">
+        {(
+          [
+            { id: "businesses", label: "Businesses", icon: Store },
+            { id: "analytics", label: "Analytics & entries", icon: BarChart3 },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              aria-pressed={tab === item.id}
+              className={clsx(
+                "inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-[11.5px] font-semibold transition",
+                tab === item.id
+                  ? "bg-amber-500 text-ink-950"
+                  : "text-silver-400 hover:bg-white/[0.04] hover:text-silver-200"
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        <Stat label="Businesses" value={overview?.restaurants ?? restaurants.length} icon={Store} />
+        <Stat label="QR codes" value={overview?.qrCodes ?? 0} icon={QrCode} />
+        <Stat label="QR scans" value={overview?.totals.scans ?? 0} icon={Users} />
+        <Stat label="Button clicks" value={overview?.totals.clicks ?? 0} icon={BarChart3} />
+        <Stat
+          label="Feedback"
+          value={overview?.feedback ?? 0}
+          icon={ShieldCheck}
+          tone="text-emerald-400"
+        />
+      </div>
+
+      {tab === "businesses" ? (
+        <div className="mt-5 grid gap-5 lg:grid-cols-[0.85fr_1fr]">
+          {/* Create form */}
+          <section className="panel h-fit p-5">
+            <div className="flex items-center gap-2.5">
+              <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="text-[13.5px] font-semibold text-white">Add a business</h2>
+                <p className="text-[11px] text-silver-500">Reviews, menu, queue — pick what they need.</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleCreate} className="mt-4 space-y-3">
+              <label className="block">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Business name
+                </span>
+                <input
+                  required
+                  value={form.name}
+                  onChange={(event) => setForm((f) => ({ ...f, name: event.target.value }))}
+                  placeholder="Café Silveri"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Type
+                  </span>
+                  <select
+                    value={form.type}
+                    onChange={(event) =>
+                      setForm((f) => ({ ...f, type: event.target.value as typeof f.type }))
+                    }
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-sm text-white focus:border-amber-500/50 focus:outline-none"
+                  >
+                    <option value="restaurant">Restaurant / café</option>
+                    <option value="salon">Salon / clinic</option>
+                    <option value="shop">Shop / other</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Address <span className="text-silver-600">(optional)</span>
+                  </span>
+                  <input
+                    value={form.address}
+                    onChange={(event) => setForm((f) => ({ ...f, address: event.target.value }))}
+                    placeholder="FC Road, Pune"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  Products
+                </p>
+                <div className="mt-1.5 grid gap-1.5">
+                  {(
+                    [
+                      { key: "review", label: "QR reviews", hint: "Google review flow" },
+                      { key: "menu", label: "Digital menu", hint: "Items + photos" },
+                      { key: "queue", label: "Waiting queue", hint: "Tokens + live status" },
+                    ] as const
+                  ).map((item) => (
+                    <label key={item.key} className="flex cursor-pointer items-center gap-2 text-[11.5px] text-silver-300">
+                      <input
+                        type="checkbox"
+                        checked={form[item.key]}
+                        onChange={(event) =>
+                          setForm((f) => ({ ...f, [item.key]: event.target.checked }))
+                        }
+                        className="h-3.5 w-3.5 accent-amber-500"
+                      />
+                      <span className="font-medium text-silver-200">{item.label}</span>
+                      <span className="text-silver-600">· {item.hint}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Google review link{" "}
+                  <span className="text-silver-600">{form.review ? "" : "(review off)"}</span>
+                </span>
+                <input
+                  value={form.googleUrl}
+                  onChange={(event) => setForm((f) => ({ ...f, googleUrl: event.target.value }))}
+                  placeholder="https://g.page/r/…/review"
+                  inputMode="url"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Owner email <span className="text-silver-600">(optional)</span>
+                  </span>
+                  <input
+                    type="email"
+                    value={form.ownerEmail}
+                    onChange={(event) => setForm((f) => ({ ...f, ownerEmail: event.target.value }))}
+                    placeholder="owner@shop.com"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Owner password
+                  </span>
+                  <input
+                    type="password"
+                    value={form.ownerPassword}
+                    onChange={(event) => setForm((f) => ({ ...f, ownerPassword: event.target.value }))}
+                    placeholder="min 6 characters"
+                    autoComplete="new-password"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy || !form.name.trim() || (form.review && !form.googleUrl.trim())}
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
+                Create business
+              </button>
+            </form>
+          </section>
+
+          {/* Business list */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Businesses
+              </h2>
+              <span className="text-[11px] text-silver-600">{restaurants.length} total</span>
+            </div>
+
+            {restaurants.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center">
+                <QrCode className="mx-auto h-6 w-6 text-silver-600" aria-hidden="true" />
+                <p className="mt-2 text-[12.5px] text-silver-400">
+                  No businesses yet. Add the first one on the left.
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-2.5">
+                {restaurants.map((rest) => {
+                  const isOpen = rest.id === selectedId;
+                  const modules = rest.modules ?? { review: true, menu: false, queue: false };
+                  const reviewBase = reviewQrLink(rest.slug, rest.id, "");
+                  const activeQr =
+                    (rest.qrs ?? []).find((qr) => qr.id === activeQrId) ??
+                    (rest.qrs ?? [])[0] ??
+                    null;
+                  const activeUrl = reviewQrLink(rest.slug, rest.id, activeQr?.id ?? "");
+                  const menuUrl = menuLink(rest.slug);
+                  const queueUrl = queueLink(rest.slug);
+                  const own = rest.ownerToken ? ownerLink(rest.ownerToken) : "";
+                  const purposes = [
+                    modules.review ? { id: "review" as const, label: "Review" } : null,
+                    modules.menu ? { id: "menu" as const, label: "Menu" } : null,
+                    modules.queue ? { id: "queue" as const, label: "Queue" } : null,
+                  ].filter(Boolean) as Array<{ id: "review" | "menu" | "queue"; label: string }>;
+                  const purpose = purposes.some((item) => item.id === qrPurpose)
+                    ? qrPurpose
+                    : purposes[0]?.id ?? "review";
+                  const qrValue =
+                    purpose === "menu" ? menuUrl : purpose === "queue" ? queueUrl : activeUrl;
+                  return (
+                    <li key={rest.id} className="rounded-2xl border border-white/10 bg-ink-900/60">
+                      <div className="flex flex-wrap items-center gap-3 p-3.5">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-[11px] font-bold uppercase text-amber-300">
+                          {rest.name.slice(0, 2)}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13.5px] font-semibold text-white">{rest.name}</p>
+                          <p className="truncate text-[11px] text-silver-500">
+                            /{rest.slug} · {rest.type ?? "restaurant"} ·{" "}
+                            {[
+                              modules.review ? "reviews" : "",
+                              modules.menu ? "menu" : "",
+                              modules.queue ? "queue" : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                          <p className="mt-0.5 truncate text-[10.5px] text-silver-600">
+                            {rest.stats?.scans ?? 0} scans · {rest.stats?.clicks ?? 0} clicks ·{" "}
+                            {rest.review?.texts
+                              ? Object.values(rest.review.texts).reduce((n, list) => n + list.length, 0)
+                              : 0}{" "}
+                            review texts
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isOpen) {
+                                setSelectedId("");
+                                setActiveQrId("");
+                                setTextsFor("");
+                              } else {
+                                setSelectedId(rest.id);
+                                setActiveQrId(rest.qrs?.[0]?.id ?? "");
+                              }
+                            }}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[11px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+                          >
+                            <ChevronDown
+                              className={clsx("h-3.5 w-3.5 transition", isOpen && "rotate-180")}
+                              aria-hidden="true"
+                            />
+                            {isOpen ? "Hide" : "Manage"}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen ? (
+                        <div className="border-t border-white/[0.08] p-3.5">
+                          <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
+                            <div className="flex flex-col items-center gap-2">
+                              {purposes.length > 1 ? (
+                                <div className="flex rounded-lg border border-white/10 bg-ink-950/60 p-0.5">
+                                  {purposes.map((item) => (
+                                    <button
+                                      key={item.id}
+                                      type="button"
+                                      onClick={() => setQrPurpose(item.id)}
+                                      aria-pressed={purpose === item.id}
+                                      className={clsx(
+                                        "inline-flex min-h-[26px] items-center rounded-md px-2 text-[9.5px] font-semibold transition",
+                                        purpose === item.id
+                                          ? "bg-amber-500 text-ink-950"
+                                          : "text-silver-400 hover:text-silver-200"
+                                      )}
+                                    >
+                                      {item.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : null}
+                              <div className="rounded-xl border border-white/10 bg-white p-2">
+                                <QRCodeCanvas
+                                  id={`admin-main-qr-${rest.id}`}
+                                  value={qrValue}
+                                  size={1024}
+                                  level="M"
+                                  marginSize={2}
+                                  bgColor="#ffffff"
+                                  fgColor="#080604"
+                                  className="block"
+                                  style={{ width: 118, height: 118 }}
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  downloadQr(
+                                    `admin-main-qr-${rest.id}`,
+                                    `${rest.name} ${purpose}`
+                                  )
+                                }
+                                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-amber-500 px-2.5 text-[10.5px] font-bold text-ink-950 transition hover:bg-amber-400"
+                              >
+                                <Download className="h-3 w-3" aria-hidden="true" /> Download{" "}
+                                {purpose} QR
+                              </button>
+                            </div>
+
+                            <div className="min-w-0 space-y-2.5">
+                              {modules.review ? (
+                                <div>
+                                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                                    Review link · {activeQr?.label ?? "Main counter"}
+                                  </p>
+                                  <div className="mt-1 flex items-center gap-2">
+                                    <p className="min-w-0 flex-1 break-all text-[11px] text-silver-300">
+                                      {activeUrl}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopy(activeUrl, `qr-${rest.id}`)}
+                                      className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+                                    >
+                                      {copied === `qr-${rest.id}` ? <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
+                                      Copy
+                                    </button>
+                                  </div>
+                                  <p className="mt-1 break-all text-[10px] text-silver-600">
+                                    Base page: {reviewBase}
+                                  </p>
+                                </div>
+                              ) : null}
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {modules.menu ? (
+                                  <a
+                                    href={menuUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+                                  >
+                                    <ExternalLink className="h-3 w-3" aria-hidden="true" /> Menu page
+                                  </a>
+                                ) : null}
+                                {modules.queue ? (
+                                  <a
+                                    href={queueUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+                                  >
+                                    <ExternalLink className="h-3 w-3" aria-hidden="true" /> Queue page
+                                  </a>
+                                ) : null}
+                                {own ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopy(own, `own-${rest.id}`)}
+                                    className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+                                  >
+                                    {copied === `own-${rest.id}` ? <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
+                                    Owner link
+                                  </button>
+                                ) : null}
+                                {rest.owner?.email ? (
+                                  <span className="inline-flex min-h-[30px] items-center rounded-md border border-white/[0.08] px-2 text-[10px] text-silver-500">
+                                    {rest.owner.email}
+                                  </span>
+                                ) : null}
+                              </div>
+
+                              {modules.review ? (
+                                <div className="rounded-xl border border-white/[0.08] bg-ink-950/50 p-2.5">
+                                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                                    QR codes ({rest.qrs?.length ?? 0})
+                                  </p>
+                                  <ul className="mt-1.5 space-y-1">
+                                    {(rest.qrs ?? []).map((qr) => {
+                                      const isActive = qr.id === activeQr?.id;
+                                      return (
+                                        <li key={qr.id}>
+                                          <button
+                                            type="button"
+                                            onClick={() => setActiveQrId(qr.id)}
+                                            aria-pressed={isActive}
+                                            className={clsx(
+                                              "flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-[11px] transition",
+                                              isActive
+                                                ? "border-amber-500/40 bg-amber-500/[0.08] text-amber-200"
+                                                : "border-transparent text-silver-300 hover:border-white/10 hover:bg-white/[0.03]"
+                                            )}
+                                          >
+                                            <span className="truncate">{qr.label}</span>
+                                            <span className="shrink-0 text-[10px] text-silver-500">
+                                              {qr.stats?.scans ?? 0} scans · {qr.stats?.clicks ?? 0} clicks
+                                            </span>
+                                          </button>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                  <div className="mt-2 flex gap-1.5">
+                                    <input
+                                      value={qrLabel}
+                                      onChange={(event) => setQrLabel(event.target.value)}
+                                      placeholder="Table 4 / Counter"
+                                      className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/80 px-2.5 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => handleAddQr(rest)}
+                                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15 disabled:opacity-50"
+                                    >
+                                      <Plus className="h-3 w-3" aria-hidden="true" /> Add
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : null}
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {modules.review ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => setTextsFor((current) => (current === rest.id ? "" : rest.id))}
+                                      className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:bg-white/[0.05]"
+                                    >
+                                      {textsFor === rest.id ? "Hide texts" : "Edit review texts"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleRefreshPool(rest)}
+                                      className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:bg-white/[0.05] disabled:opacity-50"
+                                    >
+                                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                                      {copied === `pool-${rest.id}` ? "Refreshed" : "Refresh AI"}
+                                    </button>
+                                  </>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleDelete(rest)}
+                                  className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-red-500/25 px-2.5 text-[10.5px] font-semibold text-red-300/90 transition hover:border-red-500/45 hover:bg-red-500/10 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3 w-3" aria-hidden="true" /> Delete
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {textsFor === rest.id ? (
+                            <div className="mt-3">
+                              <ReviewTextsEditor scope="admin" credential={token} businessId={rest.id} />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+      ) : (
+        <div className="mt-5 space-y-4">
+          {/* Filters */}
+          <section className="panel p-4">
+            <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  Business
+                </span>
+                <select
+                  value={filters.restaurantId}
+                  onChange={(event) => setFilters((f) => ({ ...f, restaurantId: event.target.value }))}
+                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+                >
+                  <option value="">All businesses</option>
+                  {restaurants.map((rest) => (
+                    <option key={rest.id} value={rest.id}>
+                      {rest.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  From
+                </span>
+                <input
+                  type="date"
+                  value={filters.from}
+                  onChange={(event) => setFilters((f) => ({ ...f, from: event.target.value }))}
+                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  To
+                </span>
+                <input
+                  type="date"
+                  value={filters.to}
+                  onChange={(event) => setFilters((f) => ({ ...f, to: event.target.value }))}
+                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+                />
+              </label>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAppliedFilters(filters)}
+                  className="inline-flex min-h-[40px] items-center rounded-xl bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400"
+                >
+                  Apply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilters(EMPTY_FILTERS);
+                    setAppliedFilters(EMPTY_FILTERS);
+                  }}
+                  className="inline-flex min-h-[40px] items-center rounded-xl border border-white/10 px-3 text-[11.5px] font-semibold text-silver-300 transition hover:border-white/20"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <Stat label="Positive (3–5★)" value={summary.positive} icon={Check} tone="text-emerald-400" />
+            <Stat label="Negative (1–2★)" value={summary.negative} icon={ShieldCheck} tone="text-red-400" />
+            <Stat label="Average rating" value={summary.total ? summary.average.toFixed(2) : "—"} icon={BarChart3} />
+            <Stat label="Button clicks" value={overview?.totals.clicks ?? 0} icon={ExternalLink} />
+          </div>
+
+          <section className="panel p-5">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              Rating breakdown
+            </h2>
+            <ul className="mt-3 space-y-2.5">
+              {[5, 4, 3, 2, 1].map((value) => {
+                const count = Number(overview?.totals.byRating?.[String(value)] ?? 0);
+                const max = Math.max(1, ...Object.values(overview?.totals.byRating ?? {}).map(Number));
+                const pct = Math.round((count / max) * 100);
+                return (
+                  <li key={value} className="flex items-center gap-3">
+                    <span className="w-8 shrink-0 text-[11.5px] font-semibold text-silver-300">{value}★</span>
+                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+                      <span
+                        className={clsx(
+                          "block h-full rounded-full",
+                          value >= 3 ? "bg-emerald-400/80" : "bg-red-400/70"
+                        )}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </span>
+                    <span className="w-8 shrink-0 text-right text-[11px] text-silver-500">{count}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          <section className="panel p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Entries
+              </h2>
+              <span className="text-[10.5px] text-silver-600">
+                {entriesLoading ? "Loading…" : `${entries.length} rows`}
+              </span>
+            </div>
+            <div className="mt-3">
+              {entriesLoading ? (
+                <div className="flex items-center gap-2 py-4 text-[12px] text-silver-400">
+                  <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+                  Loading tracked actions…
+                </div>
+              ) : (
+                <EntriesTable entries={entries} businesses={restaurants} />
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {selected ? (
+        <p className="mt-4 text-center text-[11px] text-silver-600">
+          Tip: print the PNG and place it at the counter. Every scan, rating, picked text and button
+          click is tracked with IP and device.
+        </p>
+      ) : null}
+    </ProductShell>
+  );
+}

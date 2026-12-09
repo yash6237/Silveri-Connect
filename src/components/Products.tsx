@@ -51,13 +51,13 @@ export function Products() {
         <Reveal>
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <SectionHead
-              eyebrow="The full suite"
+              eyebrow="One connected toolkit"
               title={
                 <>
-                  Ten tools. One <span className="text-silver-400">connected counter.</span>
+                  Every touchpoint, <span className="text-silver-400">in one place.</span>
                 </>
               }
-              description="Start with the tool you need today. Add menus, reviews, loyalty, queues and hardware whenever your business is ready."
+              description="Pick the tool you need today. Menus, reviews, loyalty, queues and hardware can join later without a rebuild."
             />
             <p className="shrink-0 text-sm text-silver-500">
               <span className="font-semibold text-white">{visible.length}</span> of{" "}

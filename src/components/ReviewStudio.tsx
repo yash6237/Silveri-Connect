@@ -113,11 +113,11 @@ export function ReviewStudio() {
               eyebrow="QR review studio"
               title={
                 <>
-                  Turn every counter into a{" "}
-                  <span className="text-amber-300">5-star machine.</span>
+                  Make leaving a review{" "}
+                  <span className="text-amber-300">the easy part.</span>
                 </>
               }
-              description="Business owners generate a QR in seconds. Customers scan it, tap a star and post a ready-made review to Google — no app, no typing."
+              description="Owners print a QR in seconds. Guests scan, pick a star and post a ready-to-send review on Google — no app and no typing."
             />
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-silver-400">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5">
@@ -324,13 +324,22 @@ export function ReviewStudio() {
             <p className="text-[11.5px] text-silver-400">
               Want this wired to your Google Business Profile and review dashboard?
             </p>
-            <a
-              href="#start"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400"
-            >
-              Get the full review suite
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href="/admin"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3.5 text-[11.5px] font-semibold text-silver-200 transition hover:border-amber-500/30 hover:text-amber-300"
+              >
+                <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                Agency console
+              </a>
+              <a
+                href="#start"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400"
+              >
+                Get the full review suite
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            </div>
           </div>
         </Reveal>
       </div>
