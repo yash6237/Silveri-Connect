@@ -62,7 +62,7 @@ export function ReviewFlow({ config }: { config: ReviewConfig }) {
   const googleUrl = useMemo(() => resolveGoogleUrl(config), [config]);
   const meta = rating ? getRating(rating) : null;
   const active = hover || rating;
-  const isLow = rating > 0 && rating <= 3;
+  const isLow = rating > 0 && rating <= 2;
 
   useEffect(() => {
     if (!rating) {

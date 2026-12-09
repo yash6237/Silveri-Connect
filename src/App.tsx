@@ -26,6 +26,20 @@ import { PublicReviewPage } from "./components/product/PublicReviewPage";
 import { PublicMenuPage } from "./components/product/PublicMenuPage";
 import { PublicQueuePage } from "./components/product/PublicQueuePage";
 import { parseRoute } from "./lib/routes";
+import { parseReviewConfig } from "./lib/review";
+
+/** Old printed/demo QRs point at #review?b=Silveri+Demo…; send them to the real
+ * demo page so they get the current flow (and the 1-2 star popup). */
+function LegacyDemoRedirect() {
+  useEffect(() => {
+    window.location.replace("/review/silveri-demo");
+  }, []);
+  return (
+    <div className="grid min-h-screen place-items-center bg-ink-950 px-4 text-center text-[13px] text-silver-400">
+      Opening the demo…
+    </div>
+  );
+}
 
 function ScrollProgress() {
   const { scrollYProgress } = useScroll();
@@ -63,6 +77,10 @@ export default function App() {
   const route = parseRoute(location.pathname, location.hash);
 
   if (route.name === "legacy-review") {
+    const legacyConfig = parseReviewConfig(location.hash);
+    if (/silveri\s*demo/i.test(legacyConfig.business)) {
+      return <LegacyDemoRedirect />;
+    }
     return <ReviewPage initialHash={location.hash} />;
   }
   if (route.name === "admin") {
