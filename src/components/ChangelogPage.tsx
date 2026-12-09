@@ -8,109 +8,109 @@ type Entry = {
 
 const ADDED: Entry[] = [
   {
-    title: "Teen products, ek hi business record",
-    body: "Pehle review, menu aur queue alag-alag cheezein thi. Ab teeno ek hi business doc (schemaVersion 2) se chalte hain — ek jagah naam, Google link, owner aur modules set karo, baaki sab khud adjust ho jaata hai.",
+    title: "Three products on one business record",
+    body: "Reviews, menu and queue used to be separate things. Now all three read from a single business doc (schemaVersion 2) — set the name, Google link, owner and modules in one place and the rest follows.",
   },
   {
-    title: "Review page jo 1–2★ pe feedback bachata hai",
-    body: "Customer 1 ya 2 star deta hai to seedha Google pe nahi jaata. Ek private popup khulta hai — «kya galat hua» wale options plus apna text likhne ki jagah. Wo feedback sirf owner ko dikhta hai. 3–5★ pe hi editable draft aur Google review wala button aata hai.",
+    title: "A review page that keeps 1–2★ feedback private",
+    body: "Give 1 or 2 stars and it doesn't send you to Google. A private popup opens instead — pick what went wrong, or write it yourself. Only the owner ever sees that. The editable draft and the Google button only show up for 3–5★.",
   },
   {
-    title: "Digital menu — customer page + owner editor",
-    body: "/menu/<slug> pe clean mobile menu, aur owner dashboard me sections/items add-edit-delete plus photo upload. Menu khaali ho to customer ko «menu update ho raha hai» wala polite message dikhta hai.",
+    title: "Digital menu with a customer page and an owner editor",
+    body: "A clean mobile menu at /menu/<slug>, plus add, edit and delete for sections and items in the owner dashboard, with photo upload. If the menu is empty, customers get a polite \"the menu is being updated\" note instead of a blank screen.",
   },
   {
     title: "Queue with OTP verification",
-    body: "Customer number verify karke join karta hai, token aur live position dekhta hai. Owner console se next / done / skip / recall / reset chalta hai. OTP 6 digit ka hai, 5 minute me expire, 5 attempts, 30 second resend cooldown, aur ek baar hi use hota hai.",
+    body: "Customers verify their number, join, and see their token plus a live position. The owner console handles next, done, skip, recall and reset. Codes are 6 digits, expire in 5 minutes, allow 5 attempts, have a 30 second resend cooldown and work only once.",
   },
   {
-    title: "Notifications pluggable — SMS, WhatsApp, webhook, Telegram",
-    body: "SMS ke liye Fast2SMS, Twilio ya generic webhook. WhatsApp ke liye Meta ya webhook. Turn alert kis channel pe jaaye wo QUEUE_NOTIFY_CHANNEL decide karta hai. Default me sirf webhook/Telegram chalta hai — keys daalne se SMS ka kharcha apne aap shuru nahi hota.",
+    title: "Pluggable notifications — SMS, WhatsApp, webhook, Telegram",
+    body: "SMS through Fast2SMS, Twilio or a generic webhook. WhatsApp through Meta or a webhook. QUEUE_NOTIFY_CHANNEL decides where turn alerts go. Out of the box only webhook and Telegram fire, so dropping in keys never starts an SMS bill on its own.",
   },
   {
-    title: "Admin aur owner console",
-    body: "Admin: sab businesses, analytics events, entries, review-text editor aur har purpose ka QR. Owner: email+password login ke baad scoped dashboard — overview, texts, menu, queue. Tokens signed hain, public writes rate limited.",
+    title: "Admin and owner consoles",
+    body: "Admin gets every business, analytics events, entries, the review-text editor and a QR for each purpose. Owners get a scoped dashboard after email and password login — overview, texts, menu and queue. Tokens are signed and public writes are rate limited.",
   },
   {
-    title: "Demo business jo kuch save nahi karta",
-    body: "silveri-demo ek built-in business hai. Uska review/menu/queue asli flow chalata hai, par events aur feedback discard ho jaate hain. Isliye tum ya koi bhi bina data ganda kiye pura flow try kar sakta hai.",
+    title: "A demo business that saves nothing",
+    body: "silveri-demo is built in. It runs the real review, menu and queue flows, but events and feedback are thrown away. So you or anyone else can try the whole thing without leaving test data behind.",
   },
   {
-    title: "Health endpoint aur khud ka deploy script",
-    body: "/api/health batata hai storage, admin, AI, OTP mode aur notification channels. scripts/deploy.mjs production deploy → draft → promote ka fallback karta hai, taaki credits khatam hone par bhi site update ho jaaye.",
+    title: "A health endpoint and our own deploy script",
+    body: "/api/health reports storage, admin, AI, OTP mode and active notification channels. scripts/deploy.mjs tries a production deploy first, then falls back to a draft and promotes it, so the site still updates when credits run out.",
   },
 ];
 
 const REMOVED: Entry[] = [
   {
-    title: "Purane hash links hata diye (par tode nahi)",
-    body: "Naye routes /admin, /owner/login, /review/<slug>, /menu/<slug>, /queue/<slug> hain. Purane #admin, #rest/<id>, #menu/<id>, #queue/<id> wale links abhi bhi resolve hote hain — kyunki purane QR print ho chuke hain, unhe todna galat hota.",
+    title: "The old hash links are gone, but nothing broke",
+    body: "New routes are /admin, /owner/login, /review/<slug>, /menu/<slug> and /queue/<slug>. The old #admin, #rest/<id>, #menu/<id> and #queue/<id> links still resolve, because those QRs are already printed — breaking them would be a bad trade.",
   },
   {
-    title: "Website ka purana demo QR link replace kiya",
-    body: "QR studio pehle #review?b=Silveri+Demo... wala legacy preview banata tha, jisme 1–2★ popup hi nahi tha. Ab wahi QR /review/silveri-demo?qr=demo pe jaata hai. Purane scan kiye hue demo links bhi khud isi page pe redirect ho jaate hain.",
+    title: "The website's old demo QR link is replaced",
+    body: "The QR studio used to generate #review?b=Silveri+Demo..., the legacy preview with no 1–2★ popup at all. That QR now points at /review/silveri-demo?qr=demo. Old demo links that people already scanned redirect themselves to the same page.",
   },
   {
-    title: "3★ ko «low» list se hata diya",
-    body: "Pehle 3 star tak private feedback khulta tha. Ab sirf 1–2★. 3★ wale customer ko bhi Google pe jaane ka option milta hai, kyunki wo neutral hai — na khush, na naraz.",
+    title: "3★ is no longer treated as a low rating",
+    body: "Private feedback used to open up to 3 stars. Now it's only 1–2★. A 3★ customer still gets the Google option, because that rating is neutral — not happy, not upset.",
   },
   {
-    title: "Landing page ki purani copy hata di",
-    body: "Hero, products, goals, journey, industries, reasons aur FAQs — sab kuch apne words me dobara likha. Kisi reference site se copy nahi. Prices, ids, categories aur mockup keys waise hi rakhe taaki kaam na toote.",
+    title: "The old landing copy is gone",
+    body: "Hero, products, goals, journey, industries, reasons and FAQs were all rewritten in our own words. Nothing copied from a reference site. Prices, ids, categories and mockup keys stayed the same so nothing else broke.",
   },
   {
-    title: "Phone pe purana cache dikhne wala masla hata diya",
-    body: "SPA entry routes (/, /review/*, /menu/*, /queue/*, /admin, /owner/*) ab no-store headers ke saath aate hain. Sirf hashed /assets/* immutable hain. Matlab naya build aate hi phone bhi fresh file leta hai.",
+    title: "The stale-cache problem on phones is gone",
+    body: "SPA entry routes (/, /review/*, /menu/*, /queue/*, /admin, /owner/*) now come with no-store headers. Only hashed /assets/* are immutable. So the moment a new build ships, phones pick up the fresh file too.",
   },
 ];
 
 const CHANGED: Entry[] = [
   {
-    title: "Review flow ka behaviour",
-    body: "Draft pehle jaisa editable hai — customer apne words me badal sakta hai. Kuch bhi auto-post nahi hota. Farq sirf ye hai ki ab low rating pe pehle feedback poocha jaata hai, aur submit ke baad thank-you popup aata hai.",
+    title: "How the review flow behaves",
+    body: "The draft is still editable in the customer's own words, and nothing is ever posted automatically. The difference is that a low rating now asks for feedback first, and a thank-you popup appears after submitting.",
   },
   {
-    title: "Queue OTP mode-driven hai",
-    body: "QUEUE_OTP_MODE=auto rakha hai, to jis din SMS/WhatsApp provider milega us din verification apne aap on. off, dev (code response me dikhta hai), sms, whatsapp, any — sab supported. Production me abhi SMS provider active hai.",
+    title: "Queue OTP is mode-driven",
+    body: "QUEUE_OTP_MODE=auto means verification switches on by itself the day an SMS or WhatsApp provider exists. off, dev (the code comes back in the response), sms, whatsapp and any all work. Production currently has an SMS provider active.",
   },
   {
-    title: "Deploy ka tarika",
-    body: "Netlify ke production deploy credits khatam ho gaye the. Isliye deploy.mjs ab production deploy try karta hai, fail hone pe draft banata hai aur usse promote karta hai. Site live rehti hai, bas pipeline alag hai.",
+    title: "How deploys happen",
+    body: "Netlify's production deploy credits ran out. So deploy.mjs now tries a production deploy, and on failure creates a draft and promotes it. The site stays live, the pipeline is just different.",
   },
   {
     title: "Demo page preview params",
-    body: "/review/silveri-demo?b=<naam>&g=<google-link> se koi bhi apna business naam aur Google link demo me dekh sakta hai. Page pe «Demo preview · nothing is saved» likha aata hai, taaki koi confuse na ho.",
+    body: "/review/silveri-demo?b=<name>&g=<google-link> lets anyone preview the demo with their own business name and Google link. The page says \"Demo preview · nothing is saved\" so nobody gets confused.",
   },
   {
-    title: "Chhoti cheezein",
-    body: "Purane demo QR ka redirect, QR me cache-buster (?qr=demo), mobile me in-app browser ke liye no-store, aur demo event/feedback ka {ok:true,demo:true} response — sab isi cycle me theek hua.",
+    title: "Smaller fixes",
+    body: "The redirect for old demo QRs, a cache-buster on the QR (?qr=demo), no-store for in-app browsers on mobile, and the {ok:true,demo:true} response for demo events and feedback — all landed in this cycle.",
   },
 ];
 
 const PENDING: Entry[] = [
   {
     title: "GitHub push",
-    body: "main branch origin/main se 5 commits aage hai. Push tumhare kehne pe hi hoga — abhi tak nahi kiya.",
+    body: "main is six commits ahead of origin/main. I'll push when you say so — it hasn't happened yet.",
   },
   {
-    title: "Phone pe final QR test",
-    body: "Naya QR scan karke 1★ dabana hai. Popup aaya to confirm, nahi aaya to browser/webview ka case dekhna padega.",
+    title: "Final QR test on a phone",
+    body: "Scan the new QR and tap 1★. If the popup shows, we're done. If it doesn't, we look at the specific browser or webview.",
   },
   {
-    title: "Turn alerts ka channel",
-    body: "Abhi koi turn alert kisi channel pe nahi ja raha, kyunki QUEUE_NOTIFY_CHANNEL khaali hai. Telegram free hai, usse start karna sabse sasta option hoga.",
+    title: "A channel for turn alerts",
+    body: "No turn alert is going out anywhere right now, because QUEUE_NOTIFY_CHANNEL is empty. Telegram is free, so starting there is the cheapest option.",
   },
   {
-    title: "Owner ke liye password reset / invite",
-    body: "Login hai, par bhoola hua password ya naya owner invite karne ka flow abhi nahi hai.",
+    title: "Owner password reset and invites",
+    body: "Login works, but there's no flow yet for a forgotten password or inviting a new owner.",
   },
   {
-    title: "Billing / payments",
-    body: "Pricing page sirf marketing copy hai. Razorpay ya Stripe wala actual subscription system baaki hai.",
+    title: "Billing and payments",
+    body: "The pricing page is marketing copy only. An actual subscription system with Razorpay or Stripe is still to do.",
   },
   {
-    title: "Baki kaam",
-    body: "WhatsApp provider configure karna, automated tests, analytics CSV export, custom domain, per-business sitemap, aur ek Lighthouse/accessibility audit — ye sab list me pending hain.",
+    title: "Everything else",
+    body: "Configuring the WhatsApp provider, automated tests, CSV export for analytics, a custom domain, a per-business sitemap, and a Lighthouse and accessibility audit are all still on the list.",
   },
 ];
 
@@ -164,14 +164,14 @@ export function ChangelogPage() {
           <Sparkles className="h-3 w-3" aria-hidden="true" /> Changelog
         </p>
         <h1 className="mt-3 text-[24px] font-semibold leading-tight tracking-tight text-white sm:text-[28px]">
-          Kya kya badla, seedhe shabdon me.
+          What actually changed.
         </h1>
         <p className="mt-2 max-w-xl text-[12.5px] leading-relaxed text-silver-400">
-          Ye koi corporate release note nahi hai — jo actually add hua, jo hata ya replace kiya, aur
-          jo abhi baki hai, sab ek jagah. 5 commits, ek hi cycle.
+          This isn&apos;t a corporate release note — it&apos;s what got added, what got removed or
+          replaced, and what&apos;s still pending, all in one place. Six commits, one cycle.
         </p>
         <div className="mt-4 flex flex-wrap gap-1.5 text-[10.5px] font-medium text-silver-500">
-          {["b5c9448", "70da4b0", "de559ae", "0f27b5e", "83af9d9"].map((hash) => (
+          {["b5c9448", "70da4b0", "de559ae", "0f27b5e", "83af9d9", "ac892bf"].map((hash) => (
             <code
               key={hash}
               className="rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-1 text-silver-400"
@@ -184,36 +184,35 @@ export function ChangelogPage() {
 
       <Section
         icon={<Sparkles className="h-4 w-4 text-emerald-300" aria-hidden="true" />}
-        eyebrow="Add kiya"
-        title="Jo naya hai"
+        eyebrow="Added"
+        title="What's new"
         tint="border-emerald-500/25 bg-emerald-500/[0.08]"
         items={ADDED}
       />
       <Section
         icon={<MinusCircle className="h-4 w-4 text-rose-300" aria-hidden="true" />}
-        eyebrow="Remove / replace kiya"
-        title="Jo hata diya"
+        eyebrow="Removed or replaced"
+        title="What's gone"
         tint="border-rose-500/25 bg-rose-500/[0.08]"
         items={REMOVED}
       />
       <Section
         icon={<RefreshCw className="h-4 w-4 text-sky-300" aria-hidden="true" />}
-        eyebrow="Change kiya"
-        title="Jo pehle se alag chalta hai"
+        eyebrow="Changed"
+        title="What behaves differently"
         tint="border-sky-500/25 bg-sky-500/[0.08]"
         items={CHANGED}
       />
       <Section
         icon={<ListTodo className="h-4 w-4 text-amber-300" aria-hidden="true" />}
-        eyebrow="Abhi baki"
-        title="Jo pending hai"
+        eyebrow="Still pending"
+        title="What's left"
         tint="border-amber-500/25 bg-amber-500/[0.08]"
         items={PENDING}
       />
 
       <p className="mt-8 text-center text-[11px] leading-relaxed text-silver-600">
-        Kuch atka hai ya koi cheez missing lag rahi hai? Usi cheez ka naam le ke bata do, main
-        seedha uspe kaam karunga.
+        Something stuck, or does a piece look missing? Name it and I&apos;ll go straight at it.
       </p>
     </ProductShell>
   );
