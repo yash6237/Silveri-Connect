@@ -82,6 +82,8 @@ export function PublicReviewPage({
   const [sending, setSending] = useState(false);
   const [thankYou, setThankYou] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [lowOpen, setLowOpen] = useState(false);
+  const [customText, setCustomText] = useState("");
 
   const load = useCallback(async () => {
     setStep("loading");
@@ -121,14 +123,18 @@ export function PublicReviewPage({
     return data.pool[String(rating)] ?? [];
   }, [data, rating]);
 
-  const selectedText = selected >= 0 ? drafts[selected] ?? "" : "";
+  const selectedText = customText.trim() || (selected >= 0 ? drafts[selected] ?? "" : "");
   const meta = rating ? getRating(rating) : null;
 
   const pickRating = (value: RatingValue) => {
     setRating(value);
     setSelected(-1);
+    setCustomText("");
     setCopyState("idle");
     setActionError("");
+    // 1-2 stars open the private feedback popup right away, so the guest does
+    // not have to guess that there is something below the fold.
+    if (value <= 2) setLowOpen(true);
     void recordEvent({
       slug,
       restaurantId: restaurantId || data?.restaurant.id || "",
@@ -141,6 +147,8 @@ export function PublicReviewPage({
   const resetRating = () => {
     setRating(0);
     setSelected(-1);
+    setCustomText("");
+    setLowOpen(false);
     setCopyState("idle");
     setActionError("");
   };
@@ -148,6 +156,7 @@ export function PublicReviewPage({
   const pickDraft = (index: number) => {
     if (!rating) return;
     setSelected(index);
+    setCustomText("");
     setCopyState("idle");
     setActionError("");
     void recordEvent({
@@ -172,6 +181,7 @@ export function PublicReviewPage({
         rating,
         message: selectedText,
       });
+      setLowOpen(false);
       setThankYou(true);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not send feedback. Try again.");
@@ -359,7 +369,7 @@ export function PublicReviewPage({
               ) : (
                 <ul className="mt-2 max-h-[320px] space-y-1.5 overflow-y-auto pr-0.5">
                   {drafts.map((draft, index) => {
-                    const active = selected === index;
+                    const active = selected === index && !customText;
                     return (
                       <li key={`${rating}-${index}`}>
                         <button
@@ -407,8 +417,11 @@ export function PublicReviewPage({
                 {lowRating ? (
                   <button
                     type="button"
-                    onClick={() => void submitLowRating()}
-                    disabled={!selectedText || sending}
+                    onClick={() => {
+                      if (selectedText) void submitLowRating();
+                      else setLowOpen(true);
+                    }}
+                    disabled={sending}
                     className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {sending ? (
@@ -416,7 +429,11 @@ export function PublicReviewPage({
                     ) : (
                       <MessageSquare className="h-4 w-4" aria-hidden="true" />
                     )}
-                    {sending ? "Sending…" : "Submit Feedback"}
+                    {sending
+                      ? "Sending…"
+                      : selectedText
+                        ? "Send Feedback"
+                        : "Tell us what went wrong"}
                   </button>
                 ) : (
                   <button
@@ -502,6 +519,122 @@ export function PublicReviewPage({
           <div className="flex items-center gap-2 rounded-xl border border-emerald-400/25 bg-ink-900/95 px-4 py-2.5 text-[12px] font-semibold text-emerald-200 shadow-lg backdrop-blur">
             <Check className="h-4 w-4" aria-hidden="true" />
             {toast}
+          </div>
+        </div>
+      ) : null}
+
+      {lowOpen && lowRating ? (
+        <div
+          className="fixed inset-0 z-50 overflow-y-auto bg-black/75 p-3 backdrop-blur-sm"
+          onClick={() => setLowOpen(false)}
+        >
+          <div className="flex min-h-full items-center justify-center">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="private-title"
+              onClick={(event) => event.stopPropagation()}
+              className="my-4 w-full max-w-md rounded-3xl border border-white/10 bg-ink-900 p-5 text-left shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)]"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                    <MessageSquare className="h-3 w-3" aria-hidden="true" /> Private feedback
+                  </span>
+                  <h2 id="private-title" className="mt-2 text-[16px] font-semibold text-white">
+                    What went wrong?
+                  </h2>
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-silver-400">
+                    Your {rating}-star note goes privately to {business}. Nothing is posted publicly.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLowOpen(false)}
+                  aria-label="Close private feedback"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-silver-400 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {drafts.length > 0 ? (
+                <ul className="mt-3 max-h-[34vh] space-y-1.5 overflow-y-auto pr-0.5">
+                  {drafts.map((draft, index) => {
+                    const active = !customText && selected === index;
+                    return (
+                      <li key={`modal-${rating}-${index}`}>
+                        <button
+                          type="button"
+                          onClick={() => pickDraft(index)}
+                          aria-pressed={active}
+                          className={clsx(
+                            "flex w-full items-start gap-2.5 rounded-xl border p-2.5 text-left transition",
+                            active
+                              ? "border-amber-500/50 bg-amber-500/[0.09]"
+                              : "border-white/[0.08] bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.05]"
+                          )}
+                        >
+                          <span
+                            className={clsx(
+                              "mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border",
+                              active
+                                ? "border-amber-400 bg-amber-400 text-ink-950"
+                                : "border-white/25 text-transparent"
+                            )}
+                          >
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                          </span>
+                          <span className="text-[11.5px] leading-relaxed text-silver-200">
+                            {draft}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+
+              <label className="mt-3 block">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  Or say it in your own words
+                </span>
+                <textarea
+                  value={customText}
+                  onChange={(event) => setCustomText(event.target.value)}
+                  rows={3}
+                  maxLength={600}
+                  placeholder="Staff was rude, order took too long…"
+                  className="mt-1.5 w-full resize-none rounded-xl border border-white/10 bg-ink-950/70 px-3 py-2.5 text-[12px] leading-relaxed text-silver-100 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                />
+              </label>
+
+              {actionError ? (
+                <p
+                  role="alert"
+                  className="mt-2 rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300"
+                >
+                  {actionError}
+                </p>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={() => void submitLowRating()}
+                disabled={!selectedText || sending}
+                className="mt-3 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {sending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                )}
+                {sending ? "Sending…" : "Send feedback privately"}
+              </button>
+              <p className="mt-2 text-center text-[10px] text-silver-600">
+                Your rating is already counted. This note never goes public.
+              </p>
+            </div>
           </div>
         </div>
       ) : null}

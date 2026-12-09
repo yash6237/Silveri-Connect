@@ -20,7 +20,13 @@ import { Reveal, Section, SectionHead } from "./ui";
 
 const STORAGE_KEY = "silveri_review_config";
 const QR_CANVAS_ID = "silveri-review-qr-canvas";
-const DEMO_QR_URL = "https://silveri-connect.netlify.app/#review?b=Silveri%20Demo&g=https%3A%2F%2Fg.page%2Fr%2Ftest%2Freview";
+// Real page with the real flow (including the 1-2 star private feedback popup).
+// Analytics/feedback for this slug are discarded server-side.
+const DEMO_PATH = "/review/silveri-demo";
+const DEMO_QR_URL =
+  typeof window !== "undefined"
+    ? `${window.location.origin}${DEMO_PATH}`
+    : `https://silveri-connect.netlify.app${DEMO_PATH}`;
 
 type CopyState = "idle" | "copied" | "error";
 

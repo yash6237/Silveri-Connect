@@ -16,7 +16,7 @@ import {
   restEventPrefix,
   summarize,
 } from "./events.js";
-import { buildReviewPool } from "./reviews.js";
+import { buildReviewPool, fallbackPool } from "./reviews.js";
 import {
   deliverOtp,
   notifyQueueTurn,
@@ -50,6 +50,32 @@ export const app = express();
 const AUTH_SECRET = process.env.AUTH_SECRET || "dev-secret-change-me-in-prod";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "silveri-admin";
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12h
+
+/**
+ * Built-in demo business used by the landing page "Try demo QR". It runs the
+ * real review flow (including the private-feedback popup) but never writes
+ * analytics or feedback into a real business.
+ */
+const DEMO_SLUG = "silveri-demo";
+const DEMO_BUSINESS = {
+  id: "demo_business",
+  slug: DEMO_SLUG,
+  schemaVersion: 2,
+  name: "Silveri Demo Café",
+  address: "Demo mode · nothing is saved",
+  type: "restaurant",
+  googleUrl: "https://www.google.com/maps",
+  modules: { review: true, menu: false, queue: false },
+  review: {
+    googleUrl: "https://www.google.com/maps",
+    poolSource: "curated",
+    texts: fallbackPool("Silveri Demo Café", "restaurant"),
+  },
+};
+
+function isDemoRequest(slug, restaurantId) {
+  return slug === DEMO_SLUG || restaurantId === DEMO_BUSINESS.id;
+}
 
 const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "")
   .split(",")
@@ -757,6 +783,22 @@ function hasTexts(texts) {
 }
 
 app.get("/api/public/restaurant/:slug", async (req, res) => {
+  if (req.params.slug === DEMO_SLUG) {
+    res.json({
+      restaurant: {
+        id: DEMO_BUSINESS.id,
+        slug: DEMO_SLUG,
+        name: DEMO_BUSINESS.name,
+        address: DEMO_BUSINESS.address,
+        googleUrl: DEMO_BUSINESS.googleUrl,
+        modules: DEMO_BUSINESS.modules,
+      },
+      pool: DEMO_BUSINESS.review.texts,
+      poolSource: "curated",
+    });
+    return;
+  }
+
   // The `b` param carries the business id in every QR link. Blobs reads can lag
   // right after a business is created, so it acts as a fallback when the slug
   // mapping is not visible yet.
@@ -833,6 +875,11 @@ app.post("/api/events", eventLimit, async (req, res) => {
   }
   const { slug, restaurantId, qrId, type, rating, review, sessionId, deviceId, userAgent, clicked } =
     parsed.data;
+  // Demo scans must not land in a real business's analytics.
+  if (isDemoRequest(slug, providedRestaurantId(restaurantId))) {
+    res.status(201).json({ ok: true, demo: true });
+    return;
+  }
   // The id from the QR link lets us append the event with no lookup at all, so a
   // scan is never dropped because a read lagged behind the business creation.
   const directId = providedRestaurantId(restaurantId);
@@ -881,6 +928,11 @@ app.post("/api/feedback", eventLimit, async (req, res) => {
   }
   const { slug, restaurantId, qrId, rating, message, consent, sessionId, deviceId, userAgent } =
     parsed.data;
+  if (isDemoRequest(slug, providedRestaurantId(restaurantId))) {
+    // Pretend success so the demo shows the thank-you popup without storing data.
+    res.status(201).json({ ok: true, demo: true });
+    return;
+  }
   const directId = providedRestaurantId(restaurantId);
   const restId = directId || (await dbGetRetry(`slug/${slug}`));
   if (!restId) {
