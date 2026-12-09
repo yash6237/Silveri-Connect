@@ -32,7 +32,7 @@ import { parseReviewConfig } from "./lib/review";
  * demo page so they get the current flow (and the 1-2 star popup). */
 function LegacyDemoRedirect() {
   useEffect(() => {
-    window.location.replace("/review/silveri-demo");
+    window.location.replace("/review/silveri-demo?qr=demo");
   }, []);
   return (
     <div className="grid min-h-screen place-items-center bg-ink-950 px-4 text-center text-[13px] text-silver-400">

@@ -23,10 +23,12 @@ const QR_CANVAS_ID = "silveri-review-qr-canvas";
 // Real page with the real flow (including the 1-2 star private feedback popup).
 // Analytics/feedback for this slug are discarded server-side.
 const DEMO_PATH = "/review/silveri-demo";
+// `qr=demo` also acts as a one-time cache-buster for phones that cached the
+// older page.
 const DEMO_QR_URL =
   typeof window !== "undefined"
-    ? `${window.location.origin}${DEMO_PATH}`
-    : `https://silveri-connect.netlify.app${DEMO_PATH}`;
+    ? `${window.location.origin}${DEMO_PATH}?qr=demo`
+    : `https://silveri-connect.netlify.app${DEMO_PATH}?qr=demo`;
 
 type CopyState = "idle" | "copied" | "error";
 

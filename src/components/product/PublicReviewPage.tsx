@@ -114,8 +114,16 @@ export function PublicReviewPage({
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const business = data?.restaurant.name ?? "this business";
-  const googleUrl = data?.restaurant.googleUrl ?? "";
+  const preview = useMemo(() => {
+    if (slug !== "silveri-demo" || typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    return {
+      name: (params.get("b") || "").trim(),
+      google: (params.get("g") || "").trim(),
+    };
+  }, [slug]);
+  const business = preview?.name || data?.restaurant.name || "this business";
+  const googleUrl = preview?.google || data?.restaurant.googleUrl || "";
   const lowRating = rating === 1 || rating === 2;
 
   const drafts = useMemo(() => {
@@ -263,7 +271,9 @@ export function PublicReviewPage({
           <div className="min-w-0">
             <p className="truncate text-[15px] font-semibold text-white">{business}</p>
             <p className="truncate text-[11.5px] text-silver-500">
-              {data.restaurant.address || "Share your experience"}
+              {preview?.name
+                ? "Demo preview · nothing is saved"
+                : data.restaurant.address || "Share your experience"}
             </p>
           </div>
           <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">

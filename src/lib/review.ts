@@ -168,18 +168,17 @@ export function buildReview(
   return `${opener} ${middle}${itemLine} ${closer}`.replace(/\s+/g, " ").trim();
 }
 
-/** Shareable URL that the QR code points to. */
+/** Shareable URL that the QR code points to. Always the real demo page so the
+ * scan shows the current flow (including the 1-2 star feedback popup). */
 export function buildReviewUrl(config: ReviewConfig): string {
   const params = new URLSearchParams();
+  params.set("qr", "demo");
   if (config.business.trim()) params.set("b", config.business.trim());
   if (config.google.trim()) params.set("g", config.google.trim());
   if (config.items.trim()) params.set("i", config.items.trim());
-  const base =
-    typeof window === "undefined"
-      ? "https://silveri-connect.netlify.app/#review"
-      : `${window.location.origin}${window.location.pathname}#review`;
-  const query = params.toString();
-  return query ? `${base}?${query}` : base;
+  const origin =
+    typeof window === "undefined" ? "https://silveri-connect.netlify.app" : window.location.origin;
+  return `${origin}/review/silveri-demo?${params.toString()}`;
 }
 
 export function parseReviewConfig(hash: string): ReviewConfig {
