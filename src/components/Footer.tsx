@@ -187,6 +187,11 @@ export function Footer() {
                   Review console
                 </a>
               </li>
+              <li>
+                <a href="/changelog" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
+                  What&apos;s new
+                </a>
+              </li>
             </ul>
 
             <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">

@@ -19,6 +19,7 @@ import { Footer } from "./components/Footer";
 import { MobileNav } from "./components/MobileNav";
 import { ReviewStudio } from "./components/ReviewStudio";
 import { ReviewPage } from "./components/ReviewPage";
+import { ChangelogPage } from "./components/ChangelogPage";
 import { AdminPage } from "./components/product/AdminPage";
 import { OwnerPage } from "./components/product/OwnerPage";
 import { OwnerLoginPage } from "./components/product/OwnerLoginPage";
@@ -106,6 +107,9 @@ export default function App() {
   }
   if (route.name === "queue") {
     return <PublicQueuePage slug={route.slug} />;
+  }
+  if (route.name === "changelog") {
+    return <ChangelogPage />;
   }
 
   return (

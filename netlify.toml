@@ -87,3 +87,8 @@
   for = "/owner/*"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/changelog"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"

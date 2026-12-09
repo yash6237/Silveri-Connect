@@ -6,7 +6,8 @@ export type AppRoute =
   | { name: "owner"; token: string }
   | { name: "review"; slug: string; qrId: string; restaurantId: string }
   | { name: "menu"; slug: string }
-  | { name: "queue"; slug: string };
+  | { name: "queue"; slug: string }
+  | { name: "changelog" };
 
 function decode(value: string): string {
   try {
@@ -90,6 +91,7 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
 
   if (first === "menu" && second) return { name: "menu", slug: second };
   if (first === "queue" && second) return { name: "queue", slug: second };
+  if (first === "changelog") return { name: "changelog" };
 
   return { name: "landing" };
 }
