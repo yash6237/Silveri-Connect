@@ -16,6 +16,12 @@ export default defineConfig({
     target: "es2020",
     cssCodeSplit: true,
     chunkSizeWarningLimit: 1100,
+    // three.js only powers the landing orb. Keep it out of the preload list so
+    // a customer scanning a QR does not download 1 MB of 3D code for a menu.
+    modulePreload: {
+      resolveDependencies: (_filename, deps) =>
+        deps.filter((dep) => !/(^|\/)three-[^/]+\.js$/.test(dep)),
+    },
     rollupOptions: {
       output: {
         manualChunks: {

@@ -1,0 +1,66 @@
+import { ArrowRight, Compass, Home, LifeBuoy } from "lucide-react";
+import { ProductShell } from "./product/ProductShell";
+
+const LINKS = [
+  {
+    href: "/",
+    icon: Home,
+    title: "Home",
+    body: "What Silveri Connect does, pricing and the rest.",
+  },
+  {
+    href: "/demo",
+    icon: Compass,
+    title: "Live demo",
+    body: "Reviews, menu, queue and both consoles in one place.",
+  },
+  {
+    href: "/changelog",
+    icon: LifeBuoy,
+    title: "What's new",
+    body: "Everything that shipped recently, in plain English.",
+  },
+];
+
+export function NotFoundPage() {
+  return (
+    <ProductShell maxWidth="max-w-2xl" label="Page not found">
+      <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 text-center shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-8">
+        <p className="font-display text-[54px] font-bold leading-none text-amber-300/90">404</p>
+        <h1 className="mt-3 text-[20px] font-semibold leading-snug text-white sm:text-[24px]">
+          Ye link kaam nahi kar raha.
+        </h1>
+        <p className="mx-auto mt-2 max-w-md text-[12.5px] leading-relaxed text-silver-400">
+          Ho sakta hai QR purana ho ya address me typo ho. Neeche se sahi page kholo, ya staff ko
+          ye screen dikhao — unhone link dobara bhejna hoga.
+        </p>
+
+        <div className="mt-6 grid gap-2 text-left sm:grid-cols-3">
+          {LINKS.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="group rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 transition hover:border-amber-500/30 hover:bg-white/[0.04]"
+            >
+              <span className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/[0.03] text-amber-300">
+                <link.icon className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <p className="mt-2 flex items-center gap-1 text-[12.5px] font-semibold text-white">
+                {link.title}
+                <ArrowRight
+                  className="h-3 w-3 text-silver-600 transition group-hover:text-amber-300"
+                  aria-hidden="true"
+                />
+              </p>
+              <p className="mt-0.5 text-[10.5px] leading-relaxed text-silver-500">{link.body}</p>
+            </a>
+          ))}
+        </div>
+
+        <p className="mt-6 text-[10.5px] leading-relaxed text-silver-600">
+          Business owner? Apna QR, menu ya queue link admin console se dobara copy kar sakte ho.
+        </p>
+      </div>
+    </ProductShell>
+  );
+}

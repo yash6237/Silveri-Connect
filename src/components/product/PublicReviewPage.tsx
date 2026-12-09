@@ -420,7 +420,7 @@ export function PublicReviewPage({
                 <span className="grid h-4 w-4 place-items-center rounded-full bg-amber-500 text-[9px] font-bold text-ink-950">
                   3
                 </span>
-                {lowRating ? "Send it privately" : "Post it"}
+                {lowRating ? "Share it your way" : "Post it"}
               </span>
 
               <div className="mt-2.5 space-y-2">
@@ -442,8 +442,8 @@ export function PublicReviewPage({
                     {sending
                       ? "Sending…"
                       : selectedText
-                        ? "Send Feedback"
-                        : "Tell us what went wrong"}
+                        ? "Send feedback privately"
+                        : "Tell the business what went wrong"}
                   </button>
                 ) : (
                   <button
@@ -462,9 +462,25 @@ export function PublicReviewPage({
                 )}
 
                 {lowRating ? (
-                  <p className="text-center text-[10px] leading-relaxed text-silver-600">
-                    This stays private. Your rating is already counted.
-                  </p>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void postReview()}
+                      disabled={!selectedText}
+                      className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 text-[11.5px] font-semibold text-silver-200 transition hover:border-white/20 hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {copyState === "copied" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                      ) : (
+                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {copyState === "copied" ? "Copied — opening Google…" : "Post on Google anyway"}
+                    </button>
+                    <p className="text-center text-[10px] leading-relaxed text-silver-600">
+                      Private note and a public Google review are both your choice. Your rating is
+                      already counted either way.
+                    </p>
+                  </>
                 ) : (
                   <>
                     <button
@@ -555,7 +571,8 @@ export function PublicReviewPage({
                     What went wrong?
                   </h2>
                   <p className="mt-1 text-[11.5px] leading-relaxed text-silver-400">
-                    Your {rating}-star note goes privately to {business}. Nothing is posted publicly.
+                    Send a {rating}-star note to {business} privately. If you would rather post
+                    publicly, close this and use &quot;Post on Google anyway&quot;.
                   </p>
                 </div>
                 <button
@@ -641,9 +658,22 @@ export function PublicReviewPage({
                 )}
                 {sending ? "Sending…" : "Send feedback privately"}
               </button>
-              <p className="mt-2 text-center text-[10px] text-silver-600">
-                Your rating is already counted. This note never goes public.
+              <p className="mt-2 text-center text-[10px] leading-relaxed text-silver-600">
+                Sent only to this business to store and act on. No account needed and it never goes
+                public.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLowOpen(false);
+                  void postReview();
+                }}
+                disabled={!selectedText}
+                className="mt-2 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg px-3 text-[11px] font-semibold text-silver-400 transition hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                Post this publicly on Google instead
+              </button>
             </div>
           </div>
         </div>

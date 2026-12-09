@@ -515,7 +515,7 @@ const rateLimit = makeRateLimit(30);
 const eventLimit = makeRateLimit(300);
 
 /** OTP sends cost money and can be abused, so keep them tight per IP. */
-const otpLimit = makeRateLimit(12);
+const otpLimit = makeRateLimit(60);
 
 /* ------------------------------------------------------------------ */
 /* Health                                                              */
@@ -1558,6 +1558,31 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     return;
   }
 
+  // Cost guard: real SMS costs money, so cap per number and per store per day.
+  // Shared store WiFi also means IP limits alone are not enough.
+  const phoneCap = Math.max(1, Number(process.env.QUEUE_OTP_PHONE_CAP) || 6);
+  const storeCap = Math.max(1, Number(process.env.QUEUE_OTP_STORE_CAP) || 300);
+  const day = queueToday();
+  const phoneHash = createHash("sha256").update(phone).digest("hex").slice(0, 20);
+  const phoneCountKey = `otpcount/${business.id}/${phoneHash}/${day}`;
+  const storeCountKey = `otpcount-store/${business.id}/${day}`;
+  const phoneCount = Number((await dbGet(phoneCountKey))?.count || 0);
+  const storeCount = Number((await dbGet(storeCountKey))?.count || 0);
+  if (phoneCount >= phoneCap) {
+    res.status(429).json({
+      error: "This number has reached today's code limit. Please ask the staff to add you.",
+    });
+    return;
+  }
+  if (storeCount >= storeCap) {
+    res.status(429).json({
+      error: "Too many codes requested today. Please ask the staff to add you.",
+    });
+    return;
+  }
+  await dbSet(phoneCountKey, { count: phoneCount + 1, day });
+  await dbSet(storeCountKey, { count: storeCount + 1, day });
+
   const delivery = await deliverOtp(phone, code, business.name);
   if (!delivery.sent) {
     res.status(502).json({
@@ -1681,6 +1706,39 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
   };
   await saveQueueEntry(business.id, entry);
   res.status(201).json({ entry });
+});
+
+/* A customer can drop their own token. Only the matching waiting entry can be
+ * removed, so a guessed/old id cannot delete someone else's place. */
+app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
+  const entryId =
+    typeof req.body?.entryId === "string" ? req.body.entryId.trim().slice(0, 60) : "";
+  if (!entryId) {
+    res.status(400).json({ error: "Missing token." });
+    return;
+  }
+  if (req.params.slug === DEMO_SLUG) {
+    res.json({ ok: true, demo: true });
+    return;
+  }
+  const business = await getBusinessBySlug(req.params.slug, providedRestaurantId(req.body?.b));
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (!business.modules.queue) {
+    res.status(404).json({ error: "This business does not have a queue." });
+    return;
+  }
+  const entries = await readQueueEntries(business.id);
+  const entry = entries.find((item) => item.id === entryId && item.status === "waiting");
+  if (!entry) {
+    res.status(404).json({ error: "That token is no longer in the queue." });
+    return;
+  }
+  const ts = String(entry.joinedAtMs || Date.now()).padStart(15, "0");
+  await dbDel(`${queuePrefix(business.id)}${ts}~${entry.id}`);
+  res.json({ ok: true });
 });
 
 /* ------------------------------------------------------------------ */

@@ -15,10 +15,47 @@
   status = 200
   force = true
 
+# Only real app routes get the SPA shell. Anything else is a true 404 so junk
+# URLs and mistyped store links do not look like the homepage.
 [[redirects]]
-  from = "/*"
+  from = "/review/*"
   to = "/index.html"
   status = 200
+
+[[redirects]]
+  from = "/menu/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/queue/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/owner/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/admin"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/demo"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/changelog"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/404.html"
+  status = 404
 
 [[headers]]
   for = "/*"

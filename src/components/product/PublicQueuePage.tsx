@@ -16,6 +16,7 @@ import {
 import {
   getQueueStatus,
   joinQueue,
+  leaveQueue,
   sendQueueOtp,
   type QueueEntry,
   type QueueSnapshot,
@@ -78,6 +79,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
   const [devCode, setDevCode] = useState("");
   const [otpChannel, setOtpChannel] = useState("");
   const [sendingOtp, setSendingOtp] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [joining, setJoining] = useState(false);
   const [entryId, setEntryId] = useState(() => readEntryId(slug));
   const [notified, setNotified] = useState(false);
@@ -230,6 +232,21 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     setCode("");
     setDevCode("");
     void load("", true);
+  };
+
+  const leave = async () => {
+    if (!entryId) return;
+    if (!window.confirm("Leave the queue? Your token will be cancelled.")) return;
+    setLeaving(true);
+    setError("");
+    try {
+      await leaveQueue(slug, entryId);
+      rejoin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not leave the queue.");
+    } finally {
+      setLeaving(false);
+    }
   };
 
   if (screen === "loading" || screen === "error") {
@@ -574,6 +591,18 @@ export function PublicQueuePage({ slug }: { slug: string }) {
             </>
           )}
         </div>
+
+        {entry.status === "waiting" || entry.status === "serving" ? (
+          <button
+            type="button"
+            onClick={() => void leave()}
+            disabled={leaving}
+            className="mt-3 inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-white/[0.1] bg-white/[0.02] px-4 text-[11.5px] font-semibold text-silver-400 transition hover:border-rose-400/30 hover:text-rose-200 disabled:opacity-60"
+          >
+            {leaving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+            {leaving ? "Leaving…" : "Leave queue"}
+          </button>
+        ) : null}
 
         {snapshot.previous.length > 0 ? (
           <div className="mt-4 rounded-2xl border border-white/[0.08] bg-ink-900/50 p-3">

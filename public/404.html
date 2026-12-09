@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Page not found | Silveri Connect</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: radial-gradient(120% 120% at 50% 0%, #1a1408 0%, #080604 55%);
+        color: #f5f1e8;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 520px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(18, 15, 10, 0.85);
+        border-radius: 24px;
+        padding: 32px 24px;
+        text-align: center;
+        box-shadow: 0 40px 120px -40px rgba(0, 0, 0, 0.95);
+      }
+      .code { font-size: 56px; font-weight: 800; line-height: 1; color: #f5a623; margin: 0; }
+      h1 { font-size: 21px; margin: 14px 0 0; }
+      p { color: #a8a094; font-size: 13px; line-height: 1.6; margin: 10px 0 0; }
+      .links { display: grid; gap: 10px; margin-top: 22px; grid-template-columns: 1fr; }
+      @media (min-width: 520px) { .links { grid-template-columns: repeat(3, 1fr); } }
+      a {
+        display: block;
+        padding: 12px 10px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.03);
+        color: #f5f1e8;
+        font-size: 12.5px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a:hover { border-color: rgba(245, 166, 35, 0.4); color: #f5a623; }
+      .foot { margin-top: 22px; font-size: 10.5px; color: #6f675c; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <p class="code">404</p>
+      <h1>Ye link kaam nahi kar raha.</h1>
+      <p>
+        Ho sakta hai QR purana ho ya address me typo ho. Neeche se sahi page kholo, ya staff ko ye
+        screen dikhao.
+      </p>
+      <nav class="links" aria-label="Useful pages">
+        <a href="/">Home</a>
+        <a href="/demo">Live demo</a>
+        <a href="/changelog">What's new</a>
+      </nav>
+      <p class="foot">Business owner? Admin console se apna QR, menu ya queue link dobara copy karo.</p>
+    </main>
+  </body>
+</html>

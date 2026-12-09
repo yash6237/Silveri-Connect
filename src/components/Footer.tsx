@@ -9,9 +9,12 @@ const legalContent: Record<LegalKey, { title: string; body: string[] }> = {
   privacy: {
     title: "Privacy Policy",
     body: [
-      "Silveri Connect respects your privacy. We collect only the details you submit through the contact form — your name, email, business type and optional phone number.",
-      "We use these details only to respond to your request and set up your account. We do not sell your data or share it with advertisers.",
-      "Customer-facing tools such as QR menus and review pages show only the business information you choose to publish.",
+      "Silveri Connect respects your privacy. We collect only what a feature needs to work, and we never sell it or share it with advertisers.",
+      "When you contact us we store your name, email, business type and optional phone number, only to reply and set up your account.",
+      "When you use a QR review page we store the star rating, any feedback text you send, the business and QR you scanned, and a hashed device/IP signal for abuse prevention. 1–2 star notes are sent privately to the business; you can still post publicly on Google if you choose.",
+      "When you join a queue we store your 10-digit mobile number (hashed where possible), your name if you give one, and your token for that day. The number is used only for the OTP and, if the business enables it, turn alerts.",
+      "Data is kept only as long as it is useful: queue tokens expire daily, OTP codes expire in minutes, and analytics are aggregated. You can ask us to delete your feedback or number by writing to hello@silvericonnect.in and we will remove it within 7 days.",
+      "Customer-facing pages show only the business information the owner chooses to publish. No customer phone number is ever displayed publicly.",
     ],
   },
   terms: {

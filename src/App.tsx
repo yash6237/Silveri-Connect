@@ -22,6 +22,7 @@ import { DemoShowcase } from "./components/DemoShowcase";
 import { ReviewPage } from "./components/ReviewPage";
 import { ChangelogPage } from "./components/ChangelogPage";
 import { DemoHubPage } from "./components/DemoHubPage";
+import { NotFoundPage } from "./components/NotFoundPage";
 import { AdminPage } from "./components/product/AdminPage";
 import { OwnerPage } from "./components/product/OwnerPage";
 import { OwnerLoginPage } from "./components/product/OwnerLoginPage";
@@ -115,6 +116,9 @@ export default function App() {
   }
   if (route.name === "demo") {
     return <DemoHubPage />;
+  }
+  if (route.name === "not-found") {
+    return <NotFoundPage />;
   }
 
   return (

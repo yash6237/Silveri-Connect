@@ -450,6 +450,13 @@ export async function getQueueStatus(
   return api<QueueSnapshot>(`/public/queue/${encodeURIComponent(slug)}${query}`);
 }
 
+export async function leaveQueue(slug: string, entryId: string): Promise<void> {
+  await api(`/public/queue/${encodeURIComponent(slug)}/leave`, {
+    method: "POST",
+    body: JSON.stringify({ entryId }),
+  });
+}
+
 export async function recordEvent(input: {
   slug: string;
   restaurantId?: string;
