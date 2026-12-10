@@ -114,6 +114,7 @@ export type StoreRating = {
   avg: number | null;
   byRating: Record<string, number>;
   label: string;
+  demo?: boolean;
 };
 
 export type StoreInfo = {

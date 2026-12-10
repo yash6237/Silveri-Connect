@@ -57,6 +57,19 @@ function optionalNumber(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * Sample score for a demo store: `{ avg: 1..5, count: 1..999 }`.
+ * Anything malformed becomes null, so a bad patch can never invent a score.
+ */
+export function normalizeDemoRating(value) {
+  if (!value || typeof value !== "object") return null;
+  const avg = Number(value.avg);
+  const count = Number(value.count);
+  if (!Number.isFinite(avg) || avg < 1 || avg > 5) return null;
+  if (!Number.isFinite(count) || count < 1 || count > 999) return null;
+  return { avg: Math.round(avg * 10) / 10, count: Math.round(count) };
+}
+
 export function sanitizeReviewTexts(input) {
   const out = {};
   for (const rating of ["1", "2", "3", "4", "5"]) {
@@ -118,6 +131,10 @@ export function normalizeBusiness(raw, pool = null) {
     whatsapp: cleanText(doc.whatsapp, 20),
     hours: cleanText(doc.hours, 120),
     avgServiceMin: cleanNumber(doc.avgServiceMin, 120),
+    // A sample score that is only ever shown when the store has no real stars
+    // yet, and always with a Demo tag. Nothing here is presented as guest
+    // opinion; it exists so a demo chain can show what a ranked list looks like.
+    demoRating: normalizeDemoRating(doc.demoRating),
     geo: {
       lat: optionalNumber(doc.geo?.lat),
       lng: optionalNumber(doc.geo?.lng),

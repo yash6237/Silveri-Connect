@@ -38,6 +38,7 @@ import {
   listOwnerBusinesses,
   migrateAllBusinesses,
   normalizeBusiness,
+  normalizeDemoRating,
   publicStore,
   sanitizeReviewTexts,
   saveBusiness,
@@ -651,6 +652,15 @@ const createRestaurantSchema = z.object({
   whatsapp: z.string().trim().max(20).optional().default(""),
   hours: z.string().trim().max(120).optional().default(""),
   avgServiceMin: z.number().int().min(0).max(120).optional().default(0),
+  // Sample score for a demo store. Labelled as demo in every public surface and
+  // dropped the moment a real rating exists.
+  demoRating: z
+    .object({
+      avg: z.number().min(1).max(5),
+      count: z.number().int().min(1).max(999),
+    })
+    .nullable()
+    .optional(),
   geo: z
     .object({
       lat: z.number().min(-90).max(90).nullable().optional(),
@@ -790,6 +800,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     whatsapp: parsed.data.whatsapp || parsed.data.phone,
     hours: parsed.data.hours,
     avgServiceMin: parsed.data.avgServiceMin,
+    demoRating: parsed.data.demoRating ?? null,
     geo: {
       lat: parsed.data.geo?.lat ?? null,
       lng: parsed.data.geo?.lng ?? null,
@@ -853,6 +864,12 @@ const updateRestaurantSchema = z
     whatsapp: z.string().trim().max(20),
     hours: z.string().trim().max(120),
     avgServiceMin: z.number().int().min(0).max(120),
+    demoRating: z
+      .object({
+        avg: z.number().min(1).max(5),
+        count: z.number().int().min(1).max(999),
+      })
+      .nullable(),
     geo: z.object({
       lat: z.number().min(-90).max(90).nullable(),
       lng: z.number().min(-180).max(180).nullable(),
@@ -897,6 +914,7 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   if (typeof patch.whatsapp === "string") next.whatsapp = patch.whatsapp;
   if (typeof patch.hours === "string") next.hours = patch.hours;
   if (typeof patch.avgServiceMin === "number") next.avgServiceMin = patch.avgServiceMin;
+  if (patch.demoRating !== undefined) next.demoRating = patch.demoRating;
   if (patch.geo) next.geo = { lat: patch.geo.lat ?? null, lng: patch.geo.lng ?? null };
   if (patch.modules) next.modules = { ...next.modules, ...patch.modules };
   if (typeof patch.storeCode === "string" && patch.storeCode) {
@@ -1395,7 +1413,7 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
     restaurant: {
       ...publicBusinessView(business),
       googleUrl: business.review.googleUrl || business.googleUrl,
-      rating: publicRating(ratingOf(ratings, business.id)),
+      rating: publicRating(ratingFor(ratings, business)),
     },
     pool: texts,
     poolSource: poolSource || "curated",
@@ -1473,11 +1491,35 @@ function ratingOf(rows, restId) {
   };
 }
 
+/**
+ * The score a store shows, real stars first.
+ *
+ * A demo store may carry a sample score, but it is only used while no guest has
+ * rated that outlet — one real star replaces it completely. Everything derived
+ * from a sample is flagged `demo`, and the UI labels it, so a sample number can
+ * never pass for guest opinion.
+ */
+function ratingFor(rows, doc) {
+  const real = ratingOf(rows, doc?.id);
+  if (real.count > 0) return real;
+  const seed = normalizeDemoRating(doc?.demoRating);
+  if (!seed) return real;
+  return {
+    count: seed.count,
+    avg: seed.avg,
+    sum: seed.avg * seed.count,
+    byRating: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
+    demo: true,
+  };
+}
+
 /** A brand's score is the combined score of every outlet, not an average of averages. */
 function mergeRatings(list) {
   const total = emptyRating();
+  let demo = false;
   for (const item of list) {
     if (!item || !item.count) continue;
+    if (item.demo) demo = true;
     total.count += item.count;
     total.sum += item.sum;
     for (const key of ["1", "2", "3", "4", "5"]) {
@@ -1485,6 +1527,7 @@ function mergeRatings(list) {
     }
   }
   total.avg = total.count ? Math.round((total.sum / total.count) * 10) / 10 : null;
+  if (demo) total.demo = true;
   return total;
 }
 
@@ -1493,7 +1536,12 @@ function publicRating(rating) {
     count: rating.count,
     avg: rating.avg,
     byRating: rating.byRating,
-    label: rating.count ? `${rating.avg} · ${rating.count} rating${rating.count === 1 ? "" : "s"}` : "No ratings yet",
+    demo: Boolean(rating.demo),
+    label: !rating.count
+      ? "No ratings yet"
+      : rating.demo
+        ? `Demo · ${rating.avg} (${rating.count})`
+        : `${rating.avg} · ${rating.count} rating${rating.count === 1 ? "" : "s"}`,
   };
 }
 
@@ -1539,7 +1587,7 @@ app.get("/api/public/search", async (req, res) => {
   const stores = businesses.map((doc) => ({
     ...publicStore(doc),
     links: storeLinks(doc),
-    rating: ratingOf(ratings, doc.id),
+    rating: ratingFor(ratings, doc),
   }));
 
   const fields = (store) => [
@@ -1668,7 +1716,7 @@ app.get("/api/public/store/:code", async (req, res) => {
   res.json({
     store: {
       ...publicStore(business),
-      rating: publicRating(ratingOf(await publicRatings(), business.id)),
+      rating: publicRating(ratingFor(await publicRatings(), business)),
     },
     links: storeLinks(business),
   });
@@ -1685,17 +1733,18 @@ app.get("/api/public/brand/:brandId", async (req, res) => {
     res.status(404).json({ error: "Brand not found." });
     return;
   }
-  const rows = stores.map((doc) => ({
+  const scores = stores.map((doc) => ratingFor(ratings, doc));
+  const rows = stores.map((doc, index) => ({
     ...publicStore(doc),
     links: storeLinks(doc),
-    rating: publicRating(ratingOf(ratings, doc.id)),
+    rating: publicRating(scores[index]),
   }));
   res.json({
     brand: {
       ...(brand || { id: brandId, name: stores[0].brandName }),
       storeCount: rows.length,
       cities: [...new Set(rows.map((row) => row.city).filter(Boolean))].slice(0, 6),
-      rating: publicRating(mergeRatings(rows.map((row) => ratingOf(ratings, row.id)))),
+      rating: publicRating(mergeRatings(scores)),
     },
     stores: rows,
   });
@@ -1714,7 +1763,7 @@ app.get("/api/public/brands", async (_req, res) => {
     };
     entry.stores += 1;
     if (!entry.city && doc.city) entry.city = doc.city;
-    const row = ratingOf(ratings, doc.id);
+    const row = ratingFor(ratings, doc);
     entry.rating.count += row.count;
     entry.rating.sum += row.sum;
     for (const key of ["1", "2", "3", "4", "5"]) {

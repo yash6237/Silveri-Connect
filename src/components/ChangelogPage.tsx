@@ -20,6 +20,10 @@ const ADDED: Entry[] = [
     body: "Both the brand page and the search results sort by best rated, most reviewed or nearest (when location is allowed). Unrated outlets sit at the bottom of a rating sort rather than pretending to be zero, so a single 5★ never outranks fifty 4.8★ visits.",
   },
   {
+    title: "Demo outlets say Demo on the badge",
+    body: "The example chain carries a sample score so you can see how a ranked list looks, and that badge is tagged Demo — it is never presented as guest opinion. The first real star a guest leaves replaces the sample completely, and the demo score then disappears on its own.",
+  },
+  {
     title: "One brand, many stores",
     body: "A business record is now a brand plus a store. Give each outlet a stable store code like mcd-koramangala-412 and every link stays the same even if the name or slug changes. Admin gets brand, store number, city, area, hours, phone, map coordinates and average minutes per guest.",
   },
