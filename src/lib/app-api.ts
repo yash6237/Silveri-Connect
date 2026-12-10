@@ -109,6 +109,13 @@ export type Restaurant = {
 };
 
 /** Public, non-sensitive shape of one store (brand + locality + modules). */
+export type StoreRating = {
+  count: number;
+  avg: number | null;
+  byRating: Record<string, number>;
+  label: string;
+};
+
 export type StoreInfo = {
   id: string;
   slug: string;
@@ -128,6 +135,7 @@ export type StoreInfo = {
   modules?: BusinessModules;
   queueOpen?: boolean;
   type?: string;
+  rating?: StoreRating;
 };
 
 export type StoreLinks = {
@@ -140,8 +148,26 @@ export type StoreLinks = {
 export type PublicStorePayload = { store: StoreInfo; links: StoreLinks };
 
 export type PublicBrandPayload = {
-  brand: { id: string; name: string };
+  brand: { id: string; name: string; storeCount?: number; cities?: string[]; rating?: StoreRating };
   stores: Array<StoreInfo & { links: StoreLinks }>;
+};
+
+export type BrandSearchHit = {
+  id: string;
+  name: string;
+  storeCount: number;
+  cities: string[];
+  rating: StoreRating;
+};
+
+export type StoreSearchHit = StoreInfo & { links: StoreLinks; rating: StoreRating };
+
+export type SearchPayload = {
+  query: string;
+  sort: string;
+  totals: { brands: number; stores: number; rated: number };
+  brands: BrandSearchHit[];
+  stores: StoreSearchHit[];
 };
 
 export type CustomerVisit = {
@@ -586,6 +612,12 @@ export async function resolveShortCode(code: string): Promise<ShortCodePayload> 
 
 export async function getPublicBrand(brandId: string): Promise<PublicBrandPayload> {
   return api<PublicBrandPayload>(`/public/brand/${encodeURIComponent(brandId)}`);
+}
+
+/** One search box for the whole directory: brands first, then outlets. */
+export async function searchPublic(q: string, sort = "rating"): Promise<SearchPayload> {
+  const params = new URLSearchParams({ q, sort });
+  return api<SearchPayload>(`/public/search?${params.toString()}`);
 }
 
 export async function getCustomerVisits(id: string): Promise<{ id: string; visits: CustomerVisit[] }> {

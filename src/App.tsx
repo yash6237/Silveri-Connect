@@ -30,6 +30,7 @@ import { PublicReviewPage } from "./components/product/PublicReviewPage";
 import { PublicMenuPage } from "./components/product/PublicMenuPage";
 import { PublicQueuePage } from "./components/product/PublicQueuePage";
 import { BrandFinderPage } from "./components/product/BrandFinderPage";
+import { FindPage } from "./components/product/FindPage";
 import { ShortLinkPage } from "./components/product/ShortLinkPage";
 import { CustomerPage } from "./components/product/CustomerPage";
 import { parseRoute } from "./lib/routes";
@@ -140,6 +141,9 @@ export default function App() {
   }
   if (route.name === "demo") {
     return <DemoHubPage />;
+  }
+  if (route.name === "find") {
+    return <FindPage initialQuery={route.query} initialSort={route.sort} />;
   }
   if (route.name === "not-found") {
     return <NotFoundPage />;

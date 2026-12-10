@@ -25,6 +25,7 @@ import { getRating, RATINGS, type RatingValue } from "../../lib/review";
 import { rememberStore, storePlace } from "../../lib/store";
 import { ProductShell } from "./ProductShell";
 import { StoreIdentity } from "./StoreIdentity";
+import { RatingBadge } from "./RatingBadge";
 
 type Step = "loading" | "error" | "flow";
 type CopyState = "idle" | "copied";
@@ -290,7 +291,10 @@ export function PublicReviewPage({
             {business.slice(0, 2).toUpperCase()}
           </span>
           <div className="min-w-0">
-            <p className="truncate text-[15px] font-semibold text-white">{business}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="truncate text-[15px] font-semibold text-white">{business}</p>
+              {preview ? null : <RatingBadge rating={data.restaurant.rating} />}
+            </div>
             <p className="truncate text-[11.5px] text-silver-500">
               {preview?.name
                 ? "Demo preview · nothing is saved"

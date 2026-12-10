@@ -13,6 +13,7 @@ export type AppRoute =
   | { name: "customer"; id: string }
   | { name: "changelog" }
   | { name: "demo" }
+  | { name: "find"; query: string; sort: string }
   | { name: "not-found" };
 
 type Purpose = "review" | "menu" | "queue";
@@ -135,6 +136,13 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
 
   if (first === "changelog") return { name: "changelog" };
   if (first === "demo") return { name: "demo" };
+  if (first === "find" || first === "search") {
+    return {
+      name: "find",
+      query: search.get("q")?.trim() ?? "",
+      sort: search.get("sort")?.trim() || "rating",
+    };
+  }
 
   return { name: "not-found" };
 }

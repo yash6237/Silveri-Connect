@@ -80,6 +80,16 @@
   status = 200
 
 [[redirects]]
+  from = "/find"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/search"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
   from = "/changelog"
   to = "/index.html"
   status = 200
@@ -194,5 +204,15 @@
 
 [[headers]]
   for = "/demo"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/find"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/search"
   [headers.values]
     Cache-Control = "no-store, max-age=0"

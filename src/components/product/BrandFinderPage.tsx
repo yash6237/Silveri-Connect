@@ -9,11 +9,11 @@ import {
   MapPin,
   Navigation,
   RefreshCw,
+  Star,
   Store as StoreIcon,
 } from "lucide-react";
 import clsx from "clsx";
 import {
-  brandLink,
   getPublicBrand,
   type PublicBrandPayload,
   type StoreInfo,
@@ -28,6 +28,7 @@ import {
   storePlace,
 } from "../../lib/store";
 import { ProductShell } from "./ProductShell";
+import { RatingBadge } from "./RatingBadge";
 
 type Purpose = "review" | "menu" | "queue";
 
@@ -42,6 +43,12 @@ const PURPOSE_TITLE: Record<Purpose, string> = {
   menu: "Which store's menu?",
   queue: "Which store's queue?",
 };
+
+const ORDERS = [
+  { id: "nearest", label: "Nearest" },
+  { id: "rating", label: "Best rated" },
+  { id: "reviews", label: "Most reviewed" },
+] as const;
 
 const ACTION_LABEL: Record<Purpose, string> = {
   review: "Review this store",
@@ -89,6 +96,7 @@ function StoreRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="truncate text-[13px] font-semibold text-white">{store.name}</p>
+            <RatingBadge rating={store.rating} />
             {current ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-950">
                 <span className="h-1.5 w-1.5 rounded-full bg-ink-950" aria-hidden="true" />
@@ -166,6 +174,7 @@ export function BrandFinderPage({
   const [locating, setLocating] = useState(false);
   const [geoState, setGeoState] = useState<"unknown" | "prompt" | "denied" | "done">("unknown");
   const [showAll, setShowAll] = useState(false);
+  const [order, setOrder] = useState<"nearest" | "rating" | "reviews">("nearest");
 
   const load = useCallback(async () => {
     setStep("loading");
@@ -217,18 +226,37 @@ export function BrandFinderPage({
   const last = useMemo(() => getLastStore(brandId) || getLastStore(), [brandId]);
 
   const ranked = useMemo(() => {
-    return stores
-      .map((store) => ({
-        store,
-        distance: coords ? distanceKm(coords, store.geo ?? {}) : null,
-      }))
-      .sort((a, b) => {
+    const rows = stores.map((store) => ({
+      store,
+      distance: coords ? distanceKm(coords, store.geo ?? {}) : null,
+    }));
+    const byName = (a: (typeof rows)[number], b: (typeof rows)[number]) =>
+      storeLabel(a.store).localeCompare(storeLabel(b.store));
+
+    if (order === "rating") {
+      // An outlet with no stars sinks to the bottom: "No ratings yet" is not a
+      // 0-star score, and it should never be ranked as one.
+      rows.sort(
+        (a, b) =>
+          Number((b.store.rating?.count ?? 0) > 0) - Number((a.store.rating?.count ?? 0) > 0) ||
+          (b.store.rating?.avg ?? 0) - (a.store.rating?.avg ?? 0) ||
+          (b.store.rating?.count ?? 0) - (a.store.rating?.count ?? 0) ||
+          byName(a, b)
+      );
+    } else if (order === "reviews") {
+      rows.sort(
+        (a, b) => (b.store.rating?.count ?? 0) - (a.store.rating?.count ?? 0) || byName(a, b)
+      );
+    } else {
+      rows.sort((a, b) => {
         if (a.distance != null && b.distance != null) return a.distance - b.distance;
         if (a.distance != null) return -1;
         if (b.distance != null) return 1;
-        return storeLabel(a.store).localeCompare(storeLabel(b.store));
+        return byName(a, b);
       });
-  }, [stores, coords]);
+    }
+    return rows;
+  }, [stores, coords, order]);
 
   const nearestKm = ranked.find((row) => row.distance != null)?.distance ?? null;
   const visible = showAll ? ranked : ranked.slice(0, 8);
@@ -276,16 +304,19 @@ export function BrandFinderPage({
     <ProductShell maxWidth="max-w-lg" label="Store finder">
       <div className="mx-auto w-full max-w-lg">
         <a
-          href={brandLink(brandId)}
+          href="/find"
           className="inline-flex min-h-[32px] items-center gap-1 text-[11px] font-semibold text-silver-500 transition hover:text-amber-300"
         >
-          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> {brandName}
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> All brands
         </a>
 
         <div className="mt-2 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber-400/90">
-            {brandName} · {stores.length} {stores.length === 1 ? "store" : "stores"}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber-400/90">
+              {brandName} · {stores.length} {stores.length === 1 ? "store" : "stores"}
+            </p>
+            <RatingBadge rating={data.brand.rating} size="md" />
+          </div>
           <h1 className="mt-1 font-display text-xl font-semibold text-white">
             {PURPOSE_TITLE[purpose]}
           </h1>
@@ -349,7 +380,30 @@ export function BrandFinderPage({
             ) : null}
           </div>
 
-          <ul className="mt-4 space-y-2">
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-600">
+              Sort
+            </span>
+            {ORDERS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setOrder(item.id)}
+                aria-pressed={order === item.id}
+                className={clsx(
+                  "inline-flex min-h-[30px] items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-semibold transition",
+                  order === item.id
+                    ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
+                    : "border-white/10 bg-white/[0.02] text-silver-400 hover:border-white/20 hover:text-silver-200"
+                )}
+              >
+                {item.id === "rating" ? <Star className="h-2.5 w-2.5" aria-hidden="true" /> : null}
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <ul className="mt-3 space-y-2">
             {visible.map(({ store, distance }) => (
               <StoreRow
                 key={store.id}

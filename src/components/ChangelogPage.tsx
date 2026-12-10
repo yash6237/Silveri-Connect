@@ -8,6 +8,18 @@ type Entry = {
 
 const ADDED: Entry[] = [
   {
+    title: "Search a brand, then pick the outlet",
+    body: "Type a brand, an outlet, an area or a city at /find — the page answers the two questions a chain guest actually has: how many outlets this brand has, and which one am I at. Pick the brand first, then the outlet, the way a ticketing app asks for the cinema before the seat. Every result links straight to that outlet's review, menu and queue.",
+  },
+  {
+    title: "Ratings that come only from real visits",
+    body: "Each outlet shows its own score — 4.6 (23) — counted from the stars guests actually tapped on a Silveri review page. Private feedback stays private and scans are not opinions, so neither is counted. An outlet nobody has rated says No ratings yet instead of showing 0 stars: an empty score is not a bad score.",
+  },
+  {
+    title: "Rank by best rated or most reviewed",
+    body: "Both the brand page and the search results sort by best rated, most reviewed or nearest (when location is allowed). Unrated outlets sit at the bottom of a rating sort rather than pretending to be zero, so a single 5★ never outranks fifty 4.8★ visits.",
+  },
+  {
     title: "One brand, many stores",
     body: "A business record is now a brand plus a store. Give each outlet a stable store code like mcd-koramangala-412 and every link stays the same even if the name or slug changes. Admin gets brand, store number, city, area, hours, phone, map coordinates and average minutes per guest.",
   },

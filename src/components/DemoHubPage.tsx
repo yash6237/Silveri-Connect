@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Loader2,
   QrCode,
+  Search,
   ShieldCheck,
   Store,
   Users,
@@ -35,6 +36,14 @@ type DemoCard = {
 };
 
 const DEMOS: DemoCard[] = [
+  {
+    title: "Search the directory",
+    href: "/find",
+    icon: Search,
+    body: "Type a brand, an outlet, an area or a city. You get the chain first, then its outlets, and each outlet's real score — or No ratings yet.",
+    tag: "Brand → outlet → rating",
+    demo: false,
+  },
   {
     title: "Multi-store chain",
     href: "/b/silveri-demo-kitchen",

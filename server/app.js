@@ -1390,10 +1390,12 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
     poolSource = built.source;
   }
 
+  const ratings = await publicRatings();
   res.json({
     restaurant: {
       ...publicBusinessView(business),
       googleUrl: business.review.googleUrl || business.googleUrl,
+      rating: publicRating(ratingOf(ratings, business.id)),
     },
     pool: texts,
     poolSource: poolSource || "curated",
@@ -1412,6 +1414,199 @@ function storeLinks(business) {
     brand: `/b/${encodeURIComponent(business.brandId)}`,
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Public: ratings, search and rankings                                */
+/* ------------------------------------------------------------------ */
+
+const RATING_TTL_MS = 30_000;
+let ratingSnapshot = { at: 0, rows: null };
+
+/**
+ * Public ratings come only from the star a guest actually tapped on a Silveri
+ * review page (`rate` events). Private feedback stays private, and a scan or a
+ * Google push is not an opinion, so neither is counted here.
+ *
+ * One listing of the event keys is enough — every dimension lives in the key —
+ * and the result is cached briefly so a search box does not rescan on keystroke.
+ */
+async function publicRatings() {
+  if (ratingSnapshot.rows && Date.now() - ratingSnapshot.at < RATING_TTL_MS) {
+    return ratingSnapshot.rows;
+  }
+  const events = await readEvents();
+  const rows = new Map();
+  for (const event of events) {
+    if (event.type !== "rate" || !event.rating) continue;
+    const row =
+      rows.get(event.restId) || {
+        count: 0,
+        sum: 0,
+        byRating: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 },
+      };
+    row.count += 1;
+    row.sum += event.rating;
+    row.byRating[String(event.rating)] += 1;
+    rows.set(event.restId, row);
+  }
+  ratingSnapshot = { at: Date.now(), rows };
+  return rows;
+}
+
+/** Invalidate the rating cache after a new star so the page is never stale. */
+function forgetRatings() {
+  ratingSnapshot = { at: 0, rows: null };
+}
+
+function emptyRating() {
+  return { count: 0, avg: null, sum: 0, byRating: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 } };
+}
+
+function ratingOf(rows, restId) {
+  const row = rows.get(restId);
+  if (!row || !row.count) return emptyRating();
+  return {
+    count: row.count,
+    avg: Math.round((row.sum / row.count) * 10) / 10,
+    sum: row.sum,
+    byRating: row.byRating,
+  };
+}
+
+/** A brand's score is the combined score of every outlet, not an average of averages. */
+function mergeRatings(list) {
+  const total = emptyRating();
+  for (const item of list) {
+    if (!item || !item.count) continue;
+    total.count += item.count;
+    total.sum += item.sum;
+    for (const key of ["1", "2", "3", "4", "5"]) {
+      total.byRating[key] += item.byRating?.[key] || 0;
+    }
+  }
+  total.avg = total.count ? Math.round((total.sum / total.count) * 10) / 10 : null;
+  return total;
+}
+
+function publicRating(rating) {
+  return {
+    count: rating.count,
+    avg: rating.avg,
+    byRating: rating.byRating,
+    label: rating.count ? `${rating.avg} · ${rating.count} rating${rating.count === 1 ? "" : "s"}` : "No ratings yet",
+  };
+}
+
+const SEARCH_SORTS = new Set(["rating", "reviews", "name"]);
+
+function rankStores(stores, sort) {
+  const sorted = [...stores];
+  if (sort === "reviews") {
+    sorted.sort(
+      (a, b) =>
+        b.rating.count - a.rating.count ||
+        (b.rating.avg ?? 0) - (a.rating.avg ?? 0) ||
+        a.name.localeCompare(b.name)
+    );
+  } else if (sort === "name") {
+    sorted.sort((a, b) => a.name.localeCompare(b.name));
+  } else {
+    // Best rated first, but an outlet with one 5★ does not outrank a 50-review
+    // 4.8★: unrated stores stay at the bottom and count breaks ties.
+    sorted.sort(
+      (a, b) =>
+        Number(b.rating.count > 0) - Number(a.rating.count > 0) ||
+        (b.rating.avg ?? 0) - (a.rating.avg ?? 0) ||
+        b.rating.count - a.rating.count ||
+        a.name.localeCompare(b.name)
+    );
+  }
+  return sorted;
+}
+
+/**
+ * One search box for the whole directory: type a brand, an outlet, an area or a
+ * city and get both levels back, the way a ticketing app shows a chain first
+ * and then the screen.
+ */
+app.get("/api/public/search", async (req, res) => {
+  const q = String(req.query.q ?? "").trim().slice(0, 80).toLowerCase();
+  const sort = SEARCH_SORTS.has(String(req.query.sort)) ? String(req.query.sort) : "rating";
+  const limit = Math.min(Math.max(Number(req.query.limit) || 40, 1), 100);
+
+  const [businesses, ratings] = await Promise.all([listBusinesses(), publicRatings()]);
+
+  const stores = businesses.map((doc) => ({
+    ...publicStore(doc),
+    links: storeLinks(doc),
+    rating: ratingOf(ratings, doc.id),
+  }));
+
+  const fields = (store) => [
+    store.name,
+    store.brandName,
+    store.brandId,
+    store.storeCode,
+    store.storeNumber,
+    store.area,
+    store.city,
+    store.address,
+  ];
+  const matches = (store) =>
+    !q || fields(store).some((value) => String(value || "").toLowerCase().includes(q));
+
+  const hitStores = stores.filter(matches);
+
+  const brandMap = new Map();
+  for (const store of stores) {
+    const entry =
+      brandMap.get(store.brandId) || {
+        id: store.brandId,
+        name: store.brandName || store.name,
+        stores: [],
+      };
+    entry.stores.push(store);
+    brandMap.set(store.brandId, entry);
+  }
+
+  const brands = [...brandMap.values()]
+    .filter((brand) =>
+      q
+        ? brand.name.toLowerCase().includes(q) || brand.stores.some((store) => matches(store))
+        : true
+    )
+    .map((brand) => {
+      const rating = mergeRatings(brand.stores.map((store) => store.rating));
+      return {
+        id: brand.id,
+        name: brand.name,
+        storeCount: brand.stores.length,
+        cities: [...new Set(brand.stores.map((store) => store.city).filter(Boolean))].slice(0, 6),
+        rating: publicRating(rating),
+      };
+    })
+    .sort(
+      (a, b) =>
+        Number(b.rating.count > 0) - Number(a.rating.count > 0) ||
+        (b.rating.avg ?? 0) - (a.rating.avg ?? 0) ||
+        b.storeCount - a.storeCount ||
+        a.name.localeCompare(b.name)
+    );
+
+  const ranked = rankStores(hitStores, sort).slice(0, limit);
+
+  res.json({
+    query: q,
+    sort,
+    totals: {
+      brands: brands.length,
+      stores: hitStores.length,
+      rated: hitStores.filter((store) => store.rating.count > 0).length,
+    },
+    brands: brands.slice(0, limit),
+    stores: ranked.map((store) => ({ ...store, rating: publicRating(store.rating) })),
+  });
+});
 
 app.get("/api/public/resolve/:code", async (req, res) => {
   const raw = String(req.params.code || "").trim();
@@ -1470,28 +1665,44 @@ app.get("/api/public/store/:code", async (req, res) => {
     res.status(404).json({ error: "Store not found." });
     return;
   }
-  res.json({ store: publicStore(business), links: storeLinks(business) });
+  res.json({
+    store: {
+      ...publicStore(business),
+      rating: publicRating(ratingOf(await publicRatings(), business.id)),
+    },
+    links: storeLinks(business),
+  });
 });
 
 app.get("/api/public/brand/:brandId", async (req, res) => {
   const brandId = slugify(req.params.brandId);
-  const brand = await getBrand(brandId);
-  const stores = await listBrandStores(brandId);
+  const [brand, stores, ratings] = await Promise.all([
+    getBrand(brandId),
+    listBrandStores(brandId),
+    publicRatings(),
+  ]);
   if (!brand && stores.length === 0) {
     res.status(404).json({ error: "Brand not found." });
     return;
   }
+  const rows = stores.map((doc) => ({
+    ...publicStore(doc),
+    links: storeLinks(doc),
+    rating: publicRating(ratingOf(ratings, doc.id)),
+  }));
   res.json({
-    brand: brand || { id: brandId, name: stores[0].brandName },
-    stores: stores.map((doc) => ({
-      ...publicStore(doc),
-      links: storeLinks(doc),
-    })),
+    brand: {
+      ...(brand || { id: brandId, name: stores[0].brandName }),
+      storeCount: rows.length,
+      cities: [...new Set(rows.map((row) => row.city).filter(Boolean))].slice(0, 6),
+      rating: publicRating(mergeRatings(rows.map((row) => ratingOf(ratings, row.id)))),
+    },
+    stores: rows,
   });
 });
 
 app.get("/api/public/brands", async (_req, res) => {
-  const businesses = await listBusinesses();
+  const [businesses, ratings] = await Promise.all([listBusinesses(), publicRatings()]);
   const map = new Map();
   for (const doc of businesses) {
     const entry = map.get(doc.brandId) || {
@@ -1499,12 +1710,29 @@ app.get("/api/public/brands", async (_req, res) => {
       name: doc.brandName,
       stores: 0,
       city: doc.city || "",
+      rating: emptyRating(),
     };
     entry.stores += 1;
     if (!entry.city && doc.city) entry.city = doc.city;
+    const row = ratingOf(ratings, doc.id);
+    entry.rating.count += row.count;
+    entry.rating.sum += row.sum;
+    for (const key of ["1", "2", "3", "4", "5"]) {
+      entry.rating.byRating[key] += row.byRating[key] || 0;
+    }
     map.set(doc.brandId, entry);
   }
-  const brands = [...map.values()].sort((a, b) => b.stores - a.stores);
+  const brands = [...map.values()]
+    .map((entry) => ({
+      ...entry,
+      rating: publicRating({
+        ...entry.rating,
+        avg: entry.rating.count
+          ? Math.round((entry.rating.sum / entry.rating.count) * 10) / 10
+          : null,
+      }),
+    }))
+    .sort((a, b) => b.stores - a.stores);
   res.json({ brands });
 });
 
@@ -1590,6 +1818,10 @@ app.post("/api/events", eventLimit, async (req, res) => {
     userAgent: clientUserAgent(req) || userAgent,
     clicked,
   });
+
+  // A fresh star must show up in the public rating immediately, not after the
+  // cache window — the guest often reloads the page to check.
+  if (type === "rate") forgetRatings();
 
   res.status(201).json({ ok: true });
 });
