@@ -49,8 +49,17 @@ alone with `npm run server`, and query the database with `npm run db`.
 | `/owner/login` | owner | Email + password login |
 | `/owner/:token` | owner | Scoped dashboard (overview, texts, menu, queue) |
 | `/review/:slug` | customer | Public review flow |
-| `/menu/:slug` | customer | Public menu |
+| `/menu/:slug` | customer | Public menu (with in-menu search) |
 | `/queue/:slug` | customer | Join queue + live token page |
+| `/find` | public | Brand + outlet search, sort, recent searches, nearest |
+| `/b/:brandId` | public | A chain's outlet list |
+| `/r/:storeCode`, `/m/:storeCode`, `/q/:storeCode` | customer | Stable per-outlet links |
+| `/x/:code` | customer | Short QR code, resolved server-side |
+| `/sitemap.xml` | crawlers | Built from the live store list |
+
+Every public page sets its own title, description, canonical and Open Graph tags
+(`src/lib/meta.ts`), and real ratings are published as `LocalBusiness` structured
+data. Admin, owner and customer pages are `noindex`.
 
 Legacy hash links (`#admin`, `#rest/<id>`, `#menu/<id>`, `#queue/<id>`) still resolve.
 
@@ -109,7 +118,8 @@ The first time the SQLite driver opens an empty database and finds the old
   local mirror)
 - Owner: `POST /api/owner/login`, `GET /api/owner`, menu GET/PUT + image upload,
   queue get/next/done/skip/recall/reset/open, review-text CRUD
-- Public: `GET /api/public/restaurant/:slug`, `POST /api/events`, `POST /api/feedback`,
+- Public: `GET /api/public/restaurant/:slug`, `GET /api/public/search`,
+  `GET /api/public/sitemap.xml`, `POST /api/events`, `POST /api/feedback`,
   menu `GET`, queue `GET`, `POST /api/public/queue/:slug/otp` + `join`
 
 ## Queue OTP and notifications

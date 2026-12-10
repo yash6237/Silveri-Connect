@@ -14,6 +14,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { ProductShell } from "./product/ProductShell";
+import { usePageMeta } from "../lib/meta";
 
 type Health = {
   ok?: boolean;
@@ -128,6 +129,13 @@ function StatusPill({ label, ok }: { label: string; ok: boolean }) {
 export function DemoHubPage() {
   const [health, setHealth] = useState<Health | null>(null);
   const [failed, setFailed] = useState(false);
+
+  usePageMeta({
+    title: "Live demo | Silveri Connect",
+    description:
+      "Try the whole thing: a demo chain with three outlets, the review flow, a live menu, a queue, and both the admin and owner consoles. No sign-up, no SMS.",
+    path: "/demo",
+  });
 
   useEffect(() => {
     let cancelled = false;

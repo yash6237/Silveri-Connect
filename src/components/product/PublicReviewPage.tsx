@@ -23,9 +23,12 @@ import {
 } from "../../lib/app-api";
 import { getRating, RATINGS, type RatingValue } from "../../lib/review";
 import { rememberStore, storePlace } from "../../lib/store";
+import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
 import { StoreIdentity } from "./StoreIdentity";
 import { RatingBadge } from "./RatingBadge";
+import { RatingBreakdown } from "./RatingBreakdown";
+import { ShareButton } from "./ShareButton";
 
 type Step = "loading" | "error" | "flow";
 type CopyState = "idle" | "copied";
@@ -144,6 +147,33 @@ export function PublicReviewPage({
   }, [business, data]);
   const googleUrl = preview?.google || data?.restaurant.googleUrl || "";
   const lowRating = rating === 1 || rating === 2;
+
+  const businessPlace = data ? storePlace(data.restaurant) : "";
+  const storePath = data
+    ? `/r/${encodeURIComponent(data.restaurant.storeCode || data.restaurant.slug)}`
+    : `/review/${encodeURIComponent(slug)}`;
+
+  usePageMeta({
+    title: data
+      ? `${business}${businessPlace ? `, ${businessPlace}` : ""} — reviews | Silveri Connect`
+      : "Reviews | Silveri Connect",
+    description: data
+      ? `${data.restaurant.name}${businessPlace ? ` in ${businessPlace}` : ""} — ${
+          data.restaurant.rating?.label ?? "no ratings yet"
+        }. Rate your visit in one tap, see the menu or join the queue.`
+      : undefined,
+    path: storePath,
+    jsonLd: data
+      ? localBusinessJsonLd({
+          name: data.restaurant.name,
+          url: storePath,
+          address: data.restaurant.address,
+          phone: data.restaurant.phone,
+          rating: data.restaurant.rating,
+        })
+      : undefined,
+    noindex: Boolean(preview),
+  });
 
   const drafts = useMemo(() => {
     if (!data || !rating) return [];
@@ -307,6 +337,21 @@ export function PublicReviewPage({
         </div>
 
         <StoreIdentity store={data.restaurant} purpose="review" label={data.restaurant.name} />
+
+        {preview ? null : (
+          <div className="mt-3">
+            <RatingBreakdown rating={data.restaurant.rating} />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] leading-relaxed text-silver-600">
+                One link per outlet. Send it to whoever needs to review or find this store.
+              </p>
+              <ShareButton
+                title={`${business}${businessPlace ? ` · ${businessPlace}` : ""}`}
+                text={`Rate your visit, open the menu or join the queue at ${business}.`}
+              />
+            </div>
+          </div>
+        )}
 
         <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           {/* Step 1: rating */}

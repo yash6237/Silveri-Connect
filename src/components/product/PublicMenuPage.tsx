@@ -1,9 +1,19 @@
-import { useEffect, useState } from "react";
-import { AlertTriangle, ChevronLeft, Loader2, RefreshCw, UtensilsCrossed } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  Loader2,
+  RefreshCw,
+  Search,
+  UtensilsCrossed,
+  X,
+} from "lucide-react";
 import { getPublicMenu, type MenuPayload } from "../../lib/app-api";
-import { rememberStore } from "../../lib/store";
+import { rememberStore, storePlace } from "../../lib/store";
+import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
 import { StoreIdentity } from "./StoreIdentity";
+import { ShareButton } from "./ShareButton";
 
 type Step = "loading" | "error" | "ready";
 
@@ -11,6 +21,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
   const [step, setStep] = useState<Step>("loading");
   const [data, setData] = useState<MenuPayload | null>(null);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
 
   const load = async () => {
     setStep("loading");
@@ -30,6 +41,57 @@ export function PublicMenuPage({ slug }: { slug: string }) {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
+
+  const place = data ? storePlace(data.restaurant) : "";
+  const menuPath = data
+    ? `/m/${encodeURIComponent(data.restaurant.storeCode || data.restaurant.slug)}`
+    : `/menu/${encodeURIComponent(slug)}`;
+
+  usePageMeta({
+    title: data
+      ? `${data.restaurant.name} — menu${place ? `, ${place}` : ""} | Silveri Connect`
+      : "Digital menu | Silveri Connect",
+    description: data
+      ? `The live menu for ${data.restaurant.name}${place ? ` in ${place}` : ""}. ${
+          (data.sections ?? []).length
+        } sections, prices included, always the current version.`
+      : undefined,
+    path: menuPath,
+    jsonLd: data
+      ? localBusinessJsonLd({
+          name: data.restaurant.name,
+          url: menuPath,
+          address: data.restaurant.address,
+          phone: data.restaurant.phone,
+          rating: data.restaurant.rating,
+        })
+      : undefined,
+  });
+
+  // A long menu is unusable on a phone without a filter. Search matches the
+  // item name and its description, and keeps each match under its own section.
+  const sections = useMemo(() => {
+    const all = (data?.sections ?? []).map((section) => ({
+      ...section,
+      items: (section.items ?? []).filter((item) => item.active !== false),
+    }));
+    const total = all.reduce((sum, section) => sum + section.items.length, 0);
+    const q = query.trim().toLowerCase();
+    if (!q) return { all, total, shown: total };
+    const filtered = all
+      .map((section) => ({
+        ...section,
+        items: section.items.filter((item) =>
+          `${item.name} ${item.description ?? ""}`.toLowerCase().includes(q)
+        ),
+      }))
+      .filter((section) => section.items.length > 0);
+    return {
+      all: filtered,
+      total,
+      shown: filtered.reduce((sum, section) => sum + section.items.length, 0),
+    };
+  }, [data, query]);
 
   if (step !== "ready" || !data) {
     return (
@@ -69,7 +131,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
     );
   }
 
-  const sections = data.sections ?? [];
+  const menuSections = sections.all;
 
   return (
     <ProductShell maxWidth="max-w-lg" label="Digital Menu">
@@ -89,20 +151,67 @@ export function PublicMenuPage({ slug }: { slug: string }) {
 
           <StoreIdentity store={data.restaurant} purpose="menu" label={data.restaurant.name} />
 
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[10.5px] text-silver-500">
+              {sections.total} item{sections.total === 1 ? "" : "s"}
+              {query.trim() ? ` · ${sections.shown} match${sections.shown === 1 ? "" : "es"}` : ""}
+            </span>
+            <ShareButton
+              title={`${data.restaurant.name} menu`}
+              text={`The current menu and prices for ${data.restaurant.name}.`}
+            />
+          </div>
+
+          {sections.total > 5 ? (
+            <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-ink-950/70 px-3">
+              <Search className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search the menu"
+                aria-label="Search this menu"
+                className="min-h-[40px] w-full bg-transparent text-[12.5px] text-white placeholder:text-silver-600 focus:outline-none"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Clear menu search"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-silver-500 transition hover:bg-white/[0.06] hover:text-silver-200"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           {slug === "silveri-demo" ? (
             <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">
               Demo menu · sample items. Nothing here is saved.
             </p>
           ) : null}
 
-          {sections.length === 0 ? (
+          {sections.total === 0 ? (
             <p className="mt-6 rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-5 text-center text-[12.5px] text-silver-400">
               The menu is being updated. Please ask the staff for today&apos;s items.
             </p>
+          ) : menuSections.length === 0 ? (
+            <div className="mt-6 rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-5 text-center">
+              <p className="text-[12.5px] text-silver-400">
+                Nothing on this menu matched &quot;{query.trim()}&quot;.
+              </p>
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="mt-2 inline-flex min-h-[32px] items-center rounded-lg border border-white/10 px-3 text-[11px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
+              >
+                Show the full menu
+              </button>
+            </div>
           ) : (
             <div className="mt-5 space-y-6">
-              {sections.map((section) => {
-                const items = (section.items ?? []).filter((item) => item.active !== false);
+              {menuSections.map((section) => {
+                const items = section.items;
                 if (items.length === 0) return null;
                 return (
                   <section key={section.id}>

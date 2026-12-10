@@ -1,3 +1,4 @@
+
 # Silveri Connect — complete handoff
 
 One file with everything: what the product is, how to run it, where the data
@@ -174,12 +175,20 @@ renames (the old slug keeps resolving too).
 | Brand / outlet finder | `/b/<brandId>` (optional `?purpose=menu\|queue`, `?store=<storeCode>`) |
 | Short QR code | `/x/<code>` → server-side redirect to the right store page |
 | Customer history | `/c/<customerId>` |
-| Global search | `/find?q=<text>&sort=rating\|reviews\|name` (`/search` alias) |
+| Global search | `/find?q=<text>&sort=rating\|reviews\|nearest\|name` (`/search` alias) |
+| XML sitemap | `/sitemap.xml` (built from the live store list, every outlet link) |
 | Demo tour | `/demo` |
 | What changed | `/changelog` |
 
 Legacy hash links (`#admin`, `#rest/<id>`, `#menu/<id>`, `#review?b=…`) still
 resolve, so QRs printed before the path migration keep working.
+
+Each public page also rewrites its own `<title>`, description, canonical URL,
+Open Graph/Twitter tags and a `LocalBusiness` JSON-LD block (`src/lib/meta.ts`),
+so a forwarded link previews the right outlet. Only real guest ratings are
+published as structured data — a demo sample is not; admin, owner and customer
+pages are `noindex`. Store pages and the brand page carry a Share button that
+uses the phone's share sheet with copy-link as fallback.
 
 ---
 
@@ -205,8 +214,8 @@ API groups:
 - **Public** — `GET /api/public/brands`, `GET /api/public/brand/:brandId`,
   `GET /api/public/restaurant/:slug`, `GET /api/public/store/:code`,
   `GET /api/public/search`, `GET /api/public/resolve/:code`,
-  `POST /api/events`, `POST /api/feedback`, menu GET,
-  queue GET + `otp` / `join` / `leave`, `GET /api/public/customer/:id`.
+  `GET /api/public/sitemap.xml`, `POST /api/events`, `POST /api/feedback`,
+  menu GET, queue GET + `otp` / `join` / `leave`, `GET /api/public/customer/:id`.
 - **Health** — `GET /api/health` → storage driver, OTP mode, notification
   channels, schema version.
 
@@ -278,9 +287,10 @@ database or the live site. Add `--keep` to keep the temp DB for inspection.
 | `scripts/smoke/smoke-sqlite.mjs` | Drivers: one-time legacy import under concurrent reads, upsert, delete, prefix listing, `LIKE` wildcard escaping, rows on disk, timestamps |
 | `scripts/smoke/smoke-resolve.mjs` | Store resolution: `?store=` picks the right city, unknown code is 404 (no silent fallback), per-store ratings and queues, one owner login for a chain, scoped switch, private feedback isolation |
 | `scripts/smoke/smoke-search.mjs` | Search + ratings: brand store counts, aggregate score, "No ratings yet", sort orders, honest empty result, demo score flag and replacement, impossible score rejected |
+| `scripts/smoke/smoke-sitemap.mjs` | Sitemap: 200 + XML, outlet review/menu links present, queue-disabled outlet has no queue link, brand page listed once, no admin/owner/customer URLs, every `<loc>` absolute |
 | `scripts/smoke/smoke-mirror.mjs` | Export endpoint admin-only, paging with no gaps or duplicates, prefix filter, mirror writes every key, second run updates in place |
 
-Current state: 12 + 29 + 28 + 19 checks, all passing.
+Current state: 12 + 29 + 28 + 14 + 19 checks, all passing.
 
 ---
 

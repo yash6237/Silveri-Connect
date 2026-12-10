@@ -1,5 +1,7 @@
-import { ArrowRight, Compass, Home, LifeBuoy } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, Compass, Home, LifeBuoy, Search, Store } from "lucide-react";
 import { ProductShell } from "./product/ProductShell";
+import { usePageMeta } from "../lib/meta";
 
 const LINKS = [
   {
@@ -7,6 +9,12 @@ const LINKS = [
     icon: Home,
     title: "Home",
     body: "What Silveri Connect does, pricing and the rest.",
+  },
+  {
+    href: "/find",
+    icon: Store,
+    title: "Find a store",
+    body: "Search every brand and outlet by name, area or city.",
   },
   {
     href: "/demo",
@@ -23,6 +31,14 @@ const LINKS = [
 ];
 
 export function NotFoundPage() {
+  const [query, setQuery] = useState("");
+
+  usePageMeta({
+    title: "Page not found | Silveri Connect",
+    description: "This link is not working. Search for the right outlet instead.",
+    noindex: true,
+  });
+
   return (
     <ProductShell maxWidth="max-w-2xl" label="Page not found">
       <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 text-center shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-8">
@@ -31,11 +47,36 @@ export function NotFoundPage() {
           This link is not working.
         </h1>
         <p className="mx-auto mt-2 max-w-md text-[12.5px] leading-relaxed text-silver-400">
-          The QR may be old, or the address may have a typo. Open the right page below, or show this
-          screen to the staff — they will need to send the link again.
+          The QR may be old, or the address may have a typo. Search for the outlet below, or show
+          this screen to the staff — they will need to send the link again.
         </p>
 
-        <div className="mt-6 grid gap-2 text-left sm:grid-cols-3">
+        <form
+          className="mx-auto mt-5 flex max-w-md items-center gap-2 rounded-xl border border-amber-500/25 bg-ink-950/80 px-3"
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const q = query.trim();
+            window.location.href = q ? `/find?q=${encodeURIComponent(q)}` : "/find";
+          }}
+        >
+          <Search className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Brand, outlet, area or city"
+            aria-label="Search for a brand or outlet"
+            className="min-h-[42px] w-full bg-transparent text-left text-[13px] text-white placeholder:text-silver-600 focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-2.5 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
+          >
+            Search
+          </button>
+        </form>
+
+        <div className="mt-6 grid gap-2 text-left sm:grid-cols-2">
           {LINKS.map((link) => (
             <a
               key={link.href}

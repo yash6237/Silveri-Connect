@@ -29,6 +29,8 @@ import {
 } from "../../lib/store";
 import { ProductShell } from "./ProductShell";
 import { RatingBadge } from "./RatingBadge";
+import { ShareButton } from "./ShareButton";
+import { usePageMeta } from "../../lib/meta";
 
 type Purpose = "review" | "menu" | "queue";
 
@@ -262,6 +264,18 @@ export function BrandFinderPage({
   const visible = showAll ? ranked : ranked.slice(0, 8);
   const brandName = data?.brand.name || brandId;
 
+  usePageMeta({
+    title: data
+      ? `${brandName} — ${stores.length} ${stores.length === 1 ? "store" : "stores"} | Silveri Connect`
+      : "Store finder | Silveri Connect",
+    description: data
+      ? `Find the ${brandName} outlet you are at, see that outlet's own rating, and open its review, menu or queue page. ${stores.length} ${
+          stores.length === 1 ? "store" : "stores"
+        } listed.`
+      : undefined,
+    path: `/b/${encodeURIComponent(brandId)}`,
+  });
+
   if (step !== "ready" || !data) {
     return (
       <ProductShell maxWidth="max-w-lg" label="Stores">
@@ -316,6 +330,11 @@ export function BrandFinderPage({
               {brandName} · {stores.length} {stores.length === 1 ? "store" : "stores"}
             </p>
             <RatingBadge rating={data.brand.rating} size="md" />
+            <ShareButton
+              className="ml-auto"
+              title={`${brandName} stores`}
+              text={`All ${brandName} outlets with each store's own rating.`}
+            />
           </div>
           <h1 className="mt-1 font-display text-xl font-semibold text-white">
             {PURPOSE_TITLE[purpose]}

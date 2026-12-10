@@ -94,6 +94,12 @@
   to = "/index.html"
   status = 200
 
+# Built at request time from the live store list, so every outlet link is in it.
+[[redirects]]
+  from = "/sitemap.xml"
+  to = "/.netlify/functions/sitemap"
+  status = 200
+
 [[redirects]]
   from = "/*"
   to = "/404.html"

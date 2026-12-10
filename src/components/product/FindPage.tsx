@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  Clock,
   Loader2,
+  LocateFixed,
   MapPin,
   Search,
   Star,
@@ -13,16 +15,46 @@ import {
 import clsx from "clsx";
 import { ProductShell } from "./ProductShell";
 import { RatingBadge } from "./RatingBadge";
-import { storePlace } from "../../lib/store";
+import {
+  distanceKm,
+  formatDistance,
+  requestLocation,
+  storePlace,
+} from "../../lib/store";
+import { usePageMeta } from "../../lib/meta";
 import { searchPublic, type SearchPayload } from "../../lib/app-api";
 
 const SORTS = [
   { id: "rating", label: "Best rated" },
   { id: "reviews", label: "Most reviewed" },
+  { id: "nearest", label: "Nearest" },
   { id: "name", label: "A–Z" },
 ] as const;
 
 type SortId = (typeof SORTS)[number]["id"];
+
+const RECENTS_KEY = "silveri_recent_searches";
+const RECENTS_MAX = 6;
+
+function readRecents(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENTS_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    return list.filter((item): item is string => typeof item === "string").slice(0, RECENTS_MAX);
+  } catch {
+    return [];
+  }
+}
+
+function writeRecents(list: string[]): void {
+  try {
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(list.slice(0, RECENTS_MAX)));
+  } catch {
+    /* private mode — the page still works, it just forgets */
+  }
+}
 
 /**
  * The directory: type a brand, an outlet, an area or a city.
@@ -30,6 +62,9 @@ type SortId = (typeof SORTS)[number]["id"];
  * It answers the two questions a chain guest actually has — "how many outlets
  * does this brand have?" and "which one am I at?" — and never invents a score:
  * a store with no stars yet says "No ratings yet".
+ *
+ * Recent searches and "Nearest" are stored/located in the browser only; the
+ * page never sends a guest's position to the server.
  */
 export function FindPage({ initialQuery = "", initialSort = "rating" }: { initialQuery?: string; initialSort?: string }) {
   const [query, setQuery] = useState(initialQuery);
@@ -39,13 +74,25 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
   const [data, setData] = useState<SearchPayload | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
+  const [recents, setRecents] = useState<string[]>([]);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [geo, setGeo] = useState<"idle" | "asking" | "denied">("idle");
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  usePageMeta({
+    title: "Find a store | Silveri Connect",
+    description:
+      "Search every brand and outlet on Silveri Connect. Real ratings per outlet, its own review, menu and queue link, and a clear “No ratings yet” when nobody has rated it.",
+    path: "/find",
+  });
 
   const load = useCallback(
     async (q: string, order: SortId) => {
       setState((prev) => (prev === "ready" ? "ready" : "loading"));
       try {
-        const result = await searchPublic(q, order);
+        // "Nearest" is ranked in the browser, because that is where the
+        // position lives — the server only ever gets the text query.
+        const result = await searchPublic(q, order === "nearest" ? "rating" : order);
         setData(result);
         setState("ready");
         setError("");
@@ -72,9 +119,96 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
     window.history.replaceState(null, "", next);
   }, [query, sort]);
 
+  useEffect(() => {
+    setRecents(readRecents());
+  }, []);
+
+  // "/" focuses the box, the way every search-heavy site behaves.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      if (typing) return;
+      event.preventDefault();
+      inputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const rememberQuery = useCallback((value: string) => {
+    const clean = value.trim();
+    if (clean.length < 2) return;
+    setRecents((prev) => {
+      const next = [
+        clean,
+        ...prev.filter((item) => item.toLowerCase() !== clean.toLowerCase()),
+      ].slice(0, RECENTS_MAX);
+      writeRecents(next);
+      return next;
+    });
+  }, []);
+
+  const enableNearest = async () => {
+    if (sort === "nearest" && coords) return;
+    if (coords) {
+      setSort("nearest");
+      return;
+    }
+    setGeo("asking");
+    const point = await requestLocation();
+    if (!point) {
+      setGeo("denied");
+      return;
+    }
+    setCoords(point);
+    setGeo("idle");
+    setSort("nearest");
+  };
+
   const brands = data?.brands ?? [];
   const stores = data?.stores ?? [];
   const totals = data?.totals;
+
+  const cities = useMemo(() => {
+    const set = new Set<string>();
+    for (const brand of brands) {
+      for (const city of brand.cities) {
+        const clean = (city || "").trim();
+        if (clean) set.add(clean);
+      }
+    }
+    return [...set].slice(0, 8);
+  }, [brands]);
+
+  const shownStores = useMemo(() => {
+    if (sort !== "nearest" || !coords) return stores;
+    const withDistance = stores.map((store) => ({
+      store,
+      km: distanceKm(coords, store.geo ?? {}),
+    }));
+    withDistance.sort((a, b) => {
+      const da = a.km ?? Number.POSITIVE_INFINITY;
+      const db = b.km ?? Number.POSITIVE_INFINITY;
+      if (da !== db) return da - db;
+      return (b.store.rating.avg ?? 0) - (a.store.rating.avg ?? 0);
+    });
+    return withDistance.map((row) => row.store);
+  }, [stores, sort, coords]);
+
+  const distanceFor = useCallback(
+    (store: (typeof stores)[number]) => {
+      if (!coords) return null;
+      const km = distanceKm(coords, store.geo ?? {});
+      return km == null ? null : formatDistance(km);
+    },
+    [coords]
+  );
 
   const headline = useMemo(() => {
     if (!data) return "";
@@ -100,15 +234,24 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
           made-up score.
         </p>
 
-        <div className="mt-5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.05] p-2">
+        <form
+          className="mt-5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.05] p-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            rememberQuery(query);
+          }}
+          role="search"
+        >
           <div className="flex items-center gap-2 rounded-xl bg-ink-950/80 px-3">
             <Search className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
             <input
               ref={inputRef}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onBlur={(event) => rememberQuery(event.target.value)}
               placeholder="Search a brand, outlet, area or city"
               aria-label="Search brands and outlets"
+              autoComplete="off"
               className="min-h-[46px] w-full bg-transparent text-[13.5px] text-white placeholder:text-silver-600 focus:outline-none"
             />
             {query ? (
@@ -123,9 +266,80 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+            ) : (
+              <kbd
+                className="hidden shrink-0 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9.5px] text-silver-500 sm:block"
+                aria-hidden="true"
+              >
+                /
+              </kbd>
+            )}
+          </div>
+        </form>
+
+        {!query.trim() ? (
+          <div className="mt-3 space-y-2">
+            {recents.length ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-600">
+                  <Clock className="h-3 w-3" aria-hidden="true" /> Recent
+                </span>
+                {recents.map((item) => (
+                  <span
+                    key={item}
+                    className="inline-flex items-center overflow-hidden rounded-full border border-white/10 bg-white/[0.02]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery(item);
+                        inputRef.current?.focus();
+                      }}
+                      className="min-h-[28px] py-1 pl-2.5 pr-1.5 text-[11px] font-medium text-silver-300 transition hover:text-amber-300"
+                    >
+                      {item}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove "${item}" from recent searches`}
+                      onClick={() => {
+                        setRecents((prev) => {
+                          const next = prev.filter((value) => value !== item);
+                          writeRecents(next);
+                          return next;
+                        });
+                      }}
+                      className="grid h-6 w-5 place-items-center text-silver-600 transition hover:text-silver-300"
+                    >
+                      <X className="h-2.5 w-2.5" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            {cities.length ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-600">
+                  Cities
+                </span>
+                {cities.map((city) => (
+                  <button
+                    key={city}
+                    type="button"
+                    onClick={() => {
+                      setQuery(city);
+                      rememberQuery(city);
+                    }}
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-white/10 bg-white/[0.02] px-2.5 text-[11px] font-medium text-silver-300 transition hover:border-amber-500/40 hover:text-amber-300"
+                  >
+                    <MapPin className="h-2.5 w-2.5" aria-hidden="true" /> {city}
+                  </button>
+                ))}
+              </div>
             ) : null}
           </div>
-        </div>
+        ) : null}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -133,7 +347,10 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setSort(item.id)}
+                onClick={() => {
+                  if (item.id === "nearest") void enableNearest();
+                  else setSort(item.id);
+                }}
                 aria-pressed={sort === item.id}
                 className={clsx(
                   "inline-flex min-h-[32px] items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition",
@@ -143,6 +360,12 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
                 )}
               >
                 {item.id === "rating" ? <Star className="h-3 w-3" aria-hidden="true" /> : null}
+                {item.id === "nearest" ? (
+                  <LocateFixed
+                    className={clsx("h-3 w-3", geo === "asking" && "animate-pulse")}
+                    aria-hidden="true"
+                  />
+                ) : null}
                 {item.label}
               </button>
             ))}
@@ -153,6 +376,13 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
             </span>
           ) : null}
         </div>
+
+        {geo === "denied" ? (
+          <p className="mt-2 text-[10.5px] leading-relaxed text-silver-500">
+            Location is off, so outlets can't be sorted by distance. Turn it on for this site and
+            tap Nearest again.
+          </p>
+        ) : null}
 
         {state === "error" ? (
           <div className="mt-5 rounded-2xl border border-red-500/25 bg-red-500/[0.07] p-4 text-[12px] text-red-300">
@@ -188,6 +418,7 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
                 <li key={brand.id}>
                   <a
                     href={`/b/${encodeURIComponent(brand.id)}`}
+                    onClick={() => rememberQuery(query || brand.name)}
                     className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-ink-900/60 p-3.5 transition hover:border-amber-500/40 hover:bg-ink-900"
                   >
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-amber-300">
@@ -213,13 +444,14 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
           </section>
         ) : null}
 
-        {stores.length ? (
+        {shownStores.length ? (
           <section className="mt-6">
             <h2 className="text-[11px] font-bold uppercase tracking-[0.16em] text-silver-500">
               Outlets
             </h2>
             <ul className="mt-2 space-y-2">
-              {stores.map((store) => {
+              {shownStores.map((store) => {
+                const distance = distanceFor(store);
                 return (
                   <li
                     key={store.id}
@@ -240,6 +472,7 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
                             .join(" · ")}
                         </p>
                         <p className="mt-1 text-[10px] text-silver-600">
+                          {distance ? <span className="text-amber-300/80">{distance} · </span> : null}
                           {store.hours ? <span>{store.hours} · </span> : null}
                           <span className="font-mono text-[9.5px]">/{store.storeCode}</span>
                         </p>
@@ -248,6 +481,7 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
                       <a
                         href={store.links.review}
+                        onClick={() => rememberQuery(query || store.brandName || store.name)}
                         className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-amber-500 px-2.5 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
                       >
                         <Star className="h-3 w-3" aria-hidden="true" /> Review
@@ -278,7 +512,7 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
 
         <p className="mt-6 text-center text-[10px] leading-relaxed text-silver-600">
           Ratings come only from the review pages on this site. Every outlet has its own link and
-          its own score.
+          its own score. Recent searches stay on this device.
         </p>
       </div>
     </ProductShell>

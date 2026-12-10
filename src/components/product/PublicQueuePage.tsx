@@ -23,9 +23,11 @@ import {
   type QueueEntry,
   type QueueSnapshot,
 } from "../../lib/app-api";
-import { rememberStore } from "../../lib/store";
+import { rememberStore, storePlace } from "../../lib/store";
+import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
 import { StoreIdentity } from "./StoreIdentity";
+import { ShareButton } from "./ShareButton";
 
 type Screen = "loading" | "error" | "join" | "live";
 
@@ -160,6 +162,32 @@ export function PublicQueuePage({ slug }: { slug: string }) {
       }
     }
   }, [snapshot, notified]);
+
+  const queueStore = snapshot?.restaurant ?? null;
+  const queuePlace = queueStore ? storePlace(queueStore) : "";
+  const queuePath = queueStore
+    ? `/q/${encodeURIComponent(queueStore.storeCode || queueStore.slug)}`
+    : `/queue/${encodeURIComponent(slug)}`;
+
+  usePageMeta({
+    title: queueStore
+      ? `Join the queue at ${queueStore.name}${queuePlace ? `, ${queuePlace}` : ""} | Silveri Connect`
+      : "Queue | Silveri Connect",
+    description: queueStore
+      ? `Live token and waiting position for ${queueStore.name}${
+          queuePlace ? ` in ${queuePlace}` : ""
+        }. Join from your phone — no app needed.`
+      : undefined,
+    path: queuePath,
+    jsonLd: queueStore
+      ? localBusinessJsonLd({
+          name: queueStore.name,
+          url: queuePath,
+          address: queueStore.address,
+          phone: queueStore.phone,
+        })
+      : undefined,
+  });
 
   const cleanPhone = () => phone.replace(/[^\d]/g, "");
 
@@ -318,6 +346,13 @@ export function PublicQueuePage({ slug }: { slug: string }) {
           </div>
 
           <StoreIdentity store={business} purpose="queue" label={business.name} />
+
+          <div className="mt-2 flex justify-end">
+            <ShareButton
+              title={`${business.name} queue`}
+              text={`Join the queue at ${business.name} from your phone.`}
+            />
+          </div>
 
           {slug === "silveri-demo" ? (
             <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">

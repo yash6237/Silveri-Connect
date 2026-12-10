@@ -1,5 +1,6 @@
 import { MinusCircle, RefreshCw, Sparkles, ListTodo } from "lucide-react";
 import { ProductShell } from "./product/ProductShell";
+import { usePageMeta } from "../lib/meta";
 
 type Entry = {
   title: string;
@@ -7,6 +8,14 @@ type Entry = {
 };
 
 const ADDED: Entry[] = [
+  {
+    title: "Every outlet link previews properly now",
+    body: "Each review, menu, queue and brand page rewrites its own title, description, canonical URL and Open Graph tags, so a QR or a WhatsApp forward shows the outlet's real name and score before the site even opens. Real guest ratings are published as structured data for search engines; sample demo scores are not, and admin and owner consoles are marked noindex. A Share button uses the phone's own share sheet, with copy-link as the fallback. The sitemap at /sitemap.xml is now built from the live store list, so every outlet's link is in it as soon as it is created.",
+  },
+  {
+    title: "A finder that remembers you",
+    body: "The store finder keeps your last few searches on this device, suggests cities from the outlets that exist, and adds a Nearest sort that ranks outlets by distance after you allow location — the position never leaves the browser. Press / anywhere on the page to jump into the search box. Each outlet's score now opens into a 5-to-1 star breakdown so a 4.6 made of ninety 5★ and twenty 3★ reads honestly, and a 404 page now has its own search box instead of a dead end.",
+  },
   {
     title: "Everything also lands in a local database",
     body: "Businesses, ratings, private feedback, queue entries, short codes and menu photos now live in one SQLite file on this machine (server/.data/silveri.db) when you run the API locally, instead of a single JSON blob. npm run db opens it for queries. npm run mirror pulls a full copy of the live site into that same database, page by page, so the production data is on your disk too — and a second run updates rows in place instead of duplicating them.",
@@ -201,6 +210,13 @@ function Section({
 }
 
 export function ChangelogPage() {
+  usePageMeta({
+    title: "Changelog | Silveri Connect",
+    description:
+      "What was added, changed or removed on Silveri Connect, in plain English — every release, one page, no fluff.",
+    path: "/changelog",
+  });
+
   return (
     <ProductShell maxWidth="max-w-2xl" label="Changelog">
       <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-6">

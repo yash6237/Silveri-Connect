@@ -17,6 +17,7 @@ import {
   summarize,
 } from "./events.js";
 import { buildReviewPool, fallbackPool } from "./reviews.js";
+import { buildSitemap } from "./sitemap.js";
 import {
   deliverOtp,
   notifyQueueTurn,
@@ -1750,6 +1751,15 @@ app.get("/api/public/brand/:brandId", async (req, res) => {
     },
     stores: rows,
   });
+});
+
+app.get("/api/public/sitemap.xml", async (_req, res) => {
+  const xml = await buildSitemap();
+  res
+    .status(200)
+    .set("Content-Type", "application/xml; charset=utf-8")
+    .set("Cache-Control", "public, max-age=600")
+    .send(xml);
 });
 
 app.get("/api/public/brands", async (_req, res) => {
