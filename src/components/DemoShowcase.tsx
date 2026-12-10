@@ -199,7 +199,7 @@ function DemoCard({
         {cta} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
       </a>
       <p className="mt-2 text-center text-[10px] text-silver-600">
-        Sample data — kuch bhi save nahi hota.
+        Sample data — nothing is saved.
       </p>
     </div>
   );
@@ -215,16 +215,16 @@ export function DemoShowcase() {
               eyebrow="Live demo"
               title={
                 <>
-                  Menu aur OTP, <span className="text-amber-300">chalte hue dekho.</span>
+                  Menu and OTP, <span className="text-amber-300">running live.</span>
                 </>
               }
-              description="Yahan sab kuch sample data hai — asli customer ka nahi. Neeche wale buttons se poora demo khulta hai, jahan bhi Demo likha hai samajh lo wo dummy hai."
+              description="Everything here is sample data, not a real customer. The buttons below open the full demo; anywhere it says Demo, that is dummy data."
             />
             <a
               href={DEMO_LINKS.all}
               className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-2 text-[11.5px] font-semibold text-silver-200 transition hover:border-amber-500/30 hover:text-amber-300"
             >
-              <ShieldQuestion className="h-3.5 w-3.5" aria-hidden="true" /> Sab demos ek jagah
+              <ShieldQuestion className="h-3.5 w-3.5" aria-hidden="true" /> All demos in one place
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           </div>
@@ -235,7 +235,7 @@ export function DemoShowcase() {
             <DemoCard
               badge="Menu"
               title="Digital menu preview"
-              description="Customer QR scan karta hai aur seedha yeh menu khulta hai. Owner yahi sections, items aur photos dashboard se badalta hai."
+              description="A customer scans the QR and this menu opens straight away. The owner edits these sections, items and photos from the dashboard."
               href={DEMO_LINKS.menu}
               cta="Open menu demo"
             >
@@ -247,7 +247,7 @@ export function DemoShowcase() {
             <DemoCard
               badge="OTP"
               title="Queue + OTP preview"
-              description="Number daalo, 6-digit code verify karo, token lo. Demo me code screen pe hi dikhta hai — asli SMS sirf live business pe jaata hai."
+              description="Enter a number, verify the 6-digit code, get a token. In the demo the code appears on screen — a real SMS only goes out for a live business."
               href={DEMO_LINKS.queue}
               cta="Open OTP demo"
             >

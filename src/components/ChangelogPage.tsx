@@ -8,6 +8,10 @@ type Entry = {
 
 const ADDED: Entry[] = [
   {
+    title: "One language across the whole site",
+    body: "Every page, demo note, 404 screen and confirm dialog now reads in English. Mixed Hindi-English copy was fine while the product was being built, but a business owner in another state should never have to guess what a button means.",
+  },
+  {
     title: "Search a brand, then pick the outlet",
     body: "Type a brand, an outlet, an area or a city at /find — the page answers the two questions a chain guest actually has: how many outlets this brand has, and which one am I at. Pick the brand first, then the outlet, the way a ticketing app asks for the cinema before the seat. Every result links straight to that outlet's review, menu and queue.",
   },

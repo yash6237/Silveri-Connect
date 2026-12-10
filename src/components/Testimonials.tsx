@@ -8,7 +8,7 @@ const stories = [
     city: "Pune",
     tone: "from-amber-300 to-amber-600",
     quote:
-      "Pehle customers ko review ke liye awkward lagta tha. Ab QR scan karte hain, AI draft 30 second me ready hota hai, aur post karna easy hai.",
+      "Customers used to feel awkward about leaving a review. Now they scan the QR, the AI draft is ready in 30 seconds, and posting it is easy.",
     tools: ["AI Review Assistant", "QR Menu"],
   },
   {
@@ -17,7 +17,7 @@ const stories = [
     city: "Mumbai",
     tone: "from-silver-200 to-silver-500",
     quote:
-      "Appointment booking se empty slots bharne lage, aur loyalty stamps ne regulars ko wapas laana simple bana diya.",
+      "Appointment booking started filling the empty slots, and the loyalty stamps made it simple to bring regulars back.",
     tools: ["Appointment Booking", "Loyalty"],
   },
   {
@@ -26,7 +26,7 @@ const stories = [
     city: "Nagpur",
     tone: "from-[#d9b06a] to-[#8a5525]",
     quote:
-      "Waiting area ab calm rehta hai. Patients token leke bahar wait karte hain, SMS aata hai, phir andar aate hain.",
+      "The waiting area stays calm now. Patients take a token and wait outside, get an SMS, and then come in.",
     tools: ["TapQueue", "NFC Profile"],
   },
 ];
@@ -115,10 +115,10 @@ export function Testimonials() {
           <div className="mt-5 flex flex-col gap-4 rounded-2xl border border-amber-500/20 bg-gradient-to-r from-amber-500/[0.1] via-ink-800/60 to-ink-900/60 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
             <div>
               <h3 className="text-lg font-semibold text-white">
-                Apne business ka workflow discuss karna hai?
+                Want to talk through your business workflow?
               </h3>
               <p className="mt-1 text-[12.5px] leading-relaxed text-silver-400">
-                Hum batayenge kaunsa first tool sabse zyada difference layega.
+                We will tell you which tool will make the biggest difference first.
               </p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">

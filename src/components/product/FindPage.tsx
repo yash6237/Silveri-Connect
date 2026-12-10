@@ -91,13 +91,13 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
           <Search className="h-3 w-3" aria-hidden="true" /> Store finder
         </p>
         <h1 className="mt-3 text-[24px] font-semibold leading-tight tracking-tight text-white sm:text-[30px]">
-          Kisi bhi brand ka outlet dhoondo.
+          Find any brand's outlet.
         </h1>
         <p className="mt-2 text-[12.5px] leading-relaxed text-silver-400">
-          Brand, outlet, area ya city — kuch bhi type karo. Pehle brand dikhega, uske saare
-          outlets, aur har outlet ki asli rating is site ke reviews se. Jis outlet pe abhi tak
-          kisi ne star nahi diya, wahan <span className="text-silver-300">No ratings yet</span>{" "}
-          likha aayega — jhoothi rating kabhi nahi.
+          Type a brand, an outlet, an area or a city. The brand comes first, then all of its
+          outlets, and every outlet's real score from the reviews on this site. An outlet nobody
+          has rated yet says <span className="text-silver-300">No ratings yet</span> — never a
+          made-up score.
         </p>
 
         <div className="mt-5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.05] p-2">
@@ -168,10 +168,9 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
 
         {state === "ready" && totals?.brands === 0 && totals?.stores === 0 ? (
           <div className="mt-5 rounded-2xl border border-white/10 bg-ink-900/60 p-5 text-center">
-            <p className="text-[13px] font-semibold text-white">Kuch nahi mila</p>
+            <p className="text-[13px] font-semibold text-white">Nothing matched</p>
             <p className="mt-1 text-[12px] text-silver-400">
-              "{data?.query}" se koi brand ya outlet match nahi hua. Spelling check karo, ya city
-              ka naam try karo.
+              No brand or outlet matched "{data?.query}". Check the spelling, or try a city name.
             </p>
           </div>
         ) : null}
@@ -278,8 +277,8 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
         ) : null}
 
         <p className="mt-6 text-center text-[10px] leading-relaxed text-silver-600">
-          Ratings sirf is site ke review pages se aati hain. Har outlet ka apna link aur apna
-          score hota hai.
+          Ratings come only from the review pages on this site. Every outlet has its own link and
+          its own score.
         </p>
       </div>
     </ProductShell>

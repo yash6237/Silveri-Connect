@@ -301,7 +301,7 @@ export function AdminPage() {
   const handleDelete = async (rest: Restaurant) => {
     if (
       !window.confirm(
-        `${rest.name} delete karna hai? QR codes, scans, menu, queue aur feedback permanently remove ho jayenge.`
+        `Delete ${rest.name}? Its QR codes, scans, menu, queue and feedback will be permanently removed.`
       )
     ) {
       return;

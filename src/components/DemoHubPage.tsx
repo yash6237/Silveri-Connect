@@ -153,11 +153,11 @@ export function DemoHubPage() {
           <QrCode className="h-3 w-3" aria-hidden="true" /> Live demo
         </p>
         <h1 className="mt-3 text-[24px] font-semibold leading-tight tracking-tight text-white sm:text-[30px]">
-          Sab kuch chal ke dekho — setup ke bina.
+          Try every flow — no setup needed.
         </h1>
         <p className="mt-2 max-w-2xl text-[12.5px] leading-relaxed text-silver-400">
-          Har card asli flow kholta hai. Demo business par jo bhi karo, wo save nahi hota — na
-          analytics, na feedback, na token. Admin aur owner console apne login maangte hain.
+          Every card opens a real flow. Anything you do on a demo business is not saved — no
+          analytics, no feedback, no token. The admin and owner consoles ask for their own login.
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -233,13 +233,13 @@ export function DemoHubPage() {
       <section className="mt-6 rounded-2xl border border-white/[0.08] bg-ink-900/60 p-5">
         <div className="flex items-center gap-2">
           <Bell className="h-4 w-4 text-amber-300" aria-hidden="true" />
-          <h2 className="text-[14px] font-semibold text-white">Notifications, samajhne layak</h2>
+          <h2 className="text-[14px] font-semibold text-white">Notifications, in plain words</h2>
         </div>
         <p className="mt-2 text-[12px] leading-relaxed text-silver-400">
-          OTP aur turn alert dono pluggable hain. SMS ke liye Fast2SMS, Twilio ya webhook; WhatsApp
-          ke liye Meta ya webhook. Turn alert sirf tab jaata hai jab <code>QUEUE_NOTIFY_CHANNEL</code>{" "}
-          me channel chuna ho — by default webhook aur Telegram, taaki keys daalne se bill apne aap
-          shuru na ho.
+          OTP and turn alerts are both pluggable. For SMS: Fast2SMS, Twilio or a webhook; for
+          WhatsApp: Meta or a webhook. A turn alert only goes out when a channel is chosen in{" "}
+          <code>QUEUE_NOTIFY_CHANNEL</code> — by default webhook and Telegram, so dropping in keys
+          never starts a bill on its own.
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
@@ -251,19 +251,19 @@ export function DemoHubPage() {
           <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">Turn alert</p>
             <p className="mt-1.5 text-[12px] leading-relaxed text-silver-300">
-              Token 4, aapki baari aa rahi hai. Counter ke paas aa jao — Silveri Demo Café.
+              Token 4, it is almost your turn. Please come to the counter — Silveri Demo Café.
             </p>
           </div>
         </div>
         <p className="mt-3 flex items-center gap-1.5 text-[11px] text-silver-500">
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-          Live channels upar wali status strip me dikhte hain, seedha /api/health se.
+          Live channels show in the status strip above, straight from /api/health.
         </p>
       </section>
 
       <p className="mt-6 text-center text-[10.5px] leading-relaxed text-silver-600">
-        Demo data har request pe memory se banta hai, isliye refresh karne pe queue wapas 4 token pe
-        aa jaata hai — ye jaan-boojh ke hai.
+        Demo data is built in memory on every request, so a refresh puts the queue back at token 4 —
+        that is deliberate.
       </p>
     </ProductShell>
   );

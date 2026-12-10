@@ -28,11 +28,11 @@ export function NotFoundPage() {
       <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 text-center shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-8">
         <p className="font-display text-[54px] font-bold leading-none text-amber-300/90">404</p>
         <h1 className="mt-3 text-[20px] font-semibold leading-snug text-white sm:text-[24px]">
-          Ye link kaam nahi kar raha.
+          This link is not working.
         </h1>
         <p className="mx-auto mt-2 max-w-md text-[12.5px] leading-relaxed text-silver-400">
-          Ho sakta hai QR purana ho ya address me typo ho. Neeche se sahi page kholo, ya staff ko
-          ye screen dikhao — unhone link dobara bhejna hoga.
+          The QR may be old, or the address may have a typo. Open the right page below, or show this
+          screen to the staff — they will need to send the link again.
         </p>
 
         <div className="mt-6 grid gap-2 text-left sm:grid-cols-3">
@@ -58,7 +58,7 @@ export function NotFoundPage() {
         </div>
 
         <p className="mt-6 text-[10.5px] leading-relaxed text-silver-600">
-          Business owner? Apna QR, menu ya queue link admin console se dobara copy kar sakte ho.
+          Business owner? You can copy your QR, menu or queue link again from the admin console.
         </p>
       </div>
     </ProductShell>

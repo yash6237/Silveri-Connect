@@ -328,7 +328,7 @@ export function BrandFinderPage({
           {last ? (
             <div className="mt-4 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-3">
               <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-300/90">
-                Wapas aa gaye?
+                Back again?
               </p>
               <p className="mt-1 text-[12px] text-silver-200">
                 Last time you were at <strong className="text-white">{last.name}</strong>
