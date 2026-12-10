@@ -12,7 +12,7 @@ import { dbGet, dbList, dbSet } from "./store.js";
  * `recent` and `feedback` fields are preserved as-is.
  */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const BUSINESS_TYPES = ["restaurant", "salon", "shop"];
 
@@ -44,6 +44,17 @@ export function uniqueId(prefix) {
 
 function cleanText(value, max = 700) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function cleanNumber(value, max = 120) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n) : 0;
+}
+
+function optionalNumber(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
 }
 
 export function sanitizeReviewTexts(input) {
@@ -86,11 +97,31 @@ export function normalizeBusiness(raw, pool = null) {
 
   const ownerToken = doc.ownerToken || doc.owner?.token || "";
   const googleUrl = doc.googleUrl || doc.review?.googleUrl || "";
+  const brandName = cleanText(doc.brandName, 120) || cleanText(doc.name, 120);
+  const brandId = cleanText(doc.brandId, 64) || slugify(brandName);
+  const slug = cleanText(doc.slug, 64) || slugify(doc.name);
 
   return {
     ...doc,
     schemaVersion: SCHEMA_VERSION,
     type: BUSINESS_TYPES.includes(doc.type) ? doc.type : "restaurant",
+    slug,
+    // Brand → store layer. A single-store business is simply a brand with one
+    // store, so nothing breaks for existing records.
+    brandId,
+    brandName,
+    storeCode: cleanText(doc.storeCode, 64) || slug,
+    storeNumber: cleanText(doc.storeNumber, 24),
+    city: cleanText(doc.city, 80),
+    area: cleanText(doc.area, 100),
+    phone: cleanText(doc.phone, 20),
+    whatsapp: cleanText(doc.whatsapp, 20),
+    hours: cleanText(doc.hours, 120),
+    avgServiceMin: cleanNumber(doc.avgServiceMin, 120),
+    geo: {
+      lat: optionalNumber(doc.geo?.lat),
+      lng: optionalNumber(doc.geo?.lng),
+    },
     modules: {
       review: doc.modules?.review !== false,
       menu: doc.modules?.menu !== false,
@@ -122,7 +153,8 @@ export function normalizeBusiness(raw, pool = null) {
     qrs: Array.isArray(doc.qrs)
       ? doc.qrs.map((qr) => ({
           ...qr,
-          purpose: qr.purpose === "menu" ? "menu" : "review",
+          purpose:
+            qr.purpose === "menu" ? "menu" : qr.purpose === "queue" ? "queue" : "review",
         }))
       : [],
   };
@@ -171,7 +203,12 @@ export async function listBusinesses() {
 }
 
 export async function getBusinessBySlug(slug, fallbackId = "") {
-  const id = (await dbGet(`slug/${slug}`)) || fallbackId;
+  // Links may carry either the business slug or the stable store code
+  // (`mcd-koramangala-412`), so both resolve to the same store.
+  const id =
+    (await dbGet(`slug/${slug}`)) ||
+    (await dbGet(`storecode/${slug}`)) ||
+    fallbackId;
   if (!id) return null;
   return getBusiness(id);
 }
@@ -188,6 +225,88 @@ export async function getBusinessByOwnerEmail(email) {
   const id = await dbGet(`owneremail/${email}`);
   if (!id) return null;
   return getBusiness(id);
+}
+
+/** Every business an owner email can manage (chain stores share one login). */
+export async function listOwnerBusinesses(email) {
+  if (!email) return [];
+  const extra = await dbGet(`ownerstores/${email}`);
+  const ids = Array.isArray(extra) ? extra.slice(0, 200) : [];
+  const primary = await dbGet(`owneremail/${email}`);
+  if (primary && !ids.includes(primary)) ids.unshift(primary);
+  const out = [];
+  for (const id of ids) {
+    // eslint-disable-next-line no-await-in-loop
+    const doc = await getBusiness(id);
+    if (doc && doc.owner?.email === email) out.push(doc);
+  }
+  return out;
+}
+
+export async function addOwnerStore(email, id) {
+  if (!email || !id) return;
+  const current = await dbGet(`ownerstores/${email}`);
+  const ids = Array.isArray(current) ? current : [];
+  if (!ids.includes(id)) {
+    ids.push(id);
+    await dbSet(`ownerstores/${email}`, ids.slice(0, 200));
+  }
+}
+
+/** Fields safe to show on a public page. Never includes owner credentials. */
+export function publicStore(doc) {
+  if (!doc) return null;
+  return {
+    id: doc.id,
+    slug: doc.slug,
+    name: doc.name,
+    brandId: doc.brandId,
+    brandName: doc.brandName,
+    storeCode: doc.storeCode,
+    storeNumber: doc.storeNumber,
+    city: doc.city,
+    area: doc.area,
+    address: doc.address,
+    phone: doc.phone,
+    whatsapp: doc.whatsapp,
+    hours: doc.hours,
+    avgServiceMin: doc.avgServiceMin,
+    geo: doc.geo,
+    modules: doc.modules,
+    queueOpen: doc.queue?.open !== false,
+  };
+}
+
+export async function ensureBrand(brandId, name) {
+  const id = slugify(brandId || name);
+  if (!id) return null;
+  const existing = await dbGet(`brand/${id}`);
+  if (existing) {
+    if (name && existing.name !== name) {
+      const next = { ...existing, name, updatedAt: new Date().toISOString() };
+      await dbSet(`brand/${id}`, next);
+      return next;
+    }
+    return existing;
+  }
+  const now = new Date().toISOString();
+  const brand = { id, name: cleanText(name, 120) || id, createdAt: now, updatedAt: now };
+  await dbSet(`brand/${id}`, brand);
+  return brand;
+}
+
+export async function getBrand(brandId) {
+  if (!brandId) return null;
+  return dbGet(`brand/${slugify(brandId)}`);
+}
+
+export async function listBrandStores(brandId) {
+  const id = slugify(brandId);
+  if (!id) return [];
+  const all = await listBusinesses();
+  return all
+    .filter((doc) => doc.brandId === id)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)) || String(a.storeNumber).localeCompare(String(b.storeNumber)));
 }
 
 /* ------------------------------------------------------------------ */

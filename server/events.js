@@ -89,6 +89,7 @@ export async function recordEvent(
     ip = "",
     userAgent = "",
     clicked = false,
+    brandId = "",
     ts = Date.now(),
   }
 ) {
@@ -103,6 +104,7 @@ export async function recordEvent(
     ip,
     userAgent,
     clicked: Boolean(clicked),
+    brandId: brandId || "",
   };
   await dbSet(key, value);
   return key;

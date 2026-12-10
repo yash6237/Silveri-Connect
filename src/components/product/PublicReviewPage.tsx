@@ -22,7 +22,9 @@ import {
   type PublicRestaurant,
 } from "../../lib/app-api";
 import { getRating, RATINGS, type RatingValue } from "../../lib/review";
+import { rememberStore } from "../../lib/store";
 import { ProductShell } from "./ProductShell";
+import { StoreIdentity } from "./StoreIdentity";
 
 type Step = "loading" | "error" | "flow";
 type CopyState = "idle" | "copied";
@@ -91,10 +93,12 @@ export function PublicReviewPage({
     try {
       const result = await getPublicRestaurant(slug, restaurantId);
       setData(result);
+      rememberStore(result.restaurant);
       setStep("flow");
       void recordEvent({
         slug,
         restaurantId: restaurantId || result.restaurant.id,
+        brandId: result.restaurant.brandId,
         qrId,
         type: "scan",
       });
@@ -146,6 +150,7 @@ export function PublicReviewPage({
     void recordEvent({
       slug,
       restaurantId: restaurantId || data?.restaurant.id || "",
+      brandId: data?.restaurant.brandId || "",
       qrId,
       type: "rate",
       rating: value,
@@ -170,6 +175,7 @@ export function PublicReviewPage({
     void recordEvent({
       slug,
       restaurantId: restaurantId || data?.restaurant.id || "",
+      brandId: data?.restaurant.brandId || "",
       qrId,
       type: "select",
       rating,
@@ -206,6 +212,7 @@ export function PublicReviewPage({
     void recordEvent({
       slug,
       restaurantId: restaurantId || data?.restaurant.id || "",
+      brandId: data?.restaurant.brandId || "",
       qrId,
       type: "push",
       rating,
@@ -280,6 +287,8 @@ export function PublicReviewPage({
             <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Verified
           </span>
         </div>
+
+        <StoreIdentity store={data.restaurant} purpose="review" label={data.restaurant.name} />
 
         <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           {/* Step 1: rating */}

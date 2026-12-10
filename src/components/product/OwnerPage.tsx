@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
+  Building2,
   Check,
   Copy,
   ExternalLink,
@@ -16,9 +17,12 @@ import clsx from "clsx";
 import {
   copyText,
   getOwnerRestaurant,
+  getOwnerStores,
   menuLink,
   publicLink,
   queueLink,
+  switchOwnerStore,
+  type OwnerStore,
   type Restaurant,
 } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
@@ -71,6 +75,8 @@ export function OwnerPage({ token }: { token: string }) {
     }
   });
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  const [stores, setStores] = useState<OwnerStore[]>([]);
+  const [switching, setSwitching] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -81,6 +87,46 @@ export function OwnerPage({ token }: { token: string }) {
   useEffect(() => {
     if (token) setCredential(token);
   }, [token]);
+
+  // One login can own several outlets. The list is public-safe (no stats), and
+  // switching swaps the credential for a token scoped to the chosen store.
+  useEffect(() => {
+    let alive = true;
+    if (!credential) return;
+    (async () => {
+      try {
+        const list = await getOwnerStores(credential);
+        if (alive) setStores(list);
+      } catch {
+        if (alive) setStores([]);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [credential]);
+
+  const switchStore = async (id: string) => {
+    if (!id || id === restaurant?.id || switching) return;
+    setSwitching(true);
+    setError("");
+    try {
+      const data = await switchOwnerStore(credential, id);
+      try {
+        sessionStorage.setItem("silveri_owner_session", data.token);
+        localStorage.setItem("silveri_owner_session", data.token);
+      } catch {
+        /* ignore */
+      }
+      window.history.replaceState({}, "", `/owner/${encodeURIComponent(data.token)}`);
+      setBusy(true);
+      setCredential(data.token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not switch store.");
+    } finally {
+      setSwitching(false);
+    }
+  };
 
   const load = useCallback(
     async (credentialValue: string, scope: { from: string; to: string }) => {
@@ -190,11 +236,40 @@ export function OwnerPage({ token }: { token: string }) {
             {restaurant.name}
           </h1>
           <p className="mt-1 text-[12px] text-silver-500">
-            {restaurant.address || "Add an address in the admin console"} · /{restaurant.slug} ·{" "}
-            {restaurant.type ?? "restaurant"}
+            {restaurant.brandName ? `${restaurant.brandName} · ` : ""}
+            {[restaurant.area, restaurant.city].filter(Boolean).join(" · ") ||
+              restaurant.address ||
+              "Add an address in the admin console"}{" "}
+            · /{restaurant.storeCode || restaurant.slug}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {stores.length > 1 ? (
+            <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] pl-2.5 pr-1.5 text-[11px] font-semibold text-silver-300">
+              {switching ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" />
+              ) : (
+                <Building2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              )}
+              <span className="sr-only">Switch store</span>
+              <select
+                value={restaurant.id}
+                disabled={switching}
+                onChange={(event) => void switchStore(event.target.value)}
+                className="max-w-[190px] truncate bg-transparent py-1.5 text-[11px] font-semibold text-silver-200 focus:outline-none disabled:opacity-60"
+                aria-label="Switch store"
+              >
+                {stores.map((store) => (
+                  <option key={store.id} value={store.id} className="bg-ink-900 text-white">
+                    {store.name}
+                    {store.area || store.city
+                      ? ` — ${[store.area, store.city].filter(Boolean).join(", ")}`
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {modules.review ? (
             <button
               type="button"

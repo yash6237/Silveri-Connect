@@ -25,17 +25,24 @@ import {
   queueOtpMode,
 } from "./notify.js";
 import {
+  addOwnerStore,
+  ensureBrand,
+  getBrand,
   getBusiness,
   getBusinessByOwnerEmail,
   getBusinessByOwnerToken,
   getBusinessBySlug,
   hashPassword,
+  listBrandStores,
   listBusinesses,
+  listOwnerBusinesses,
   migrateAllBusinesses,
   normalizeBusiness,
+  publicStore,
   sanitizeReviewTexts,
   saveBusiness,
   seedReviewTexts,
+  slugify,
   uniqueSlug,
   updateReviewTexts,
   verifyPassword,
@@ -60,10 +67,20 @@ const DEMO_SLUG = "silveri-demo";
 const DEMO_BUSINESS = {
   id: "demo_business",
   slug: DEMO_SLUG,
-  schemaVersion: 2,
+  schemaVersion: 3,
   name: "Silveri Demo Café",
   address: "Demo mode · nothing is saved",
   type: "restaurant",
+  brandId: "silveri-demo",
+  brandName: "Silveri Demo",
+  storeCode: "demo",
+  storeNumber: "Demo 1",
+  city: "Pune",
+  area: "Demo counter",
+  phone: "",
+  hours: "9:00 am – 11:00 pm",
+  avgServiceMin: 8,
+  geo: { lat: null, lng: null },
   googleUrl: "https://www.google.com/maps",
   modules: { review: true, menu: true, queue: true },
   review: {
@@ -234,6 +251,8 @@ function demoQueueSnapshot(entryId) {
     total: waiting.length + 1 + (mine ? 1 : 0),
     entry: mine,
     ahead: mine ? waiting.length + 1 : 0,
+    avgServiceMin: 8,
+    estimateMin: mine ? (waiting.length + 1) * 8 : null,
     previous: [
       {
         id: "demo_prev_0",
@@ -352,16 +371,6 @@ function mergeFeedback(fresh, legacy, limit = 100) {
   return merged.sort((a, b) => String(b.ts).localeCompare(String(a.ts))).slice(0, limit);
 }
 
-function slugify(input) {
-  const slug = String(input || "")
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
-  return slug || "restaurant";
-}
-
 function parseDateBoundary(value, endOfDay = false) {
   if (typeof value !== "string" || !value.trim()) return null;
   const raw = value.trim();
@@ -440,25 +449,29 @@ function clientIpHash(req) {
   return createHash("sha256").update(`${clientIp(req)}:${AUTH_SECRET}`).digest("hex").slice(0, 20);
 }
 
-function ownerTokenFromRequest(req) {
+function ownerPayload(req) {
   const header = req.headers.authorization || "";
-  if (header.startsWith("Bearer ")) {
-    const payload = verifyToken(header.slice(7));
-    if (payload?.role === "owner" && typeof payload.biz === "string") return payload.biz;
-    return null;
-  }
-  const token = typeof req.query?.token === "string" ? req.query.token : "";
-  return token ? `legacy:${token}` : null;
+  if (!header.startsWith("Bearer ")) return null;
+  const payload = verifyToken(header.slice(7));
+  return payload?.role === "owner" ? payload : null;
 }
 
 async function resolveOwnerBusiness(req) {
-  const value = ownerTokenFromRequest(req);
-  if (!value) return null;
-  if (value.startsWith("legacy:")) {
-    const id = await dbGetRetry(`owner/${value.slice("legacy:".length)}`);
-    return id ? getBusiness(id) : null;
+  const payload = ownerPayload(req);
+  if (payload) {
+    const requested = typeof req.query?.biz === "string" ? req.query.biz.trim() : "";
+    const bizId = requested || payload.biz;
+    const doc = await getBusiness(bizId);
+    if (!doc) return null;
+    // A chain owner may switch stores, but only inside their own email.
+    if (payload.email && doc.owner?.email !== payload.email) return null;
+    if (!payload.email && bizId !== payload.biz) return null;
+    return doc;
   }
-  return getBusiness(value);
+  const token = typeof req.query?.token === "string" ? req.query.token : "";
+  if (!token) return null;
+  const id = await dbGetRetry(`owner/${token}`);
+  return id ? getBusiness(id) : null;
 }
 
 function safeEqual(a, b) {
@@ -538,6 +551,9 @@ app.get("/api/health", async (_req, res) => {
   res.json({
     ok: true,
     service: "silveri-connect-api",
+    schemaVersion: 3,
+    brandsAndStores: true,
+    shortLinks: "/x/<code>",
     leads,
     storage,
     adminConfigured: Boolean(process.env.ADMIN_PASSWORD),
@@ -626,6 +642,21 @@ const createRestaurantSchema = z.object({
   address: z.string().trim().max(200).optional().default(""),
   googleUrl: z.string().trim().max(600).optional().default(""),
   type: z.enum(["restaurant", "salon", "shop"]).optional().default("restaurant"),
+  brandName: z.string().trim().max(120).optional().default(""),
+  storeCode: z.string().trim().max(48).optional().default(""),
+  storeNumber: z.string().trim().max(24).optional().default(""),
+  city: z.string().trim().max(80).optional().default(""),
+  area: z.string().trim().max(100).optional().default(""),
+  phone: z.string().trim().max(20).optional().default(""),
+  whatsapp: z.string().trim().max(20).optional().default(""),
+  hours: z.string().trim().max(120).optional().default(""),
+  avgServiceMin: z.number().int().min(0).max(120).optional().default(0),
+  geo: z
+    .object({
+      lat: z.number().min(-90).max(90).nullable().optional(),
+      lng: z.number().min(-180).max(180).nullable().optional(),
+    })
+    .optional(),
   modules: z
     .object({
       review: z.boolean().optional(),
@@ -636,6 +667,38 @@ const createRestaurantSchema = z.object({
   ownerEmail: z.string().trim().max(160).optional().default(""),
   ownerPassword: z.string().max(120).optional().default(""),
 });
+
+const SHORT_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+function makeShortCode(length = 6) {
+  let out = "";
+  for (let i = 0; i < length; i += 1) {
+    out += SHORT_ALPHABET[randomInt(0, SHORT_ALPHABET.length)];
+  }
+  return out;
+}
+
+async function uniqueShortCode() {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const code = makeShortCode();
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await dbGet(`x/${code}`))) return code;
+  }
+  return makeShortCode(8);
+}
+
+/**
+ * One printable code per QR. `/x/CODE` resolves to the right page, so a table
+ * card never needs a new print when the store changes its slug.
+ */
+function storePageLink(business, purpose, qrId = "") {
+  const page = purpose === "menu" ? "menu" : purpose === "queue" ? "queue" : "review";
+  const url = new URL(`https://silveri-connect.netlify.app/${page}/${encodeURIComponent(business.slug)}`);
+  if (page === "review") url.searchParams.set("b", business.id);
+  if (qrId) url.searchParams.set("q", qrId);
+  const path = `${url.pathname}${url.search}`;
+  return path;
+}
 
 app.get("/api/admin/restaurants", requireAdmin, async (req, res) => {
   const scope = eventScopeFromQuery(req);
@@ -661,6 +724,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
   }
 
   const { name, address, googleUrl, type, ownerEmail, ownerPassword } = parsed.data;
+  const brandName = parsed.data.brandName || name;
   const modules = {
     review: parsed.data.modules?.review ?? Boolean(googleUrl),
     menu: parsed.data.modules?.menu ?? type === "restaurant",
@@ -679,13 +743,25 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     res.status(400).json({ error: "Owner password must be at least 6 characters." });
     return;
   }
-  if (ownerEmail && (await dbGet(`owneremail/${ownerEmail.toLowerCase()}`))) {
-    res.status(409).json({ error: "That owner email is already in use." });
+  // A chain keeps one login. If the email already exists, the same password
+  // attaches another store to it instead of creating a second account.
+  const existingOwner = ownerEmail ? await getBusinessByOwnerEmail(ownerEmail) : null;
+  if (existingOwner && !verifyPassword(ownerPassword, existingOwner.owner?.passHash)) {
+    res.status(409).json({
+      error: "That owner email already exists. Use its existing password to add a store.",
+    });
     return;
   }
 
   const { fallbackPool } = await import("./reviews.js");
   const slug = await uniqueSlug(name);
+  const requestedCode = parsed.data.storeCode ? slugify(parsed.data.storeCode) : "";
+  const storeCode = requestedCode || slug;
+  if (storeCode !== slug && (await dbGet(`storecode/${storeCode}`))) {
+    res.status(409).json({ error: "That store code is already used by another store." });
+    return;
+  }
+  const brand = await ensureBrand(slugify(brandName), brandName);
   const id = `rest_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   const ownerToken = randomBytes(18).toString("base64url");
   const now = new Date().toISOString();
@@ -698,11 +774,25 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     address,
     type,
     createdAt: now,
+    brandId: brand?.id || slugify(brandName),
+    brandName: brand?.name || brandName,
+    storeCode,
+    storeNumber: parsed.data.storeNumber,
+    city: parsed.data.city,
+    area: parsed.data.area,
+    phone: parsed.data.phone,
+    whatsapp: parsed.data.whatsapp || parsed.data.phone,
+    hours: parsed.data.hours,
+    avgServiceMin: parsed.data.avgServiceMin,
+    geo: {
+      lat: parsed.data.geo?.lat ?? null,
+      lng: parsed.data.geo?.lng ?? null,
+    },
     modules,
     owner: {
       token: ownerToken,
       email: ownerEmail.toLowerCase(),
-      passHash: ownerEmail ? hashPassword(ownerPassword) : "",
+      passHash: existingOwner ? existingOwner.owner.passHash : ownerEmail ? hashPassword(ownerPassword) : "",
     },
     googleUrl,
     review: {
@@ -725,8 +815,12 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
 
   await saveBusiness(business);
   await dbSet(`slug/${slug}`, id);
+  await dbSet(`storecode/${storeCode}`, id);
   await dbSet(`owner/${ownerToken}`, id);
-  if (business.owner.email) await dbSet(`owneremail/${business.owner.email}`, id);
+  if (business.owner.email) {
+    if (!existingOwner) await dbSet(`owneremail/${business.owner.email}`, id);
+    await addOwnerStore(business.owner.email, id);
+  }
 
   res.status(201).json({
     restaurant: {
@@ -739,26 +833,179 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
   });
 });
 
-app.post("/api/admin/restaurants/:id/qrs", requireAdmin, async (req, res) => {
-  const label =
-    typeof req.body?.label === "string" ? req.body.label.trim().slice(0, 60) : "";
-  const purpose = req.body?.purpose === "menu" ? "menu" : "review";
+const updateRestaurantSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120),
+    address: z.string().trim().max(200),
+    googleUrl: z.string().trim().max(600),
+    brandName: z.string().trim().max(120),
+    storeCode: z.string().trim().max(48),
+    storeNumber: z.string().trim().max(24),
+    city: z.string().trim().max(80),
+    area: z.string().trim().max(100),
+    phone: z.string().trim().max(20),
+    whatsapp: z.string().trim().max(20),
+    hours: z.string().trim().max(120),
+    avgServiceMin: z.number().int().min(0).max(120),
+    geo: z.object({
+      lat: z.number().min(-90).max(90).nullable(),
+      lng: z.number().min(-180).max(180).nullable(),
+    }),
+    modules: z.object({
+      review: z.boolean().optional(),
+      menu: z.boolean().optional(),
+      queue: z.boolean().optional(),
+    }),
+  })
+  .partial();
+
+app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
+  const parsed = updateRestaurantSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please check the details." });
+    return;
+  }
   const business = await getBusiness(req.params.id);
   if (!business) {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  const patch = parsed.data;
+  const next = { ...business };
+
+  if (typeof patch.name === "string") next.name = patch.name;
+  if (typeof patch.address === "string") next.address = patch.address;
+  if (typeof patch.googleUrl === "string") {
+    next.googleUrl = patch.googleUrl;
+    next.review = { ...next.review, googleUrl: patch.googleUrl };
+  }
+  if (typeof patch.brandName === "string" && patch.brandName) {
+    const brand = await ensureBrand(slugify(patch.brandName), patch.brandName);
+    next.brandId = brand.id;
+    next.brandName = brand.name;
+  }
+  if (typeof patch.storeNumber === "string") next.storeNumber = patch.storeNumber;
+  if (typeof patch.city === "string") next.city = patch.city;
+  if (typeof patch.area === "string") next.area = patch.area;
+  if (typeof patch.phone === "string") next.phone = patch.phone;
+  if (typeof patch.whatsapp === "string") next.whatsapp = patch.whatsapp;
+  if (typeof patch.hours === "string") next.hours = patch.hours;
+  if (typeof patch.avgServiceMin === "number") next.avgServiceMin = patch.avgServiceMin;
+  if (patch.geo) next.geo = { lat: patch.geo.lat ?? null, lng: patch.geo.lng ?? null };
+  if (patch.modules) next.modules = { ...next.modules, ...patch.modules };
+  if (typeof patch.storeCode === "string" && patch.storeCode) {
+    const code = slugify(patch.storeCode);
+    if (code !== business.storeCode) {
+      const taken = await dbGet(`storecode/${code}`);
+      if (taken && taken !== business.id) {
+        res.status(409).json({ error: "That store code is already used by another store." });
+        return;
+      }
+      if (business.storeCode) await dbDel(`storecode/${business.storeCode}`);
+      next.storeCode = code;
+      await dbSet(`storecode/${code}`, business.id);
+    }
+  }
+
+  const saved = await saveBusiness(next);
+  const summary = summarize(await readEvents(restEventPrefix(saved.id)));
+  res.json({ restaurant: withAnalytics(saved, summary) });
+});
+
+app.get("/api/admin/brands", requireAdmin, async (_req, res) => {
+  const businesses = await listBusinesses();
+  const map = new Map();
+  for (const doc of businesses) {
+    const entry = map.get(doc.brandId) || {
+      id: doc.brandId,
+      name: doc.brandName,
+      stores: 0,
+      cities: [],
+    };
+    entry.stores += 1;
+    if (doc.city && !entry.cities.includes(doc.city)) entry.cities.push(doc.city);
+    map.set(doc.brandId, entry);
+  }
+  res.json({ brands: [...map.values()].sort((a, b) => b.stores - a.stores) });
+});
+
+/** Brand rollup: one number per brand across every store, plus per store. */
+app.get("/api/admin/brands/:brandId/overview", requireAdmin, async (req, res) => {
+  const brandId = slugify(req.params.brandId);
+  const stores = await listBrandStores(brandId);
+  if (stores.length === 0) {
+    res.status(404).json({ error: "Brand not found." });
+    return;
+  }
+  const ids = new Set(stores.map((doc) => doc.id));
+  const events = (await readEvents()).filter((event) => ids.has(event.restId));
+  const summary = summarize(events);
+  const perStore = stores.map((doc) => {
+    const stats = summary.byRest.get(doc.id) ?? blankStats();
+    const qrs = (doc.qrs ?? []).map((qr) => ({
+      ...qr,
+      stats: qrStatsFrom(summary.byQr, doc.id, qr.id),
+    }));
+    return {
+      id: doc.id,
+      name: doc.name,
+      storeCode: doc.storeCode,
+      storeNumber: doc.storeNumber,
+      city: doc.city,
+      area: doc.area,
+      stats,
+      qrs,
+    };
+  });
+  const brand = await getBrand(brandId);
+  res.json({
+    brand: brand || { id: brandId, name: stores[0].brandName },
+    totals: summary.totals,
+    perStore,
+  });
+});
+
+app.post("/api/admin/restaurants/:id/qrs", requireAdmin, async (req, res) => {
+  const label =
+    typeof req.body?.label === "string" ? req.body.label.trim().slice(0, 60) : "";
+  const purpose =
+    req.body?.purpose === "menu" ? "menu" : req.body?.purpose === "queue" ? "queue" : "review";
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (purpose === "queue" && !business.modules.queue) {
+    res.status(400).json({ error: "Turn this business's queue on first." });
+    return;
+  }
+  const code = await uniqueShortCode();
   const qr = {
     id: `qr_${randomBytes(4).toString("hex")}`,
-    label: label || `QR ${(business.qrs?.length ?? 0) + 1}`,
+    label: label || `${purpose === "menu" ? "Menu" : purpose === "queue" ? "Queue" : "Review"} ${(business.qrs?.length ?? 0) + 1}`,
     purpose,
+    code,
     createdAt: new Date().toISOString(),
   };
+  await dbSet(`x/${code}`, {
+    businessId: business.id,
+    qrId: qr.id,
+    purpose,
+    createdAt: qr.createdAt,
+  });
   const next = { ...business, qrs: [...(business.qrs || []), qr] };
   await saveBusiness(next);
 
   const summary = summarize(await readEvents(restEventPrefix(business.id)));
-  res.status(201).json({ restaurant: withAnalytics(next, summary), qr: { ...qr, stats: blankStats() } });
+  res.status(201).json({
+    restaurant: withAnalytics(next, summary),
+    qr: {
+      ...qr,
+      stats: blankStats(),
+      url: storePageLink(next, purpose, qr.id),
+      shortUrl: `/x/${code}`,
+    },
+  });
 });
 
 app.post("/api/admin/restaurants/:id/pool/refresh", requireAdmin, async (req, res) => {
@@ -860,13 +1107,79 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
     res.status(400).json({ error: "Enter your email and password." });
     return;
   }
-  const business = await getBusinessByOwnerEmail(email);
+  const stores = await listOwnerBusinesses(email);
+  const business = stores[0] || (await getBusinessByOwnerEmail(email));
   if (!business || !verifyPassword(password, business.owner?.passHash)) {
     res.status(401).json({ error: "Wrong email or password." });
     return;
   }
-  const token = signToken({ role: "owner", biz: business.id, exp: Date.now() + TOKEN_TTL_MS });
-  res.json({ token, restaurantId: business.id });
+  const token = signToken({
+    role: "owner",
+    biz: business.id,
+    email: business.owner?.email || email,
+    exp: Date.now() + TOKEN_TTL_MS,
+  });
+  res.json({
+    token,
+    restaurantId: business.id,
+    stores: stores.map((doc) => ({
+      id: doc.id,
+      name: doc.name,
+      storeCode: doc.storeCode,
+      city: doc.city,
+      area: doc.area,
+      modules: doc.modules,
+    })),
+  });
+});
+
+app.get("/api/owner/stores", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const stores = business.owner?.email
+    ? await listOwnerBusinesses(business.owner.email)
+    : [business];
+  res.json({
+    stores: stores.map((doc) => ({
+      id: doc.id,
+      name: doc.name,
+      storeCode: doc.storeCode,
+      city: doc.city,
+      area: doc.area,
+      modules: doc.modules,
+    })),
+  });
+});
+
+/**
+ * Chain owners use one login across stores. Switching returns a token scoped to
+ * the chosen store; every existing console request keeps working unchanged.
+ */
+app.post("/api/owner/switch", rateLimit, async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const wanted = typeof req.body?.restaurantId === "string" ? req.body.restaurantId.trim() : "";
+  const stores = business.owner?.email
+    ? await listOwnerBusinesses(business.owner.email)
+    : [business];
+  const target = stores.find((doc) => doc.id === wanted);
+  if (!target) {
+    res.status(403).json({ error: "You do not have access to this store." });
+    return;
+  }
+  const token = signToken({
+    role: "owner",
+    biz: target.id,
+    email: target.owner?.email || business.owner?.email || "",
+    exp: Date.now() + TOKEN_TTL_MS,
+  });
+  res.json({ token, restaurantId: target.id });
 });
 
 app.get("/api/owner", async (req, res) => {
@@ -959,12 +1272,8 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
   if (req.params.slug === DEMO_SLUG) {
     res.json({
       restaurant: {
-        id: DEMO_BUSINESS.id,
-        slug: DEMO_SLUG,
-        name: DEMO_BUSINESS.name,
-        address: DEMO_BUSINESS.address,
+        ...publicBusinessView(DEMO_BUSINESS),
         googleUrl: DEMO_BUSINESS.googleUrl,
-        modules: DEMO_BUSINESS.modules,
       },
       pool: DEMO_BUSINESS.review.texts,
       poolSource: "curated",
@@ -1011,16 +1320,139 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
 
   res.json({
     restaurant: {
-      id: business.id,
-      slug: business.slug,
-      name: business.name,
-      address: business.address,
+      ...publicBusinessView(business),
       googleUrl: business.review.googleUrl || business.googleUrl,
-      modules: business.modules,
     },
     pool: texts,
     poolSource: poolSource || "curated",
   });
+});
+
+/* ------------------------------------------------------------------ */
+/* Public: brands, stores, short QR codes, customers                   */
+/* ------------------------------------------------------------------ */
+
+function storeLinks(business) {
+  return {
+    review: storePageLink(business, "review"),
+    menu: storePageLink(business, "menu"),
+    queue: storePageLink(business, "queue"),
+    brand: `/b/${encodeURIComponent(business.brandId)}`,
+  };
+}
+
+app.get("/api/public/resolve/:code", async (req, res) => {
+  const raw = String(req.params.code || "").trim();
+  const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+  if (!code) {
+    res.status(400).json({ error: "Missing code." });
+    return;
+  }
+  const map = await dbGet(`x/${code}`);
+  if (!map) {
+    // Not a short code: treat it as a store code so printed text links work too.
+    const id = await dbGet(`storecode/${raw.toLowerCase()}`);
+    const business = id ? await getBusiness(id) : null;
+    if (!business) {
+      res.status(404).json({ error: "This code is not active." });
+      return;
+    }
+    res.json({
+      code: raw,
+      purpose: "store",
+      store: publicStore(business),
+      url: `/review/${encodeURIComponent(business.slug)}?b=${encodeURIComponent(business.id)}`,
+      links: storeLinks(business),
+    });
+    return;
+  }
+  const business = await getBusiness(map.businessId);
+  if (!business) {
+    res.status(404).json({ error: "This QR code points to a removed store." });
+    return;
+  }
+  const purpose = map.purpose === "menu" || map.purpose === "queue" ? map.purpose : "review";
+  res.json({
+    code,
+    purpose,
+    qrId: map.qrId,
+    store: publicStore(business),
+    url: storePageLink(business, purpose, map.qrId),
+    links: storeLinks(business),
+  });
+});
+
+app.get("/api/public/store/:code", async (req, res) => {
+  const raw = String(req.params.code || "").trim().toLowerCase();
+  if (!raw) {
+    res.status(400).json({ error: "Missing store code." });
+    return;
+  }
+  const id =
+    (await dbGet(`storecode/${raw}`)) ||
+    (await dbGet(`slug/${raw}`)) ||
+    (raw === DEMO_SLUG ? DEMO_BUSINESS.id : "");
+  const business =
+    raw === DEMO_SLUG ? DEMO_BUSINESS : id ? await getBusiness(id) : null;
+  if (!business) {
+    res.status(404).json({ error: "Store not found." });
+    return;
+  }
+  res.json({ store: publicStore(business), links: storeLinks(business) });
+});
+
+app.get("/api/public/brand/:brandId", async (req, res) => {
+  const brandId = slugify(req.params.brandId);
+  const brand = await getBrand(brandId);
+  const stores = await listBrandStores(brandId);
+  if (!brand && stores.length === 0) {
+    res.status(404).json({ error: "Brand not found." });
+    return;
+  }
+  res.json({
+    brand: brand || { id: brandId, name: stores[0].brandName },
+    stores: stores.map((doc) => ({
+      ...publicStore(doc),
+      links: storeLinks(doc),
+    })),
+  });
+});
+
+app.get("/api/public/brands", async (_req, res) => {
+  const businesses = await listBusinesses();
+  const map = new Map();
+  for (const doc of businesses) {
+    const entry = map.get(doc.brandId) || {
+      id: doc.brandId,
+      name: doc.brandName,
+      stores: 0,
+      city: doc.city || "",
+    };
+    entry.stores += 1;
+    if (!entry.city && doc.city) entry.city = doc.city;
+    map.set(doc.brandId, entry);
+  }
+  const brands = [...map.values()].sort((a, b) => b.stores - a.stores);
+  res.json({ brands });
+});
+
+const CUSTOMER_ID_RE = /^cust_[A-Za-z0-9]{8,40}$/;
+
+app.get("/api/public/customer/:id", async (req, res) => {
+  const id = String(req.params.id || "").trim();
+  if (!CUSTOMER_ID_RE.test(id)) {
+    res.status(400).json({ error: "Invalid customer id." });
+    return;
+  }
+  const keys = await dbList(`custlog/${id}/`);
+  const visits = [];
+  for (const key of keys.slice(-40)) {
+    // eslint-disable-next-line no-await-in-loop
+    const item = await dbGet(key);
+    if (item) visits.push(item);
+  }
+  visits.sort((a, b) => String(b.joinedAt).localeCompare(String(a.joinedAt)));
+  res.json({ id, visits: visits.slice(0, 30) });
 });
 
 /* ------------------------------------------------------------------ */
@@ -1031,6 +1463,7 @@ const eventSchema = z.object({
   slug: z.string().trim().min(1).max(80),
   restaurantId: z.string().trim().max(60).optional().default(""),
   qrId: z.string().trim().max(80).optional().default(""),
+  brandId: z.string().trim().max(64).optional().default(""),
   type: z.enum(["scan", "select", "push", "private", "rate"]),
   rating: z.number().int().min(1).max(5).optional(),
   review: z.string().trim().max(600).optional().default(""),
@@ -1046,8 +1479,19 @@ app.post("/api/events", eventLimit, async (req, res) => {
     res.status(400).json({ error: "Bad event." });
     return;
   }
-  const { slug, restaurantId, qrId, type, rating, review, sessionId, deviceId, userAgent, clicked } =
-    parsed.data;
+  const {
+    slug,
+    restaurantId,
+    qrId,
+    brandId,
+    type,
+    rating,
+    review,
+    sessionId,
+    deviceId,
+    userAgent,
+    clicked,
+  } = parsed.data;
   // Demo scans must not land in a real business's analytics.
   if (isDemoRequest(slug, providedRestaurantId(restaurantId))) {
     res.status(201).json({ ok: true, demo: true });
@@ -1066,6 +1510,7 @@ app.post("/api/events", eventLimit, async (req, res) => {
     type,
     rating: rating ?? null,
     qrId,
+    brandId,
     review,
     sessionId,
     deviceId,
@@ -1158,7 +1603,7 @@ app.get("/api/admin/entries", requireAdmin, async (req, res) => {
 
 app.post("/api/admin/migrate", requireAdmin, async (_req, res) => {
   const result = await migrateAllBusinesses();
-  res.json({ ok: true, ...result, schemaVersion: 2 });
+  res.json({ ok: true, ...result, schemaVersion: 3 });
 });
 
 /* ------------------------------------------------------------------ */
@@ -1167,10 +1612,7 @@ app.post("/api/admin/migrate", requireAdmin, async (_req, res) => {
 
 function publicBusinessView(business) {
   return {
-    id: business.id,
-    slug: business.slug,
-    name: business.name,
-    address: business.address,
+    ...publicStore(business),
     type: business.type,
   };
 }
@@ -1432,6 +1874,7 @@ function queueSnapshot(business, entries, entryId) {
     .filter((entry) => entry.status === "done" || entry.status === "skipped")
     .slice(-5)
     .reverse();
+  const avg = Number(business.avgServiceMin) || 0;
   return {
     restaurant: publicBusinessView(business),
     day: queueToday(),
@@ -1442,6 +1885,8 @@ function queueSnapshot(business, entries, entryId) {
     total: entries.length,
     entry: mine,
     ahead,
+    avgServiceMin: avg,
+    estimateMin: avg > 0 && mine?.status === "waiting" ? ahead * avg : null,
     previous,
   };
 }
@@ -1603,6 +2048,7 @@ const queueJoinSchema = z.object({
     .max(18)
     .regex(/^[0-9+\-\s()]+$/, "Please enter a valid mobile number."),
   code: z.string().trim().max(10).optional().default(""),
+  customerId: z.string().trim().max(60).optional().default(""),
 });
 
 app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
@@ -1705,6 +2151,29 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     day: queueToday(),
   };
   await saveQueueEntry(business.id, entry);
+
+  // Optional customer id (stored on the phone only) keeps a lightweight visit
+  // history so `/c/<id>` can show past tokens without an account.
+  const customerId = parsed.data.customerId;
+  if (CUSTOMER_ID_RE.test(customerId)) {
+    await dbSet(
+      `custlog/${customerId}/${String(Date.now()).padStart(15, "0")}~${entry.id}`,
+      {
+        entryId: entry.id,
+        storeCode: business.storeCode,
+        slug: business.slug,
+        name: business.name,
+        brandName: business.brandName,
+        city: business.city,
+        area: business.area,
+        token: entry.token,
+        day: entry.day,
+        status: entry.status,
+        joinedAt: entry.joinedAt,
+      }
+    );
+  }
+
   res.status(201).json({ entry });
 });
 
@@ -1738,6 +2207,21 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
   }
   const ts = String(entry.joinedAtMs || Date.now()).padStart(15, "0");
   await dbDel(`${queuePrefix(business.id)}${ts}~${entry.id}`);
+
+  const customerId =
+    typeof req.body?.customerId === "string" ? req.body.customerId.trim() : "";
+  if (CUSTOMER_ID_RE.test(customerId)) {
+    const keys = await dbList(`custlog/${customerId}/`);
+    for (const key of keys) {
+      // eslint-disable-next-line no-await-in-loop
+      const item = await dbGet(key);
+      if (item?.entryId === entry.id) {
+        // eslint-disable-next-line no-await-in-loop
+        await dbSet(key, { ...item, status: "left" });
+      }
+    }
+  }
+
   res.json({ ok: true });
 });
 

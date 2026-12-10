@@ -32,6 +32,7 @@ import {
   queueLink,
   refreshPool,
   reviewQrLink,
+  shortLink,
   type AdminOverview,
   type RecentEvent,
   type Restaurant,
@@ -40,6 +41,7 @@ import { slugify } from "../../lib/review";
 import { ProductShell } from "./ProductShell";
 import { EntriesTable } from "./admin/EntriesTable";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
+import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 
 const TOKEN_KEY = "silveri_admin_token";
 
@@ -127,6 +129,14 @@ export function AdminPage() {
     review: true,
     menu: true,
     queue: false,
+    brandName: "",
+    storeCode: "",
+    storeNumber: "",
+    city: "",
+    area: "",
+    phone: "",
+    hours: "",
+    avgServiceMin: "5",
     ownerEmail: "",
     ownerPassword: "",
   });
@@ -242,6 +252,14 @@ export function AdminPage() {
         address: form.address.trim(),
         googleUrl: form.googleUrl.trim(),
         type: form.type,
+        brandName: form.brandName.trim(),
+        storeCode: form.storeCode.trim(),
+        storeNumber: form.storeNumber.trim(),
+        city: form.city.trim(),
+        area: form.area.trim(),
+        phone: form.phone.trim(),
+        hours: form.hours.trim(),
+        avgServiceMin: Math.max(0, Math.min(120, Number(form.avgServiceMin) || 0)),
         modules: { review: form.review, menu: form.menu, queue: form.queue },
         ownerEmail: form.ownerEmail.trim(),
         ownerPassword: form.ownerPassword,
@@ -254,6 +272,14 @@ export function AdminPage() {
         review: true,
         menu: true,
         queue: false,
+        brandName: "",
+        storeCode: "",
+        storeNumber: "",
+        city: "",
+        area: "",
+        phone: "",
+        hours: "",
+        avgServiceMin: "5",
         ownerEmail: "",
         ownerPassword: "",
       });
@@ -297,14 +323,14 @@ export function AdminPage() {
     }
   };
 
-  const handleAddQr = async (rest: Restaurant) => {
+  const handleAddQr = async (rest: Restaurant, forPurpose: "review" | "menu" | "queue") => {
     setBusy(true);
     setError("");
     try {
-      const updated = await addQr(token, rest.id, qrLabel.trim(), "review");
+      const { restaurant: updated, qr } = await addQr(token, rest.id, qrLabel.trim(), forPurpose);
       setQrLabel("");
       setSelectedId(updated.id);
-      setActiveQrId(updated.qrs?.[updated.qrs.length - 1]?.id ?? "");
+      setActiveQrId(qr.id);
       setRestaurants((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add QR.");
@@ -502,6 +528,77 @@ export function AdminPage() {
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Brand <span className="text-silver-600">(chain)</span>
+                  </span>
+                  <input
+                    value={form.brandName}
+                    onChange={(event) => setForm((f) => ({ ...f, brandName: event.target.value }))}
+                    placeholder="Chai Point"
+                    className="mt-1.5 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Store code
+                  </span>
+                  <input
+                    value={form.storeCode}
+                    onChange={(event) => setForm((f) => ({ ...f, storeCode: event.target.value }))}
+                    placeholder="mcd-koramangala-412"
+                    className="mt-1.5 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 font-mono text-[11.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Store no.
+                  </span>
+                  <input
+                    value={form.storeNumber}
+                    onChange={(event) => setForm((f) => ({ ...f, storeNumber: event.target.value }))}
+                    placeholder="412"
+                    className="mt-1.5 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Avg min / guest
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={form.avgServiceMin}
+                    onChange={(event) => setForm((f) => ({ ...f, avgServiceMin: event.target.value }))}
+                    className="mt-1.5 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    City
+                  </span>
+                  <input
+                    value={form.city}
+                    onChange={(event) => setForm((f) => ({ ...f, city: event.target.value }))}
+                    placeholder="Bengaluru"
+                    className="mt-1.5 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Area
+                  </span>
+                  <input
+                    value={form.area}
+                    onChange={(event) => setForm((f) => ({ ...f, area: event.target.value }))}
+                    placeholder="Koramangala"
+                    className="mt-1.5 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
                     Type
                   </span>
                   <select
@@ -632,14 +729,6 @@ export function AdminPage() {
                   const isOpen = rest.id === selectedId;
                   const modules = rest.modules ?? { review: true, menu: false, queue: false };
                   const reviewBase = reviewQrLink(rest.slug, rest.id, "");
-                  const activeQr =
-                    (rest.qrs ?? []).find((qr) => qr.id === activeQrId) ??
-                    (rest.qrs ?? [])[0] ??
-                    null;
-                  const activeUrl = reviewQrLink(rest.slug, rest.id, activeQr?.id ?? "");
-                  const menuUrl = menuLink(rest.slug);
-                  const queueUrl = queueLink(rest.slug);
-                  const own = rest.ownerToken ? ownerLink(rest.ownerToken) : "";
                   const purposes = [
                     modules.review ? { id: "review" as const, label: "Review" } : null,
                     modules.menu ? { id: "menu" as const, label: "Menu" } : null,
@@ -648,6 +737,15 @@ export function AdminPage() {
                   const purpose = purposes.some((item) => item.id === qrPurpose)
                     ? qrPurpose
                     : purposes[0]?.id ?? "review";
+                  const purposeQrs = (rest.qrs ?? []).filter(
+                    (qr) => (qr.purpose ?? "review") === purpose
+                  );
+                  const activeQr =
+                    purposeQrs.find((qr) => qr.id === activeQrId) ?? purposeQrs[0] ?? null;
+                  const activeUrl = reviewQrLink(rest.slug, rest.id, activeQr?.id ?? "");
+                  const menuUrl = menuLink(rest.slug);
+                  const queueUrl = queueLink(rest.slug);
+                  const own = rest.ownerToken ? ownerLink(rest.ownerToken) : "";
                   const qrValue =
                     purpose === "menu" ? menuUrl : purpose === "queue" ? queueUrl : activeUrl;
                   return (
@@ -657,9 +755,21 @@ export function AdminPage() {
                           {rest.name.slice(0, 2)}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-[13.5px] font-semibold text-white">{rest.name}</p>
+                          <p className="truncate text-[13.5px] font-semibold text-white">
+                            {rest.name}
+                          </p>
                           <p className="truncate text-[11px] text-silver-500">
-                            /{rest.slug} · {rest.type ?? "restaurant"} ·{" "}
+                            {rest.brandName && rest.brandName !== rest.name
+                              ? `${rest.brandName} · `
+                              : ""}
+                            /{rest.storeCode || rest.slug}
+                            {rest.storeNumber ? ` · store ${rest.storeNumber}` : ""}
+                            {rest.area || rest.city
+                              ? ` · ${[rest.area, rest.city].filter(Boolean).join(", ")}`
+                              : ""}
+                          </p>
+                          <p className="truncate text-[10.5px] text-silver-600">
+                            {rest.type ?? "restaurant"} ·{" "}
                             {[
                               modules.review ? "reviews" : "",
                               modules.menu ? "menu" : "",
@@ -777,6 +887,33 @@ export function AdminPage() {
                                 </div>
                               ) : null}
 
+                              {activeQr?.code ? (
+                                <div>
+                                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                                    Short link · prints shorter, resolves to {activeQr.purpose ?? "review"}
+                                  </p>
+                                  <div className="mt-1 flex items-center gap-2">
+                                    <p className="min-w-0 flex-1 break-all font-mono text-[11px] text-amber-200">
+                                      {shortLink(activeQr.code)}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleCopy(shortLink(activeQr.code as string), `short-${rest.id}`)
+                                      }
+                                      className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15"
+                                    >
+                                      {copied === `short-${rest.id}` ? (
+                                        <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                                      ) : (
+                                        <Copy className="h-3 w-3" aria-hidden="true" />
+                                      )}
+                                      Copy
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : null}
+
                               <div className="flex flex-wrap gap-1.5">
                                 {modules.menu ? (
                                   <a
@@ -855,7 +992,7 @@ export function AdminPage() {
                                     <button
                                       type="button"
                                       disabled={busy}
-                                      onClick={() => handleAddQr(rest)}
+                                      onClick={() => handleAddQr(rest, purpose)}
                                       className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15 disabled:opacity-50"
                                     >
                                       <Plus className="h-3 w-3" aria-hidden="true" /> Add
@@ -895,6 +1032,22 @@ export function AdminPage() {
                                 </button>
                               </div>
                             </div>
+                          </div>
+
+                          <div className="mt-3">
+                            <StoreDetailsForm
+                              token={token}
+                              restaurant={rest}
+                              onSaved={(next) =>
+                                setRestaurants((prev) =>
+                                  prev.map((item) =>
+                                    item.id === next.id
+                                      ? { ...item, ...next, qrs: item.qrs, owner: item.owner, stats: item.stats }
+                                      : item
+                                  )
+                                )
+                              }
+                            />
                           </div>
 
                           {textsFor === rest.id ? (

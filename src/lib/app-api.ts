@@ -12,7 +12,9 @@ export type Stats = {
 export type QrRecord = {
   id: string;
   label: string;
-  purpose?: "review" | "menu";
+  purpose?: "review" | "menu" | "queue";
+  code?: string;
+  shortUrl?: string;
   createdAt: string;
   stats: Stats;
 };
@@ -76,6 +78,17 @@ export type Restaurant = {
   address: string;
   googleUrl: string;
   type?: "restaurant" | "salon" | "shop";
+  brandId?: string;
+  brandName?: string;
+  storeCode?: string;
+  storeNumber?: string;
+  city?: string;
+  area?: string;
+  phone?: string;
+  whatsapp?: string;
+  hours?: string;
+  avgServiceMin?: number;
+  geo?: { lat: number | null; lng: number | null };
   modules?: BusinessModules;
   ownerToken?: string;
   owner?: { email?: string };
@@ -95,27 +108,64 @@ export type Restaurant = {
   feedback?: FeedbackEntry[];
 };
 
+/** Public, non-sensitive shape of one store (brand + locality + modules). */
+export type StoreInfo = {
+  id: string;
+  slug: string;
+  name: string;
+  brandId: string;
+  brandName: string;
+  storeCode: string;
+  storeNumber: string;
+  city: string;
+  area: string;
+  address: string;
+  phone?: string;
+  whatsapp?: string;
+  hours?: string;
+  avgServiceMin?: number;
+  geo?: { lat: number | null; lng: number | null };
+  modules?: BusinessModules;
+  queueOpen?: boolean;
+  type?: string;
+};
+
+export type StoreLinks = {
+  review: string;
+  menu: string;
+  queue: string;
+  brand: string;
+};
+
+export type PublicStorePayload = { store: StoreInfo; links: StoreLinks };
+
+export type PublicBrandPayload = {
+  brand: { id: string; name: string };
+  stores: Array<StoreInfo & { links: StoreLinks }>;
+};
+
+export type CustomerVisit = {
+  entryId: string;
+  storeCode: string;
+  slug: string;
+  name: string;
+  brandName: string;
+  city: string;
+  area: string;
+  token: number;
+  day: string;
+  status: string;
+  joinedAt: string;
+};
+
 export type PublicRestaurant = {
-  restaurant: {
-    id: string;
-    slug: string;
-    name: string;
-    address: string;
-    googleUrl: string;
-    modules?: BusinessModules;
-  };
+  restaurant: StoreInfo & { googleUrl: string };
   pool: ReviewTexts;
   poolSource: string;
 };
 
 export type MenuPayload = {
-  restaurant: {
-    id: string;
-    slug: string;
-    name: string;
-    address: string;
-    type?: string;
-  };
+  restaurant: StoreInfo;
   sections: MenuSection[];
 };
 
@@ -130,7 +180,7 @@ export type QueueEntry = {
 };
 
 export type QueueSnapshot = {
-  restaurant: { id: string; slug: string; name: string; address: string };
+  restaurant: StoreInfo;
   day: string;
   open: boolean;
   otp: { required: boolean; mode: string };
@@ -139,6 +189,8 @@ export type QueueSnapshot = {
   total: number;
   entry: QueueEntry | null;
   ahead: number;
+  avgServiceMin?: number;
+  estimateMin?: number | null;
   previous: QueueEntry[];
 };
 
@@ -260,6 +312,16 @@ export async function createRestaurant(
     address: string;
     googleUrl: string;
     type?: "restaurant" | "salon" | "shop";
+    brandName?: string;
+    storeCode?: string;
+    storeNumber?: string;
+    city?: string;
+    area?: string;
+    phone?: string;
+    whatsapp?: string;
+    hours?: string;
+    avgServiceMin?: number;
+    geo?: { lat: number | null; lng: number | null };
     modules?: Partial<BusinessModules>;
     ownerEmail?: string;
     ownerPassword?: string;
@@ -273,18 +335,66 @@ export async function createRestaurant(
   return data.restaurant;
 }
 
+export async function updateRestaurant(
+  token: string,
+  id: string,
+  patch: {
+    name?: string;
+    address?: string;
+    googleUrl?: string;
+    brandName?: string;
+    storeCode?: string;
+    storeNumber?: string;
+    city?: string;
+    area?: string;
+    phone?: string;
+    whatsapp?: string;
+    hours?: string;
+    avgServiceMin?: number;
+    geo?: { lat: number | null; lng: number | null };
+    modules?: Partial<BusinessModules>;
+  }
+): Promise<Restaurant> {
+  const data = await api<{ restaurant: Restaurant }>(`/admin/restaurants/${id}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(patch),
+  });
+  return data.restaurant;
+}
+
 export async function addQr(
   token: string,
   id: string,
   label: string,
-  purpose: "review" | "menu" = "review"
-): Promise<Restaurant> {
-  const data = await api<{ restaurant: Restaurant }>(`/admin/restaurants/${id}/qrs`, {
+  purpose: "review" | "menu" | "queue" = "review"
+): Promise<{ restaurant: Restaurant; qr: QrRecord }> {
+  return api<{ restaurant: Restaurant; qr: QrRecord }>(`/admin/restaurants/${id}/qrs`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ label, purpose }),
   });
-  return data.restaurant;
+}
+
+export type BrandOverview = {
+  brand: { id: string; name: string };
+  totals: Stats;
+  perStore: Array<{
+    id: string;
+    name: string;
+    storeCode: string;
+    storeNumber: string;
+    city: string;
+    area: string;
+    stats: Stats;
+    qrs: QrRecord[];
+  }>;
+};
+
+export async function getBrandOverview(token: string, brandId: string): Promise<BrandOverview> {
+  return api<BrandOverview>(`/admin/brands/${encodeURIComponent(brandId)}/overview`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
 }
 
 export async function refreshPool(
@@ -381,13 +491,46 @@ export async function resetReviewTextsOwner(
 /* Owner                                                               */
 /* ------------------------------------------------------------------ */
 
+export type OwnerStore = {
+  id: string;
+  name: string;
+  storeCode: string;
+  city: string;
+  area: string;
+  modules: BusinessModules;
+};
+
 export async function ownerLogin(
   email: string,
   password: string
-): Promise<{ token: string; restaurantId: string }> {
+): Promise<{ token: string; restaurantId: string; stores?: OwnerStore[] }> {
   return api("/owner/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function getOwnerStores(credential: string): Promise<OwnerStore[]> {
+  const params = new URLSearchParams();
+  if (!credential.includes(".")) params.set("token", credential);
+  const query = params.toString() ? `?${params.toString()}` : "";
+  const data = await api<{ stores: OwnerStore[] }>(`/owner/stores${query}`, {
+    headers: ownerHeaders(credential),
+  });
+  return data.stores;
+}
+
+export async function switchOwnerStore(
+  credential: string,
+  restaurantId: string
+): Promise<{ token: string; restaurantId: string }> {
+  const params = new URLSearchParams();
+  if (!credential.includes(".")) params.set("token", credential);
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return api(`/owner/switch${query}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ restaurantId }),
   });
 }
 
@@ -422,6 +565,29 @@ export async function getPublicMenu(slug: string): Promise<MenuPayload> {
   return api<MenuPayload>(`/public/menu/${encodeURIComponent(slug)}`);
 }
 
+export async function getPublicStore(code: string): Promise<PublicStorePayload> {
+  return api<PublicStorePayload>(`/public/store/${encodeURIComponent(code)}`);
+}
+
+export type ShortCodePayload = PublicStorePayload & {
+  code: string;
+  purpose: "review" | "menu" | "queue" | "store";
+  qrId?: string;
+  url: string;
+};
+
+export async function resolveShortCode(code: string): Promise<ShortCodePayload> {
+  return api<ShortCodePayload>(`/public/resolve/${encodeURIComponent(code)}`);
+}
+
+export async function getPublicBrand(brandId: string): Promise<PublicBrandPayload> {
+  return api<PublicBrandPayload>(`/public/brand/${encodeURIComponent(brandId)}`);
+}
+
+export async function getCustomerVisits(id: string): Promise<{ id: string; visits: CustomerVisit[] }> {
+  return api(`/public/customer/${encodeURIComponent(id)}`);
+}
+
 export async function sendQueueOtp(
   slug: string,
   phone: string
@@ -434,7 +600,7 @@ export async function sendQueueOtp(
 
 export async function joinQueue(
   slug: string,
-  input: { name: string; phone: string; code?: string }
+  input: { name: string; phone: string; code?: string; customerId?: string }
 ): Promise<{ entry: QueueEntry }> {
   return api<{ entry: QueueEntry }>(`/public/queue/${encodeURIComponent(slug)}/join`, {
     method: "POST",
@@ -450,10 +616,14 @@ export async function getQueueStatus(
   return api<QueueSnapshot>(`/public/queue/${encodeURIComponent(slug)}${query}`);
 }
 
-export async function leaveQueue(slug: string, entryId: string): Promise<void> {
+export async function leaveQueue(
+  slug: string,
+  entryId: string,
+  customerId = ""
+): Promise<void> {
   await api(`/public/queue/${encodeURIComponent(slug)}/leave`, {
     method: "POST",
-    body: JSON.stringify({ entryId }),
+    body: JSON.stringify({ entryId, customerId }),
   });
 }
 
@@ -461,6 +631,7 @@ export async function recordEvent(input: {
   slug: string;
   restaurantId?: string;
   qrId?: string;
+  brandId?: string;
   type: "scan" | "select" | "push" | "private" | "rate";
   rating?: number;
   review?: string;
@@ -473,6 +644,7 @@ export async function recordEvent(input: {
         ...input,
         restaurantId: input.restaurantId || "",
         qrId: input.qrId || "",
+        brandId: input.brandId || "",
         sessionId: getSessionId(),
         deviceId: getDeviceId(),
         userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent.slice(0, 300),
@@ -678,4 +850,43 @@ export function menuLink(slug: string): string {
 
 export function queueLink(slug: string): string {
   return `${origin()}/queue/${encodeURIComponent(slug)}`;
+}
+
+/** One helper for all three customer pages of a store. */
+export function storeLink(
+  store: { slug: string; id?: string },
+  page: "review" | "menu" | "queue"
+): string {
+  const base = `${origin()}/${page}/${encodeURIComponent(store.slug)}`;
+  if (page === "review" && store.id) return `${base}?b=${encodeURIComponent(store.id)}`;
+  return base;
+}
+
+export function shortLink(code: string): string {
+  return `${origin()}/x/${encodeURIComponent(code)}`;
+}
+
+export function brandLink(brandId: string, purpose?: "review" | "menu" | "queue"): string {
+  const base = `${origin()}/b/${encodeURIComponent(brandId)}`;
+  return purpose ? `${base}?purpose=${purpose}` : base;
+}
+
+export function customerLink(id: string): string {
+  return `${origin()}/c/${encodeURIComponent(id)}`;
+}
+
+const CUSTOMER_KEY = "silveri_customer_id";
+
+/** Anonymous, phone-only id that lets a guest see their past tokens. */
+export function getCustomerId(): string {
+  try {
+    let value = localStorage.getItem(CUSTOMER_KEY);
+    if (!value || !/^cust_[A-Za-z0-9]{8,40}$/.test(value)) {
+      value = `cust_${randomId().replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
+      localStorage.setItem(CUSTOMER_KEY, value);
+    }
+    return value;
+  } catch {
+    return "";
+  }
 }

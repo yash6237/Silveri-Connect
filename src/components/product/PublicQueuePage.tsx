@@ -14,6 +14,8 @@ import {
   Users,
 } from "lucide-react";
 import {
+  customerLink,
+  getCustomerId,
   getQueueStatus,
   joinQueue,
   leaveQueue,
@@ -21,7 +23,9 @@ import {
   type QueueEntry,
   type QueueSnapshot,
 } from "../../lib/app-api";
+import { rememberStore } from "../../lib/store";
 import { ProductShell } from "./ProductShell";
+import { StoreIdentity } from "./StoreIdentity";
 
 type Screen = "loading" | "error" | "join" | "live";
 
@@ -91,6 +95,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
       try {
         const data = await getQueueStatus(slug, id);
         setSnapshot(data);
+        rememberStore(data.restaurant);
         setError("");
         setScreen(data.entry || !id ? "live" : id ? "error" : "join");
         if (!data.entry) {
@@ -201,6 +206,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
         name: name.trim(),
         phone: clean,
         code: code.replace(/[^\d]/g, ""),
+        customerId: slug === "silveri-demo" ? "" : getCustomerId(),
       });
       saveEntryId(slug, result.entry.id);
       setEntryId(result.entry.id);
@@ -240,7 +246,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     setLeaving(true);
     setError("");
     try {
-      await leaveQueue(slug, entryId);
+      await leaveQueue(slug, entryId, slug === "silveri-demo" ? "" : getCustomerId());
       rejoin();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not leave the queue.");
@@ -310,6 +316,8 @@ export function PublicQueuePage({ slug }: { slug: string }) {
               </p>
             </div>
           </div>
+
+          <StoreIdentity store={business} purpose="queue" label={business.name} />
 
           {slug === "silveri-demo" ? (
             <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">
@@ -508,6 +516,8 @@ export function PublicQueuePage({ slug }: { slug: string }) {
           </button>
         </div>
 
+        <StoreIdentity store={business} purpose="queue" label={business.name} />
+
         {slug === "silveri-demo" ? (
           <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">
             Demo queue · this token is not real. Nothing is saved.
@@ -560,6 +570,14 @@ export function PublicQueuePage({ slug }: { slug: string }) {
                   <p className="mt-1 font-display text-2xl font-bold text-white">{snapshot.waiting}</p>
                 </div>
               </div>
+
+              {snapshot.estimateMin != null ? (
+                <p className="mt-2 text-center text-[10.5px] text-silver-500">
+                  Roughly <strong className="text-silver-300">{snapshot.estimateMin} min</strong> before
+                  your turn
+                  {snapshot.avgServiceMin ? ` · about ${snapshot.avgServiceMin} min per guest` : ""}.
+                </p>
+              ) : null}
 
               <p
                 className={clsx(
@@ -618,6 +636,14 @@ export function PublicQueuePage({ slug }: { slug: string }) {
         ) : null}
 
         <div className="mt-4 text-center">
+          {slug !== "silveri-demo" ? (
+            <a
+              href={customerLink(getCustomerId())}
+              className="mr-2 inline-flex min-h-[36px] items-center rounded-lg px-3 text-[11px] font-semibold text-silver-500 transition hover:text-amber-300"
+            >
+              My visits
+            </a>
+          ) : null}
           <a
             href="/"
             className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 text-[11px] font-semibold text-silver-500 transition hover:text-amber-300"

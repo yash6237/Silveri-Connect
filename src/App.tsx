@@ -29,6 +29,9 @@ import { OwnerLoginPage } from "./components/product/OwnerLoginPage";
 import { PublicReviewPage } from "./components/product/PublicReviewPage";
 import { PublicMenuPage } from "./components/product/PublicMenuPage";
 import { PublicQueuePage } from "./components/product/PublicQueuePage";
+import { BrandFinderPage } from "./components/product/BrandFinderPage";
+import { ShortLinkPage } from "./components/product/ShortLinkPage";
+import { CustomerPage } from "./components/product/CustomerPage";
 import { parseRoute } from "./lib/routes";
 import { parseReviewConfig } from "./lib/review";
 
@@ -110,6 +113,20 @@ export default function App() {
   }
   if (route.name === "queue") {
     return <PublicQueuePage slug={route.slug} />;
+  }
+  if (route.name === "store") {
+    if (route.purpose === "menu") return <PublicMenuPage slug={route.code} />;
+    if (route.purpose === "queue") return <PublicQueuePage slug={route.code} />;
+    return <PublicReviewPage slug={route.code} qrId="" restaurantId="" />;
+  }
+  if (route.name === "short") {
+    return <ShortLinkPage code={route.code} />;
+  }
+  if (route.name === "brand") {
+    return <BrandFinderPage brandId={route.brandId} purpose={route.purpose} />;
+  }
+  if (route.name === "customer") {
+    return <CustomerPage id={route.id} />;
   }
   if (route.name === "changelog") {
     return <ChangelogPage />;

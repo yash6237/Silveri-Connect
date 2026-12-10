@@ -8,8 +8,28 @@ type Entry = {
 
 const ADDED: Entry[] = [
   {
+    title: "One brand, many stores",
+    body: "A business record is now a brand plus a store. Give each outlet a stable store code like mcd-koramangala-412 and every link stays the same even if the name or slug changes. Admin gets brand, store number, city, area, hours, phone, map coordinates and average minutes per guest.",
+  },
+  {
+    title: "A store finder instead of a guess",
+    body: "A chain link like /b/chai-point lists every outlet with its area, hours and distance when location is allowed. The page always says which store you're reviewing or queuing at — QR code, then ?store=, then the last store on this phone, then distance, then a picker. It never silently picks one for you.",
+  },
+  {
+    title: "Short QR codes that never need a reprint",
+    body: "/x/CODE is a six-character code the server maps to a store and a purpose. Print it once; if the store renames, moves or switches from review to menu, the same code keeps working. The old long links stay as aliases.",
+  },
+  {
+    title: "One login for every outlet",
+    body: "The same owner email and password now covers all stores in a chain. The owner console shows a store switcher and swaps the session for a token scoped to the chosen outlet, so stats and queue stay per-store and one store can never read another's data.",
+  },
+  {
+    title: "Your visits, on your phone only",
+    body: "Join a queue and the page remembers your token under /c/<id> — past visits, store, area, time and status. It lives in the browser, needs no account, and is never tied to the businesses' analytics.",
+  },
+  {
     title: "Three products on one business record",
-    body: "Reviews, menu and queue used to be separate things. Now all three read from a single business doc (schemaVersion 2) — set the name, Google link, owner and modules in one place and the rest follows.",
+    body: "Reviews, menu and queue used to be separate things. Now all three read from a single business doc (schemaVersion 3) — set the name, Google link, owner, brand, store details and modules in one place and the rest follows.",
   },
   {
     title: "A review page that keeps 1–2★ feedback private",
@@ -90,7 +110,7 @@ const CHANGED: Entry[] = [
 const PENDING: Entry[] = [
   {
     title: "GitHub push",
-    body: "main is six commits ahead of origin/main. I'll push when you say so — it hasn't happened yet.",
+    body: "main is ahead of origin/main. I'll push when you say so — it hasn't happened yet.",
   },
   {
     title: "Final QR test on a phone",

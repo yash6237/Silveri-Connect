@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronLeft, Loader2, RefreshCw, UtensilsCrossed } from "lucide-react";
 import { getPublicMenu, type MenuPayload } from "../../lib/app-api";
+import { rememberStore } from "../../lib/store";
 import { ProductShell } from "./ProductShell";
+import { StoreIdentity } from "./StoreIdentity";
 
 type Step = "loading" | "error" | "ready";
 
@@ -16,6 +18,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
     try {
       const result = await getPublicMenu(slug);
       setData(result);
+      rememberStore(result.restaurant);
       setStep("ready");
     } catch (err) {
       setError(err instanceof Error ? err.message : "This menu is unavailable.");
@@ -83,6 +86,8 @@ export function PublicMenuPage({ slug }: { slug: string }) {
               </p>
             </div>
           </div>
+
+          <StoreIdentity store={data.restaurant} purpose="menu" label={data.restaurant.name} />
 
           {slug === "silveri-demo" ? (
             <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">

@@ -7,9 +7,19 @@ export type AppRoute =
   | { name: "review"; slug: string; qrId: string; restaurantId: string }
   | { name: "menu"; slug: string }
   | { name: "queue"; slug: string }
+  | { name: "store"; code: string; purpose: "review" | "menu" | "queue" }
+  | { name: "short"; code: string }
+  | { name: "brand"; brandId: string; purpose: "review" | "menu" | "queue" }
+  | { name: "customer"; id: string }
   | { name: "changelog" }
   | { name: "demo" }
   | { name: "not-found" };
+
+type Purpose = "review" | "menu" | "queue";
+
+function purposeFrom(value: string | null | undefined): Purpose {
+  return value === "menu" || value === "queue" ? value : "review";
+}
 
 function decode(value: string): string {
   try {
@@ -36,6 +46,12 @@ function segments(pathname: string): string[] {
  *   /review/<businessSlug>    → public review page (?b=<id>&q=<qrId>)
  *   /menu/<businessSlug>      → public digital menu
  *   /queue/<businessSlug>     → public queue join + live token
+ *   /r/<storeCode>            → same as /review/<slug>, stable code links
+ *   /m/<storeCode>            → same as /menu/<slug>
+ *   /q/<storeCode>            → same as /queue/<slug>
+ *   /x/<shortCode>            → server-side QR mapping, redirects to a store page
+ *   /b/<brandId>              → brand store finder (?purpose=review|menu|queue)
+ *   /c/<customerId>           → this phone's past tokens
  *
  * Old hash links (#admin, #owner?token=, #r/<slug>) still resolve so QR codes
  * printed before the path migration keep working.
@@ -93,6 +109,23 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
 
   if (first === "menu" && second) return { name: "menu", slug: second };
   if (first === "queue" && second) return { name: "queue", slug: second };
+
+  // Stable per-store codes. The API resolves either the slug or the code, so
+  // printed `storeCode` links keep working even after a rename.
+  if ((first === "r" || first === "m" || first === "q") && second) {
+    return {
+      name: "store",
+      code: second,
+      purpose: first === "r" ? "review" : first === "m" ? "menu" : "queue",
+    };
+  }
+
+  if (first === "x" && second) return { name: "short", code: second };
+  if (first === "b" && second) {
+    return { name: "brand", brandId: second, purpose: purposeFrom(search.get("purpose")) };
+  }
+  if (first === "c" && second) return { name: "customer", id: second };
+
   if (first === "changelog") return { name: "changelog" };
   if (first === "demo") return { name: "demo" };
 

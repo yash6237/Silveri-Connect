@@ -37,6 +37,38 @@
   to = "/index.html"
   status = 200
 
+# Stable per-store codes (/r|/m|/q/<storeCode>), short QR codes (/x/<code>),
+# brand store finder (/b/<brandId>) and customer history (/c/<customerId>).
+[[redirects]]
+  from = "/r/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/m/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/q/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/x/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/b/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/c/*"
+  to = "/index.html"
+  status = 200
+
 [[redirects]]
   from = "/admin"
   to = "/index.html"
@@ -64,7 +96,7 @@
     X-Content-Type-Options = "nosniff"
     X-XSS-Protection = "1; mode=block"
     Referrer-Policy = "strict-origin-when-cross-origin"
-    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(self)"
 
 [[headers]]
   for = "/assets/*"
@@ -107,6 +139,36 @@
 
 [[headers]]
   for = "/queue/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/r/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/m/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/q/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/x/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/b/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/c/*"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
 
