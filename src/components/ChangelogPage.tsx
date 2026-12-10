@@ -8,6 +8,10 @@ type Entry = {
 
 const ADDED: Entry[] = [
   {
+    title: "Everything also lands in a local database",
+    body: "Businesses, ratings, private feedback, queue entries, short codes and menu photos now live in one SQLite file on this machine (server/.data/silveri.db) when you run the API locally, instead of a single JSON blob. npm run db opens it for queries. npm run mirror pulls a full copy of the live site into that same database, page by page, so the production data is on your disk too — and a second run updates rows in place instead of duplicating them.",
+  },
+  {
     title: "One language across the whole site",
     body: "Every page, demo note, 404 screen and confirm dialog now reads in English. Mixed Hindi-English copy was fine while the product was being built, but a business owner in another state should never have to guess what a button means.",
   },

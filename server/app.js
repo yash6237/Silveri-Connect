@@ -2,7 +2,7 @@ import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual } from 
 import cors from "cors";
 import express from "express";
 import { z } from "zod";
-import { dbGet, dbSet, dbList, dbDel } from "./store.js";
+import { dbGet, dbSet, dbList, dbDel, storageDriver, storageLocation } from "./store.js";
 import {
   addStats,
   blankStats,
@@ -549,6 +549,7 @@ app.get("/api/health", async (_req, res) => {
       storage = "file";
     }
   }
+  // Cheap on purpose: the demo page polls this, so it must not list keys.
   res.json({
     ok: true,
     service: "silveri-connect-api",
@@ -557,6 +558,7 @@ app.get("/api/health", async (_req, res) => {
     shortLinks: "/x/<code>",
     leads,
     storage,
+    store: { driver: storageDriver(), location: storageLocation() },
     adminConfigured: Boolean(process.env.ADMIN_PASSWORD),
     aiConfigured: Boolean(process.env.GROQ_API_KEY),
     model: process.env.GROQ_MODEL || "qwen/qwen3.8-27b",
@@ -1956,6 +1958,41 @@ app.get("/api/admin/entries", requireAdmin, async (req, res) => {
 app.post("/api/admin/migrate", requireAdmin, async (_req, res) => {
   const result = await migrateAllBusinesses();
   res.json({ ok: true, ...result, schemaVersion: 3 });
+});
+
+/**
+ * Every key in the store, in stable pages, for the local mirror.
+ *
+ * Admin-only and read-only. The mirror script writes these into a real SQLite
+ * file on the operator's machine, so "everything the app saved" also exists
+ * locally — without pretending a serverless function can keep a local file.
+ */
+app.get("/api/admin/export", requireAdmin, async (req, res) => {
+  const prefix = typeof req.query.prefix === "string" ? req.query.prefix.slice(0, 80) : "";
+  const limit = Math.min(Math.max(Number(req.query.limit) || 500, 1), 2000);
+  const cursor = Math.max(Number(req.query.cursor) || 0, 0);
+
+  const keys = (await dbList(prefix)).sort();
+  const page = keys.slice(cursor, cursor + limit);
+
+  const items = [];
+  for (const key of page) {
+    // One read per key keeps a slow or failing value from taking down the page.
+    // eslint-disable-next-line no-await-in-loop
+    const value = await dbGet(key);
+    if (value !== null && value !== undefined) items.push({ key, value });
+  }
+
+  const nextCursor = cursor + limit < keys.length ? cursor + limit : null;
+  res.json({
+    exportedAt: new Date().toISOString(),
+    driver: storageDriver(),
+    prefix,
+    total: keys.length,
+    cursor,
+    nextCursor,
+    items,
+  });
 });
 
 /* ------------------------------------------------------------------ */

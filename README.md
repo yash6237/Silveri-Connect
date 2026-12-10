@@ -17,7 +17,7 @@ backend and share one business record:
 | Frontend    | React 18, TypeScript, Vite, Tailwind CSS |
 | 3D / motion | React Three Fiber, Framer Motion |
 | API         | Express (`server/`), Netlify Functions |
-| Storage     | Netlify Blobs (abstraction in `server/store.js`) |
+| Storage     | Netlify Blobs in production, SQLite on your machine (drivers in `server/store.js`) |
 | Deploy      | Netlify (`netlify.toml`, `scripts/deploy.mjs`) |
 
 ## Run locally
@@ -29,6 +29,10 @@ npm run dev:all          # API on :3001 + Vite on :5173
 ```
 
 Production build: `npm run build` → `dist/`.
+
+The API saves to a real SQLite database at `server/.data/silveri.db` (see
+Storage layout), so a local run keeps its data across restarts. Run the API
+alone with `npm run server`, and query the database with `npm run db`.
 
 ## Routes
 
@@ -46,6 +50,41 @@ Legacy hash links (`#admin`, `#rest/<id>`, `#menu/<id>`, `#queue/<id>`) still re
 
 ## Storage layout (Netlify Blobs)
 
+`server/store.js` has three drivers behind one API (`dbGet`, `dbSet`, `dbDel`,
+`dbList`):
+
+| Driver | When it is used | Where data lives |
+| ------ | --------------- | ---------------- |
+| `blobs` | automatically inside a Netlify function | Netlify Blobs, store `silveri-app` |
+| `sqlite` | `npm run server`, or `STORE_DRIVER=sqlite` | `server/.data/silveri.db` (real database file) |
+| `json` | `LOCAL_STORE_FILE=...` or `STORE_DRIVER=json` | one JSON file (the original local store) |
+
+Force any of them with `STORE_DRIVER=blobs|sqlite|json`; override the paths with
+`LOCAL_DB_FILE` and `LOCAL_STORE_FILE`.
+
+A serverless function cannot keep a local file, so the deployed site always
+writes to Blobs. To keep a complete copy on this machine:
+
+```bash
+npm run mirror                                  # live site -> server/.data/silveri.db
+npm run mirror -- --db D:\backups\silveri.db    # somewhere else
+npm run mirror -- --prune                       # also drop keys the site no longer has
+npm run mirror -- --dry                         # show what would be copied
+
+npm run db                                      # first 20 keys
+npm run db -- "select key, updated_at from kv order by updated_at desc limit 10"
+npm run db -- "select count(*) from kv where key like 'ev/%'"
+```
+
+`npm run mirror` reads the admin password from `ADMIN_PASSWORD`, `--password`,
+or `~/.agent-config/silveri-connect-admin.txt` (in that order) and never prints
+it. It pages through `GET /api/admin/export`, so it copies every key — business
+docs, events, private feedback, queue entries, short codes, owner links.
+
+The first time the SQLite driver opens an empty database and finds the old
+`server/.data/app-store.json`, it imports it once and renames the file to
+`app-store.json.imported`; nothing is deleted.
+
 | Key | Contents |
 | --- | -------- |
 | `rest/<businessId>` | Normalized business doc (`schemaVersion: 2`): type, modules, owner, review texts, menu |
@@ -60,7 +99,8 @@ Legacy hash links (`#admin`, `#rest/<id>`, `#menu/<id>`, `#queue/<id>`) still re
 
 - Admin: `POST /api/admin/login`, `GET/POST /api/admin/restaurants`,
   `GET /api/admin/overview`, `GET /api/admin/entries`, review-text CRUD,
-  `POST /api/admin/migrate`
+  `POST /api/admin/migrate`, `GET /api/admin/export` (paged full dump for the
+  local mirror)
 - Owner: `POST /api/owner/login`, `GET /api/owner`, menu GET/PUT + image upload,
   queue get/next/done/skip/recall/reset/open, review-text CRUD
 - Public: `GET /api/public/restaurant/:slug`, `POST /api/events`, `POST /api/feedback`,
