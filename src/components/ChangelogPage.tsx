@@ -166,8 +166,8 @@ const CHANGED: Entry[] = [
 
 const PENDING: Entry[] = [
   {
-    title: "GitHub push",
-    body: "main is ahead of origin/main. I'll push when you say so — it hasn't happened yet.",
+    title: "Social previews for bots that do not run JavaScript",
+    body: "Each page sets its own title, Open Graph tags and canonical URL in the browser, which is what guests and search engines see. WhatsApp and Facebook preview bots often fetch the HTML without running JavaScript, so a forward can still show the site-wide default card. Server-side injection of those tags is the remaining fix.",
   },
   {
     title: "Final QR test on a phone",
@@ -187,7 +187,7 @@ const PENDING: Entry[] = [
   },
   {
     title: "Everything else",
-    body: "Configuring the WhatsApp provider, automated tests, CSV export for analytics, a custom domain, a per-business sitemap, and a Lighthouse and accessibility audit are all still on the list.",
+    body: "Configuring the WhatsApp provider, a CSV export for analytics, a custom domain, per-owner audit logs and a Lighthouse plus accessibility pass are still on the list. The API smoke suite (npm run test:smoke) and the sitemap already run against live data.",
   },
 ];
 
