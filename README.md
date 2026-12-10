@@ -1,5 +1,8 @@
 # Silveri Connect
 
+> New here, or picking this up after a break? Read **[HANDOFF.md](HANDOFF.md)** —
+> one file with the product tour, data model, commands, deploy steps and tests.
+
 Multi-tenant SaaS for Indian small businesses. Three products live on the same
 backend and share one business record:
 
@@ -29,6 +32,9 @@ npm run dev:all          # API on :3001 + Vite on :5173
 ```
 
 Production build: `npm run build` → `dist/`.
+
+Tests: `npm run typecheck`, `npm run build`, and `npm run test:smoke` (boots a
+throwaway API + throwaway database, runs every suite, then deletes it).
 
 The API saves to a real SQLite database at `server/.data/silveri.db` (see
 Storage layout), so a local run keeps its data across restarts. Run the API
