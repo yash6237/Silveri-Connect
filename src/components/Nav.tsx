@@ -97,6 +97,12 @@ export function Nav() {
 
           <div className="hidden items-center gap-2 lg:flex">
             <a
+              href="/demo"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-3 text-[13px] font-semibold text-amber-300 transition hover:border-amber-500/50 hover:bg-amber-500/[0.14]"
+            >
+              Live demo
+            </a>
+            <a
               href="#start"
               className="inline-flex min-h-[44px] items-center rounded-lg px-3 text-[13.5px] font-semibold text-silver-300 transition hover:bg-white/[0.05] hover:text-white"
             >

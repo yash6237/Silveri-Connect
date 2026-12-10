@@ -78,7 +78,7 @@ function StoreRow({
       className={clsx(
         "rounded-2xl border p-3.5 transition",
         highlighted
-          ? "border-amber-500/40 bg-amber-500/[0.07]"
+          ? "border-amber-500/60 bg-amber-500/[0.10] ring-2 ring-amber-500/25"
           : "border-white/10 bg-ink-900/60 hover:border-white/20"
       )}
     >
@@ -90,7 +90,8 @@ function StoreRow({
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="truncate text-[13px] font-semibold text-white">{store.name}</p>
             {current ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-300">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink-950">
+                <span className="h-1.5 w-1.5 rounded-full bg-ink-950" aria-hidden="true" />
                 You&apos;re here
               </span>
             ) : null}

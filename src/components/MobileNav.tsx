@@ -1,10 +1,11 @@
 import clsx from "clsx";
-import { HelpCircle, House, LayoutGrid, Route, Sparkles } from "lucide-react";
+import { HelpCircle, House, LayoutGrid, Route, Sparkles, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const items = [
   { label: "Home", href: "#top", icon: House, id: "top" },
   { label: "Tools", href: "#products", icon: LayoutGrid, id: "products" },
+  { label: "Demo", href: "/demo", icon: Store, id: "demo" },
   { label: "Journey", href: "#journey", icon: Route, id: "journey" },
   { label: "FAQ", href: "#faq", icon: HelpCircle, id: "faq" },
 ];
@@ -35,7 +36,7 @@ export function MobileNav() {
       aria-label="Mobile navigation"
       className="fixed inset-x-0 bottom-0 z-50 border-t border-white/10 bg-ink-900/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
     >
-      <ul className="grid grid-cols-5 items-end px-2 pt-2">
+      <ul className="grid grid-cols-6 items-end px-2 pt-2">
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = active === item.id;

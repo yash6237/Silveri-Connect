@@ -8,6 +8,7 @@ import {
   Loader2,
   QrCode,
   ShieldCheck,
+  Store,
   Users,
   UtensilsCrossed,
 } from "lucide-react";
@@ -23,7 +24,26 @@ type Health = {
   queueNotifications?: string[];
 };
 
-const DEMOS = [
+type DemoCard = {
+  title: string;
+  href: string;
+  icon: typeof QrCode;
+  body: string;
+  tag: string;
+  demo: boolean;
+  featured?: boolean;
+};
+
+const DEMOS: DemoCard[] = [
+  {
+    title: "Multi-store chain",
+    href: "/b/silveri-demo-kitchen",
+    icon: Store,
+    body: "One brand, three outlets. Open the finder, pick an outlet and every link keeps its own store code — the page always shows which store you are on.",
+    tag: "3 outlets · 1 brand",
+    demo: false,
+    featured: true,
+  },
   {
     title: "QR reviews",
     href: "/review/silveri-demo?qr=demo",
@@ -165,13 +185,22 @@ export function DemoHubPage() {
             href={demo.href}
             target={demo.href.startsWith("/api/") ? "_blank" : undefined}
             rel={demo.href.startsWith("/api/") ? "noopener noreferrer" : undefined}
-            className="group flex flex-col rounded-2xl border border-white/[0.08] bg-ink-900/70 p-4 transition hover:border-amber-500/30 hover:bg-ink-900"
+            className={`group flex flex-col rounded-2xl border p-4 transition ${
+              demo.featured
+                ? "border-amber-500/50 bg-amber-500/[0.06] ring-1 ring-amber-500/20 hover:border-amber-500/70 hover:bg-amber-500/[0.09]"
+                : "border-white/[0.08] bg-ink-900/70 hover:border-amber-500/30 hover:bg-ink-900"
+            }`}
           >
             <div className="flex items-start justify-between gap-3">
               <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-amber-300">
                 <demo.icon className="h-4 w-4" aria-hidden="true" />
               </span>
               <div className="flex items-center gap-1.5">
+                {demo.featured ? (
+                  <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-ink-950">
+                    Start here
+                  </span>
+                ) : null}
                 {demo.demo ? (
                   <span className="rounded-full border border-amber-500/25 bg-amber-500/[0.08] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-amber-300">
                     Demo

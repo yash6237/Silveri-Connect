@@ -45,7 +45,7 @@ export function StoreIdentity({
   return (
     <div
       className={clsx(
-        "mt-3 flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2",
+        "mt-3 flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2",
         className
       )}
     >
@@ -80,7 +80,7 @@ export function StoreIdentity({
       {editable ? (
         <a
           href={brandLink(store.brandId, purpose, store.storeCode)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[10px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
         >
           <Pencil className="h-3 w-3" aria-hidden="true" /> Change
         </a>
