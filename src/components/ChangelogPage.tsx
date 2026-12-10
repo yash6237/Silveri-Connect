@@ -188,10 +188,10 @@ export function ChangelogPage() {
         </h1>
         <p className="mt-2 max-w-xl text-[12.5px] leading-relaxed text-silver-400">
           This isn&apos;t a corporate release note — it&apos;s what got added, what got removed or
-          replaced, and what&apos;s still pending, all in one place. Six commits, one cycle.
+          replaced, and what&apos;s still pending, all in one place — one cycle, no fluff.
         </p>
         <div className="mt-4 flex flex-wrap gap-1.5 text-[10.5px] font-medium text-silver-500">
-          {["b5c9448", "70da4b0", "de559ae", "0f27b5e", "83af9d9", "ac892bf"].map((hash) => (
+          {["2f3a450", "e602625", "d71cf50", "ac892bf", "2ad22a4", "55e6a8b"].map((hash) => (
             <code
               key={hash}
               className="rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-1 text-silver-400"

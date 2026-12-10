@@ -22,7 +22,10 @@ const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application
 const run = (args) =>
   spawnSync(npx, ["--yes", "netlify-cli@27.23.1", ...args], {
     stdio: "inherit",
-    env: process.env,
+    // Pass the site + token through the environment as well as the flag. Newer
+    // CLI builds resolve the project from NETLIFY_SITE_ID, and a bare --site flag
+    // can make the fallback fail with "Project not found".
+    env: { ...process.env, NETLIFY_AUTH_TOKEN: token, NETLIFY_SITE_ID: siteId },
     encoding: "utf8",
     shell: process.platform === "win32",
   });
