@@ -53,6 +53,8 @@ const created = await call("/api/admin/restaurants", {
     city: "Pune",
     area: "Baner",
     address: "Baner, Pune",
+    // Store contact number stays public; the guest's own number must never be.
+    phone: "9123456780",
     type: "salon",
     googleUrl: "https://maps.google.com/?q=queue-smoke",
     modules: { review: false, menu: false, queue: true },
@@ -77,10 +79,22 @@ const entry = joined.json?.entry;
 check("guest joined", joined.status === 201 && Boolean(entry?.id), String(joined.status));
 
 const pub = await call(`/api/public/queue/${encodeURIComponent(store.slug)}`);
-const raw = JSON.stringify(pub.json);
+// Only the entry-shaped fields; the store's own contact number is public by
+// design, so a whole-payload regex would test the wrong thing.
+const entryPayload = JSON.stringify({
+  current: pub.json?.current,
+  previous: pub.json?.previous,
+  entry: pub.json?.entry,
+});
 check("public snapshot loads", pub.status === 200);
-check("public snapshot contains no 10-digit phone", !/\d{10}/.test(raw), raw.slice(0, 200));
-check("public snapshot hides other names", !raw.includes(GUEST) && !raw.includes("Private P"));
+check("public entries contain no 10-digit phone", !/\d{10}/.test(entryPayload), entryPayload.slice(0, 200));
+check("public entries carry no phone key", !entryPayload.includes('"phone"'), entryPayload.slice(0, 200));
+check(
+  "public entries carry no server-only fields",
+  !entryPayload.includes("joinedAtMs") && !entryPayload.includes('"source"') && !entryPayload.includes('"day"'),
+  entryPayload.slice(0, 200)
+);
+check("public snapshot hides other names", !entryPayload.includes(GUEST) && !entryPayload.includes("Private P"));
 check("public snapshot has no entry until asked", pub.json?.entry === null);
 
 const mine = await call(
@@ -89,6 +103,11 @@ const mine = await call(
 check("own token is returned", mine.json?.entry?.id === entry.id);
 check("own token still hides the phone", !("phone" in (mine.json?.entry || {})));
 check("own token has no verified phone digits", !/\d{10}/.test(JSON.stringify(mine.json?.entry)));
+check(
+  "own token hides server-only fields",
+  !JSON.stringify(mine.json?.entry).includes("joinedAtMs") &&
+    !JSON.stringify(mine.json?.entry).includes('"day"')
+);
 
 // Owner view keeps the phone so staff can call the right person.
 const ownerQueue = await call(`/api/owner/queue?token=${encodeURIComponent(ownerToken)}`);

@@ -2339,7 +2339,6 @@ function ownQueueEntry(entry) {
     status: entry.status,
     joinedAt: entry.joinedAt,
     calledAt: entry.calledAt || null,
-    day: entry.day,
   };
 }
 

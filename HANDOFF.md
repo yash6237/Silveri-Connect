@@ -299,7 +299,7 @@ database or the live site. Add `--keep` to keep the temp DB for inspection.
 | `scripts/smoke/smoke-sitemap.mjs` | Sitemap: 200 + XML, outlet review/menu links present, queue-disabled outlet has no queue link, brand page listed once, no admin/owner/customer URLs, every `<loc>` absolute |
 | `scripts/smoke/smoke-mirror.mjs` | Export endpoint admin-only, paging with no gaps or duplicates, prefix filter, mirror writes every key, second run updates in place |
 
-Current state: 12 + 29 + 28 + 21 + 14 + 19 checks, all passing.
+Current state: 12 + 29 + 28 + 24 + 14 + 19 checks, all passing.
 
 ---
 
