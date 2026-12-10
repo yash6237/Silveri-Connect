@@ -86,13 +86,9 @@ console.log("Live: https://silveri-connect.netlify.app");
 try {
   await sleep(3000);
   const health = await (await fetch("https://silveri-connect.netlify.app/api/health")).json();
-  console.log(
-    `Health: ok=${health.ok} storage=${health.storage} admin=${health.adminConfigured} ai=${health.aiConfigured}`
-  );
-  if (!health.adminConfigured || !health.aiConfigured) {
-    console.warn(
-      "Warning: admin/AI env vars are missing for this deploy context. Check Netlify env var scopes."
-    );
+  console.log(`Health: ok=${health.ok} service=${health.service}`);
+  if (!health.ok) {
+    console.warn("Warning: the public health check did not return ok. Check the deploy logs.");
   }
 } catch (error) {
   console.warn(`Health check skipped: ${error.message}`);

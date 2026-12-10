@@ -47,8 +47,32 @@ server.stdout.on("data", (chunk) => serverLog.push(chunk.toString()));
 server.stderr.on("data", (chunk) => serverLog.push(chunk.toString()));
 
 function stopServer() {
-  if (server.exitCode !== null) return;
-  server.kill();
+  if (server.exitCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 5000);
+    server.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    server.kill();
+  });
+}
+
+/* Windows keeps the SQLite file locked for a moment after the child exits, so
+ * removing the temp folder needs a short retry loop instead of a hard crash. */
+async function removeTempDir(target) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      fs.rmSync(target, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+      return;
+    } catch (error) {
+      if (attempt === 9) {
+        console.warn(`Could not remove temp folder ${target}: ${error.message}`);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
 }
 
 process.on("SIGINT", () => {
@@ -85,12 +109,13 @@ let health = null;
 
 try {
   health = await waitForHealth();
-  console.log(`API on ${base} · storage=${health.store?.driver} · db=${health.store?.location}\n`);
+  console.log(`API on ${base} · health ok=${health.ok}`);
 
   // The store driver test needs no server, so it runs on its own temp files.
   results.push(run("smoke-sqlite.mjs"));
   results.push(run("smoke-resolve.mjs"));
   results.push(run("smoke-search.mjs"));
+  results.push(run("smoke-queue.mjs"));
   results.push(run("smoke-sitemap.mjs"));
   results.push(run("smoke-mirror.mjs"));
 } catch (error) {
@@ -98,7 +123,7 @@ try {
   console.error("\n--- server output ---\n" + serverLog.join(""));
   process.exitCode = 1;
 } finally {
-  stopServer();
+  await stopServer();
 }
 
 if (results.length) {
@@ -118,5 +143,5 @@ if (results.length) {
 if (keep) {
   console.log(`Temp database kept: ${dbFile}`);
 } else {
-  fs.rmSync(dir, { recursive: true, force: true });
+  await removeTempDir(dir);
 }

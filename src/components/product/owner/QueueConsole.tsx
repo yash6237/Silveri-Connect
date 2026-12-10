@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   getOwnerQueue,
+  queueAddWalkIn,
   queueEntryAction,
   queueNext,
   queueReset,
@@ -34,6 +35,9 @@ export function QueueConsole({ credential }: { credential: string }) {
   const [busy, setBusy] = useState(true);
   const [acting, setActing] = useState("");
   const [error, setError] = useState("");
+  const [walkName, setWalkName] = useState("");
+  const [walkPhone, setWalkPhone] = useState("");
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(
     async (quiet = false) => {
@@ -70,6 +74,25 @@ export function QueueConsole({ credential }: { credential: string }) {
       setError(err instanceof Error ? err.message : "Queue action failed.");
     } finally {
       setActing("");
+    }
+  };
+
+  const addWalkIn = async () => {
+    if (!walkName.trim()) {
+      setError("Enter the guest's name to add a walk-in.");
+      return;
+    }
+    setAdding(true);
+    setError("");
+    try {
+      await queueAddWalkIn(credential, { name: walkName.trim(), phone: walkPhone.trim() });
+      setWalkName("");
+      setWalkPhone("");
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add the walk-in.");
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -162,6 +185,44 @@ export function QueueConsole({ credential }: { credential: string }) {
         </div>
       </div>
 
+      <form
+        className="flex flex-col gap-2 rounded-xl border border-white/10 bg-ink-950/40 p-2.5 sm:flex-row sm:items-center"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void addWalkIn();
+        }}
+      >
+        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+          Add walk-in
+        </span>
+        <input
+          value={walkName}
+          onChange={(event) => setWalkName(event.target.value)}
+          maxLength={60}
+          required
+          placeholder="Guest name"
+          aria-label="Walk-in guest name"
+          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/70 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+        />
+        <input
+          value={walkPhone}
+          onChange={(event) => setWalkPhone(event.target.value)}
+          maxLength={18}
+          inputMode="tel"
+          placeholder="Phone (optional)"
+          aria-label="Walk-in phone number (optional)"
+          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/70 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={adding}
+          className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[10.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-40"
+        >
+          {adding ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> : null}
+          Add token
+        </button>
+      </form>
+
       <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr]">
         <section className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4 text-center">
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-300/90">
@@ -211,8 +272,8 @@ export function QueueConsole({ credential }: { credential: string }) {
                   className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-ink-950/40 px-2.5 py-1.5"
                 >
                   <span className="min-w-0 flex-1 truncate text-[11.5px] text-silver-300">
-                    <strong className="text-white">{entry.token}</strong> · {entry.name || "Guest"} ·{" "}
-                    {entry.phone}
+                    <strong className="text-white">{entry.token}</strong> · {entry.name || "Guest"}
+                    {entry.phone ? ` · ${entry.phone}` : ""}
                   </span>
                   <span className="shrink-0 text-[9.5px] text-silver-500">{time(entry.joinedAt)}</span>
                   {actionButton(entry, "recall", "Call", Undo2)}

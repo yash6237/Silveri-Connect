@@ -24,9 +24,14 @@ export default defineConfig({
     },
     rollupOptions: {
       output: {
-        manualChunks: {
-          three: ["three", "@react-three/fiber", "@react-three/drei"],
-          motion: ["framer-motion"],
+        // Do not group react-dom into the 3D chunk. The old object form did
+        // that, so every route statically imported the ~1 MB three.js chunk
+        // just to get react-dom.
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "vendor";
+          if (/[\\/]node_modules[\\/]framer-motion[\\/]/.test(id)) return "motion";
+          return undefined;
         },
       },
     },

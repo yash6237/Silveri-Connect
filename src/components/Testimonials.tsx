@@ -1,33 +1,30 @@
-import { ArrowRight, Mail, Quote, Star } from "lucide-react";
+import { ArrowRight, Mail, Quote } from "lucide-react";
 import { Reveal, Section, SectionHead } from "./ui";
 
-const stories = [
+const scenarios = [
   {
-    initials: "CO",
-    role: "Café owner",
-    city: "Pune",
+    label: "Café · Pune",
+    tag: "Review flow",
     tone: "from-amber-300 to-amber-600",
-    quote:
-      "Customers used to feel awkward about leaving a review. Now they scan the QR, the AI draft is ready in 30 seconds, and posting it is easy.",
+    body:
+      "A guest scans the table QR, picks a star rating, then chooses Google or a private note to the owner. No app, no account, and no rating is blocked.",
     tools: ["AI Review Assistant", "QR Menu"],
   },
   {
-    initials: "SO",
-    role: "Salon owner",
-    city: "Mumbai",
+    label: "Salon · Mumbai",
+    tag: "Queue flow",
     tone: "from-silver-200 to-silver-500",
-    quote:
-      "Appointment booking started filling the empty slots, and the loyalty stamps made it simple to bring regulars back.",
-    tools: ["Appointment Booking", "Loyalty"],
+    body:
+      "A walk-in takes a token from the same QR stand, watches the live waiting count, and hears their token called from one counter screen.",
+    tools: ["TapQueue"],
   },
   {
-    initials: "CM",
-    role: "Clinic manager",
-    city: "Nagpur",
+    label: "Clinic · Nagpur",
+    tag: "Privacy",
     tone: "from-[#d9b06a] to-[#8a5525]",
-    quote:
-      "The waiting area stays calm now. Patients take a token and wait outside, get an SMS, and then come in.",
-    tools: ["TapQueue", "NFC Profile"],
+    body:
+      "The public page shows a token and the first initial only. Full names and phone numbers stay inside the owner console.",
+    tools: ["TapQueue", "Private Feedback Inbox"],
   },
 ];
 
@@ -35,18 +32,18 @@ const proofPoints = ["No app required", "Free to start", "Made for India"];
 
 export function Testimonials() {
   return (
-    <Section id="stories" ariaLabel="Owner stories and contact">
+    <Section id="stories" ariaLabel="Example workflows and contact">
       <div className="container-x">
         <Reveal>
           <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <SectionHead
-              eyebrow="Owner stories"
+              eyebrow="Example workflows"
               title={
                 <>
-                  Less chaos. More <span className="text-silver-400">repeat customers.</span>
+                  What a 30-second <span className="text-silver-400">visit looks like.</span>
                 </>
               }
-              description="How different businesses use Silveri in their daily workflow — from the first QR scan to the next repeat visit."
+              description="Illustrative examples of the live review, queue and menu flows — not customer quotes. Open the demo to try each one yourself."
             />
             <div className="flex flex-wrap gap-2">
               {proofPoints.map((point) => (
@@ -63,28 +60,22 @@ export function Testimonials() {
         </Reveal>
 
         <div className="mt-9 grid gap-4 md:grid-cols-3">
-          {stories.map((story, index) => (
-            <Reveal key={story.role} delay={index * 0.05} className="h-full">
+          {scenarios.map((scenario, index) => (
+            <Reveal key={scenario.label} delay={index * 0.05} className="h-full">
               <figure className="group flex h-full flex-col rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.045] to-white/[0.015] p-5 transition duration-300 hover:-translate-y-1 hover:border-amber-500/25">
                 <div className="flex items-center justify-between">
-                  <div
-                    role="img"
-                    aria-label="5 out of 5 stars"
-                    className="flex text-amber-400"
-                  >
-                    {Array.from({ length: 5 }).map((_, star) => (
-                      <Star key={star} className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                    ))}
-                  </div>
+                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-300">
+                    {scenario.tag}
+                  </span>
                   <Quote className="h-5 w-5 text-white/15" aria-hidden="true" />
                 </div>
 
                 <blockquote className="mt-4 flex-1 text-[13.5px] leading-relaxed text-silver-300">
-                  “{story.quote}”
+                  {scenario.body}
                 </blockquote>
 
                 <div className="mt-4 flex flex-wrap gap-1.5">
-                  {story.tools.map((tool) => (
+                  {scenario.tools.map((tool) => (
                     <span
                       key={tool}
                       className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] text-silver-400"
@@ -96,15 +87,13 @@ export function Testimonials() {
 
                 <figcaption className="mt-5 flex items-center gap-3 border-t border-white/[0.07] pt-4">
                   <span
-                    className={`grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br ${story.tone} text-[10px] font-bold text-ink-950`}
+                    className={`h-2 w-2 rounded-full bg-gradient-to-br ${scenario.tone}`}
                     aria-hidden="true"
-                  >
-                    {story.initials}
+                  />
+                  <div className="text-[12px] font-semibold text-white">{scenario.label}</div>
+                  <span className="ml-auto text-[10px] uppercase tracking-[0.12em] text-silver-600">
+                    Example
                   </span>
-                  <div>
-                    <div className="text-[12.5px] font-semibold text-white">{story.role}</div>
-                    <div className="text-[10.5px] text-silver-500">{story.city}</div>
-                  </div>
                 </figcaption>
               </figure>
             </Reveal>

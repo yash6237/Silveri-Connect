@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Lock, Mail, X } from "lucide-react";
-import { goals, products, socialLinks } from "../data";
+import { goals, products } from "../data";
 import { Logo } from "./Nav";
 
 type LegalKey = "privacy" | "terms" | "refund";
@@ -95,21 +95,6 @@ export function Footer() {
               smart reviews, NFC profiles and more.
             </p>
             <div className="mt-5 flex gap-2">
-              {socialLinks.map((social) => {
-                const Icon = social.icon;
-                return (
-                  <a
-                    key={social.label}
-                    href={social.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`${social.label} (opens in a new tab)`}
-                    className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-silver-400 transition hover:-translate-y-0.5 hover:border-amber-500/30 hover:text-amber-300"
-                  >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                  </a>
-                );
-              })}
               <a
                 href="mailto:hello@silvericonnect.in"
                 aria-label="Email Silveri Connect"
@@ -120,7 +105,7 @@ export function Footer() {
             </div>
             <p className="mt-5 inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[10.5px] text-silver-500">
               <Lock className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              SSL secure payments · Razorpay + PayPal
+              HTTPS only · no customer app
             </p>
           </div>
 

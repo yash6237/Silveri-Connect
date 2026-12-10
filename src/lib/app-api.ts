@@ -200,9 +200,18 @@ export type QueueEntry = {
   id: string;
   token: number;
   name: string;
-  phone: string;
+  /** Owner responses include it; public responses never do. */
+  phone?: string;
   status: "waiting" | "serving" | "done" | "skipped";
   joinedAt: string;
+  calledAt?: string | null;
+};
+
+/** Redacted shape returned for other people's tokens on a public queue page. */
+export type PublicQueueEntry = {
+  token: number;
+  nameInitial?: string;
+  status: QueueEntry["status"];
   calledAt?: string | null;
 };
 
@@ -211,14 +220,14 @@ export type QueueSnapshot = {
   day: string;
   open: boolean;
   otp: { required: boolean; mode: string };
-  current: QueueEntry | null;
+  current: PublicQueueEntry | null;
   waiting: number;
   total: number;
   entry: QueueEntry | null;
   ahead: number;
   avgServiceMin?: number;
   estimateMin?: number | null;
-  previous: QueueEntry[];
+  previous: PublicQueueEntry[];
 };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -819,6 +828,17 @@ export async function queueNext(
   return api(`/owner/queue/next${ownerQuery(credential)}`, {
     method: "POST",
     headers: ownerHeaders(credential),
+  });
+}
+
+export async function queueAddWalkIn(
+  credential: string,
+  values: { name: string; phone?: string }
+): Promise<{ entry: QueueEntry; current: QueueEntry | null; waiting: QueueEntry[] }> {
+  return api(`/owner/queue/add${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify(values),
   });
 }
 

@@ -56,9 +56,37 @@ export const app = express();
 /* Config                                                              */
 /* ------------------------------------------------------------------ */
 
-const AUTH_SECRET = process.env.AUTH_SECRET || "dev-secret-change-me-in-prod";
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "silveri-admin";
+const DEFAULT_AUTH_SECRET = "dev-secret-change-me-in-prod";
+const DEFAULT_ADMIN_PASSWORD = "silveri-admin";
+const IS_HOSTED =
+  process.env.NODE_ENV === "production" ||
+  Boolean(process.env.NETLIFY) ||
+  Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+const AUTH_SECRET = process.env.AUTH_SECRET || DEFAULT_AUTH_SECRET;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || DEFAULT_ADMIN_PASSWORD;
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12h
+
+/* A public repo means the fallback secret and password above are known to
+ * everyone. On a hosted deploy those must never be used, otherwise anyone can
+ * mint an admin token or open the admin console with a guessed password. */
+function assertSecureConfig() {
+  if (!IS_HOSTED) return;
+  const problems = [];
+  if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET === DEFAULT_AUTH_SECRET) {
+    problems.push("AUTH_SECRET is missing or still the public fallback");
+  }
+  if (!process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD === DEFAULT_ADMIN_PASSWORD) {
+    problems.push("ADMIN_PASSWORD is missing or still the public fallback");
+  }
+  if (problems.length > 0) {
+    throw new Error(
+      `Refusing to start on a hosted deploy: ${problems.join("; ")}. ` +
+        "Set both in the hosting environment before deploying."
+    );
+  }
+}
+assertSecureConfig();
 
 /**
  * Built-in demo business used by the landing page "Try demo QR". It runs the
@@ -248,10 +276,10 @@ function demoQueueSnapshot(entryId) {
     day,
     open: true,
     otp: { required: true, mode: "dev" },
-    current,
+    current: publicQueueEntry(current),
     waiting: waiting.length + (mine ? 1 : 0),
     total: waiting.length + 1 + (mine ? 1 : 0),
-    entry: mine,
+    entry: ownQueueEntry(mine),
     ahead: mine ? waiting.length + 1 : 0,
     avgServiceMin: 8,
     estimateMin: mine ? (waiting.length + 1) * 8 : null,
@@ -267,7 +295,7 @@ function demoQueueSnapshot(entryId) {
         calledAt: minutesAgo(14),
         day,
       },
-    ],
+    ].map(publicQueueEntry),
   };
 }
 
@@ -539,7 +567,14 @@ const otpLimit = makeRateLimit(60);
 let leadCount = 0;
 const startedAt = Date.now();
 
-app.get("/api/health", async (_req, res) => {
+/* Public: one boolean only. The detailed version used to expose lead counts,
+ * storage location, admin/AI flags and notification channels, which is free
+ * reconnaissance for an attacker. Details now live behind admin auth. */
+app.get("/api/health", (_req, res) => {
+  res.json({ ok: true, service: "silveri-connect-api" });
+});
+
+app.get("/api/admin/health", requireAdmin, async (_req, res) => {
   let leads = leadCount;
   let storage = "file";
   if (typeof app.locals.countLeads === "function") {
@@ -550,7 +585,6 @@ app.get("/api/health", async (_req, res) => {
       storage = "file";
     }
   }
-  // Cheap on purpose: the demo page polls this, so it must not list keys.
   res.json({
     ok: true,
     service: "silveri-connect-api",
@@ -568,6 +602,7 @@ app.get("/api/health", async (_req, res) => {
     uptime: Math.round((Date.now() - startedAt) / 1000),
   });
 });
+
 
 /* ------------------------------------------------------------------ */
 /* Admin auth                                                          */
@@ -2179,26 +2214,133 @@ function queueToday() {
   }).format(new Date());
 }
 
-function queuePrefix(businessId) {
+function queueDayKey(businessId, day, entry) {
+  const ts = String(entry.joinedAtMs || Date.now()).padStart(15, "0");
+  return `queue/${businessId}/${day}/${ts}~${entry.id}`;
+}
+
+function queueDayPrefix(businessId, day) {
+  return `queue/${businessId}/${day}/`;
+}
+
+/* Old flat prefix: queue/<businessId>~<ms>~<id>. It forced every 3-second poll
+ * to list the store's entire history. Kept only so entries saved before this
+ * release still show up; they are migrated on first read. */
+function queueLegacyPrefix(businessId) {
   return `queue/${businessId}~`;
 }
 
+function queueLegacyKey(businessId, entry) {
+  const ts = String(entry.joinedAtMs || Date.now()).padStart(15, "0");
+  return `${queueLegacyPrefix(businessId)}${ts}~${entry.id}`;
+}
+
+function queueDayBefore(day, daysAgo) {
+  const [year, month, date] = day.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, date));
+  value.setUTCDate(value.getUTCDate() - daysAgo);
+  return value.toISOString().slice(0, 10);
+}
+
+/* Queue rows are only useful for the current day. Keep 30 days for abuse
+ * questions, then remove that day's folder. Runs at most every 6 hours per
+ * server instance so the polling path stays cheap. */
+const QUEUE_RETENTION_DAYS = 30;
+const queueSweptAt = new Map();
+
+async function pruneOldQueue(businessId) {
+  const now = Date.now();
+  if (now - (queueSweptAt.get(businessId) || 0) < 6 * 60 * 60 * 1000) return;
+  queueSweptAt.set(businessId, now);
+  const cutoff = queueDayBefore(queueToday(), QUEUE_RETENTION_DAYS);
+  // One listing per store per 6 hours; every day folder older than the cutoff
+  // goes, so a server that was offline for a week does not leave orphans.
+  for (const key of await dbList(`queue/${businessId}/`)) {
+    const day = key.slice(`queue/${businessId}/`.length, `queue/${businessId}/`.length + 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day >= cutoff) continue;
+    // eslint-disable-next-line no-await-in-loop
+    await dbDel(key);
+  }
+}
+
 async function readQueueEntries(businessId, day = queueToday()) {
-  const keys = await dbList(queuePrefix(businessId));
+  await pruneOldQueue(businessId);
+  const seen = new Set();
   const entries = [];
-  for (const key of keys) {
+  for (const key of await dbList(queueDayPrefix(businessId, day))) {
     // eslint-disable-next-line no-await-in-loop
     const entry = await dbGet(key);
-    if (entry && entry.day === day) entries.push(entry);
+    if (!entry || entry.day !== day || seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    entries.push(entry);
   }
+
+  for (const key of await dbList(queueLegacyPrefix(businessId))) {
+    // eslint-disable-next-line no-await-in-loop
+    const entry = await dbGet(key);
+    if (!entry) {
+      // eslint-disable-next-line no-await-in-loop
+      await dbDel(key);
+      continue;
+    }
+    if (entry.day !== day) {
+      // Nothing reads previous days, so drop them instead of listing them on
+      // every poll forever.
+      // eslint-disable-next-line no-await-in-loop
+      await dbDel(key);
+      continue;
+    }
+    if (seen.has(entry.id)) {
+      // eslint-disable-next-line no-await-in-loop
+      await dbDel(key);
+      continue;
+    }
+    seen.add(entry.id);
+    entries.push(entry);
+    // eslint-disable-next-line no-await-in-loop
+    await dbSet(queueDayKey(businessId, day, entry), entry);
+    // eslint-disable-next-line no-await-in-loop
+    await dbDel(key);
+  }
+
   entries.sort((a, b) => a.token - b.token || String(a.id).localeCompare(String(b.id)));
   return entries;
 }
 
 async function saveQueueEntry(businessId, entry) {
-  const ts = String(entry.joinedAtMs || Date.now()).padStart(15, "0");
-  await dbSet(`${queuePrefix(businessId)}${ts}~${entry.id}`, entry);
+  const day = entry.day || queueToday();
+  await dbSet(queueDayKey(businessId, day, entry), { ...entry, day });
+  // Remove the pre-migration copy so the legacy prefix stays small.
+  await dbDel(queueLegacyKey(businessId, entry));
   return entry;
+}
+
+/* What anyone with the link may see. Token and first initial are enough for a
+ * guest to follow the line; names and phone numbers are not. */
+function publicQueueEntry(entry) {
+  if (!entry) return null;
+  const name = String(entry.name || "").trim();
+  return {
+    token: entry.token,
+    nameInitial: name ? name.slice(0, 1).toUpperCase() : "",
+    status: entry.status,
+    calledAt: entry.calledAt || null,
+  };
+}
+
+/* The guest's own token may include its id (needed to poll and leave) but never
+ * a phone number or another guest's id. */
+function ownQueueEntry(entry) {
+  if (!entry) return null;
+  return {
+    id: entry.id,
+    token: entry.token,
+    name: entry.name || "",
+    status: entry.status,
+    joinedAt: entry.joinedAt,
+    calledAt: entry.calledAt || null,
+    day: entry.day,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -2276,14 +2418,14 @@ function queueSnapshot(business, entries, entryId) {
     day: queueToday(),
     open: business.queue?.open !== false,
     otp: { required: otpRequired(), mode: queueOtpMode() },
-    current,
+    current: publicQueueEntry(current),
     waiting: waitingList.length,
     total: entries.length,
-    entry: mine,
+    entry: ownQueueEntry(mine),
     ahead,
     avgServiceMin: avg,
     estimateMin: avg > 0 && mine?.status === "waiting" ? ahead * avg : null,
-    previous,
+    previous: previous.map(publicQueueEntry),
   };
 }
 
@@ -2598,8 +2740,8 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
     res.status(404).json({ error: "That token is no longer in the queue." });
     return;
   }
-  const ts = String(entry.joinedAtMs || Date.now()).padStart(15, "0");
-  await dbDel(`${queuePrefix(business.id)}${ts}~${entry.id}`);
+  await dbDel(queueDayKey(business.id, entry.day || queueToday(), entry));
+  await dbDel(queueLegacyKey(business.id, entry));
 
   const customerId =
     typeof req.body?.customerId === "string" ? req.body.customerId.trim() : "";
@@ -2653,6 +2795,53 @@ app.get("/api/owner/queue", async (req, res) => {
 function findQueueEntry(entries, id) {
   return entries.find((entry) => entry.id === id) ?? null;
 }
+
+const queueWalkInSchema = z.object({
+  name: z.string().trim().min(1, "Enter the guest's name.").max(60),
+  phone: z.string().trim().max(18).optional().default(""),
+});
+
+/* Staff can add someone who walked in without a phone or an OTP. Name is
+ * required (the counter needs to call them); phone stays optional. */
+app.post("/api/owner/queue/add", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  if (!business.modules.queue) {
+    res.status(404).json({ error: "This business does not have a queue." });
+    return;
+  }
+  const parsed = queueWalkInSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter the guest's name to add a walk-in." });
+    return;
+  }
+  const entries = await readQueueEntries(business.id);
+  const token = entries.reduce((max, entry) => Math.max(max, Number(entry.token) || 0), 0) + 1;
+  const now = Date.now();
+  const phone = queuePhone(parsed.data.phone);
+  const entry = {
+    id: `qe_${randomBytes(5).toString("hex")}`,
+    token,
+    name: parsed.data.name,
+    phone: phone.length >= 10 ? phone : "",
+    status: "waiting",
+    joinedAt: new Date(now).toISOString(),
+    joinedAtMs: now,
+    calledAt: null,
+    day: queueToday(),
+    source: "walkin",
+  };
+  await saveQueueEntry(business.id, entry);
+  const after = await readQueueEntries(business.id);
+  res.status(201).json({
+    entry,
+    current: after.find((item) => item.status === "serving") ?? null,
+    waiting: after.filter((item) => item.status === "waiting"),
+  });
+});
 
 app.post("/api/owner/queue/next", async (req, res) => {
   const business = await resolveOwnerBusiness(req);
@@ -2724,7 +2913,10 @@ app.post("/api/owner/queue/reset", async (req, res) => {
     res.status(401).json({ error: "Missing or invalid access token." });
     return;
   }
-  const keys = await dbList(queuePrefix(business.id));
+  const keys = [
+    ...(await dbList(queueDayPrefix(business.id, queueToday()))),
+    ...(await dbList(queueLegacyPrefix(business.id))),
+  ];
   for (const key of keys) await dbDel(key);
   res.json({ ok: true, removed: keys.length, day: queueToday() });
 });

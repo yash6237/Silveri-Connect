@@ -9,6 +9,30 @@ type Entry = {
 
 const ADDED: Entry[] = [
   {
+    title: "The public queue page no longer shows anyone's phone number",
+    body: "Anyone with a queue link used to receive the full name and phone number of the guest being served and of everyone called before. Now the public page says Token 12 · A. — a token and the first initial — and the owner console keeps the name and number staff actually need. Your own token still shows your details, never someone else's. Queue rows are filed per day, so each three-second refresh reads today's handful of rows instead of the store's whole history, and rows older than 30 days are removed automatically.",
+  },
+  {
+    title: "Staff can add a walk-in from the counter",
+    body: "The owner queue console has an Add walk-in form: type a name, leave the phone blank if the guest would rather not share it, and the guest gets the next token in line. No OTP, no app — the person is standing in front of you.",
+  },
+  {
+    title: "The health endpoint now says only whether the site is up",
+    body: "/api/health used to publish the storage driver, whether an admin password or AI key was configured, the OTP mode and the active notification channels — a useful map for anyone probing the site. It now returns { ok, service }. The same detail is available to a logged-in admin at /api/admin/health.",
+  },
+  {
+    title: "Review, menu and queue links load in a fraction of the time",
+    body: "Every page path used to download the landing page's 3D orb along with React, about 1 MB of JavaScript before a guest could tap a star. The landing page is now its own lazy chunk, so a QR scan loads roughly 5 kB of app code plus React and only the screen it needs. The orb itself is fetched only when the landing page reaches it.",
+  },
+  {
+    title: "Security headers, tightened",
+    body: "Every response now carries a Content-Security-Policy that allows scripts and styles from this site only, the old X-XSS-Protection header (ignored by modern browsers) is gone, and the API refuses to boot on a hosted deploy if the auth secret or admin password is missing or still the public default.",
+  },
+  {
+    title: "The website's numbers now describe the product, not imaginary customers",
+    body: "The 500+ businesses, 10K+ interactions and 4.8 average-rating widgets are replaced by facts you can check on the site: no app for guests, three live modules, one tap to rate or join. The invented owner testimonials are now clearly labelled example workflows, the unused social links are gone, and the review product is described as what it is — an optional private feedback inbox with no review gating.",
+  },
+  {
     title: "Every outlet link previews properly now",
     body: "Each review, menu, queue and brand page rewrites its own title, description, canonical URL and Open Graph tags, so a QR or a WhatsApp forward shows the outlet's real name and score before the site even opens. Real guest ratings are published as structured data for search engines; sample demo scores are not, and admin and owner consoles are marked noindex. A Share button uses the phone's own share sheet, with copy-link as the fallback. The sitemap at /sitemap.xml is now built from the live store list, so every outlet's link is in it as soon as it is created.",
   },
@@ -90,7 +114,7 @@ const ADDED: Entry[] = [
   },
   {
     title: "A health endpoint and our own deploy script",
-    body: "/api/health reports storage, admin, AI, OTP mode and active notification channels. scripts/deploy.mjs tries a production deploy first, then falls back to a draft and promotes it, so the site still updates when credits run out.",
+    body: "/api/health answers with a bare ok flag now; the full picture — storage, admin, AI, OTP mode and channels — lives behind admin login at /api/admin/health. scripts/deploy.mjs tries a production deploy first, then falls back to a draft and promotes it, so the site still updates when credits run out.",
   },
 ];
 
@@ -124,7 +148,7 @@ const CHANGED: Entry[] = [
   },
   {
     title: "Queue OTP is mode-driven",
-    body: "QUEUE_OTP_MODE=auto means verification switches on by itself the day an SMS or WhatsApp provider exists. off, dev (the code comes back in the response), sms, whatsapp and any all work. Production currently has an SMS provider active.",
+    body: "QUEUE_OTP_MODE=auto switches verification on by itself the day an SMS or WhatsApp provider exists. off, dev (the code comes back in the response), sms, whatsapp and any all work. With no provider configured today the queue runs without a code, and adding keys flips it on without a code change.",
   },
   {
     title: "How deploys happen",
@@ -231,13 +255,13 @@ export function ChangelogPage() {
           replaced, and what&apos;s still pending, all in one place — one cycle, no fluff.
         </p>
         <div className="mt-4 flex flex-wrap gap-1.5 text-[10.5px] font-medium text-silver-500">
-          {["2f3a450", "e602625", "d71cf50", "ac892bf", "2ad22a4", "55e6a8b"].map((hash) => (
-            <code
-              key={hash}
+          {["Updated 10 Dec 2026"].map((label) => (
+            <span
+              key={label}
               className="rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-1 text-silver-400"
             >
-              {hash}
-            </code>
+              {label}
+            </span>
           ))}
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { ArrowRight, BadgeCheck, Play, QrCode, Search, Star } from "lucide-react";
+import { ArrowRight, BadgeCheck, Play, QrCode, Search } from "lucide-react";
 import { Btn, Reveal } from "./ui";
 import { SilverOrb } from "./SilverOrb";
 
@@ -30,7 +30,7 @@ export function Hero() {
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/[0.08] px-3.5 text-[11.5px] font-semibold text-amber-200 transition hover:border-amber-500/40 hover:bg-amber-500/[0.12]"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-                New · TapQueue now with SMS alerts
+                Live · TapQueue shows a real token and position
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             </Reveal>
@@ -105,22 +105,22 @@ export function Hero() {
                     ))}
                   </div>
                   <div>
-                    <div className="text-sm font-semibold text-white">500+ businesses</div>
-                    <div className="text-xs text-silver-500">growing with Silveri</div>
+                    <div className="text-sm font-semibold text-white">No app needed</div>
+                    <div className="text-xs text-silver-500">guests scan and go</div>
                   </div>
                 </div>
 
                 <div className="hidden h-8 w-px bg-white/10 sm:block" aria-hidden="true" />
 
                 <div className="flex items-center gap-2">
-                  <div className="flex text-amber-400" aria-hidden="true">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <Star key={i} className="h-3.5 w-3.5 fill-current" />
+                  <div className="flex text-emerald-300" aria-hidden="true">
+                    {Array.from({ length: 3 }).map((_, i) => (
+                      <BadgeCheck key={i} className="h-3.5 w-3.5" />
                     ))}
                   </div>
                   <div>
-                    <div className="text-sm font-semibold text-white">4.8 average</div>
-                    <div className="text-xs text-silver-500">customer rating</div>
+                    <div className="text-sm font-semibold text-white">3 live modules</div>
+                    <div className="text-xs text-silver-500">reviews, menu, queue</div>
                   </div>
                 </div>
               </div>
@@ -147,11 +147,11 @@ export function Hero() {
 
               <div className="absolute left-1 top-6 hidden rounded-xl border border-white/10 bg-ink-800/80 px-3 py-2 shadow-glow backdrop-blur sm:block">
                 <div className="text-[10px] uppercase tracking-widest text-silver-500">
-                  Live today
+                  Try it now
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-white">
-                  <Star className="h-3.5 w-3.5 fill-current text-amber-400" aria-hidden="true" />
-                  4.8 rating
+                  <BadgeCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  Demo store
                 </div>
               </div>
 

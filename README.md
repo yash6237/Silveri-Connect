@@ -132,7 +132,14 @@ The first time the SQLite driver opens an empty database and finds the old
 - Turn alerts go to every channel listed in `QUEUE_NOTIFY_CHANNEL`
   (`webhook,telegram,sms,whatsapp` or `all`). With no list set, only webhook and
   Telegram fire, so adding SMS keys never starts spending by surprise.
-- `/api/health` reports the active OTP mode and notification channels.
+- `/api/health` answers `{ ok, service }` only. The full detail (storage driver,
+  DB path, OTP mode, notification channels, uptime) is admin-only:
+  `GET /api/admin/health` with a bearer token.
+- The public queue page returns tokens and first initials, never names or phone
+  numbers. Owner routes keep the full entry so staff can call the right guest.
+- Queue rows are stored per day (`queue/<business>/<YYYY-MM-DD>/...`) and rows
+  older than 30 days are pruned on read. Walk-ins can be added by staff with
+  `POST /api/owner/queue/add` (name required, phone optional).
 
 ## Notes
 

@@ -19,11 +19,6 @@ import { usePageMeta } from "../lib/meta";
 type Health = {
   ok?: boolean;
   service?: string;
-  storage?: string;
-  adminConfigured?: boolean;
-  aiConfigured?: boolean;
-  queueOtp?: string;
-  queueNotifications?: string[];
 };
 
 type DemoCard = {
@@ -98,18 +93,11 @@ const DEMOS: DemoCard[] = [
     title: "Health endpoint",
     href: "/api/health",
     icon: Activity,
-    body: "The raw JSON behind the status strip below — storage, OTP mode and notification channels.",
+    body: "The raw JSON behind the status strip below — just an ok flag now; storage and channel details stay behind the admin login.",
     tag: "JSON",
     demo: false,
   },
 ];
-
-const CHANNEL_LABEL: Record<string, string> = {
-  sms: "SMS",
-  whatsapp: "WhatsApp",
-  webhook: "Webhook",
-  telegram: "Telegram",
-};
 
 function StatusPill({ label, ok }: { label: string; ok: boolean }) {
   return (
@@ -152,8 +140,6 @@ export function DemoHubPage() {
     };
   }, []);
 
-  const channels = health?.queueNotifications ?? [];
-
   return (
     <ProductShell maxWidth="max-w-4xl" label="Live demo">
       <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-6">
@@ -174,18 +160,7 @@ export function DemoHubPage() {
           ) : health ? (
             <>
               <StatusPill label={`API ${health.ok ? "ok" : "down"}`} ok={Boolean(health.ok)} />
-              <StatusPill label={`Storage: ${health.storage || "?"}`} ok={Boolean(health.storage)} />
-              <StatusPill label="Admin" ok={Boolean(health.adminConfigured)} />
-              <StatusPill label="AI" ok={Boolean(health.aiConfigured)} />
-              <StatusPill label={`OTP: ${health.queueOtp || "?"}`} ok={(health.queueOtp || "off") !== "off"} />
-              <StatusPill
-                label={
-                  channels.length
-                    ? `Alerts: ${channels.map((c) => CHANNEL_LABEL[c] || c).join(", ")}`
-                    : "Alerts: off"
-                }
-                ok={channels.length > 0}
-              />
+              <StatusPill label="Demo mode: nothing saved" ok />
             </>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-[11px] text-silver-500">
@@ -265,7 +240,8 @@ export function DemoHubPage() {
         </div>
         <p className="mt-3 flex items-center gap-1.5 text-[11px] text-silver-500">
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
-          Live channels show in the status strip above, straight from /api/health.
+          Example alert text. The demo never sends it; live stores send turn alerts once an SMS,
+          WhatsApp, Telegram or webhook channel is configured.
         </p>
       </section>
 

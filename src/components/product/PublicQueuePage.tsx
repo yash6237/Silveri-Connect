@@ -20,7 +20,7 @@ import {
   joinQueue,
   leaveQueue,
   sendQueueOtp,
-  type QueueEntry,
+  type PublicQueueEntry,
   type QueueSnapshot,
 } from "../../lib/app-api";
 import { rememberStore, storePlace } from "../../lib/store";
@@ -61,11 +61,12 @@ function Token({ value, label }: { value: number; label: string }) {
   );
 }
 
-function EntryRow({ entry, tone }: { entry: QueueEntry; tone: string }) {
+function EntryRow({ entry, tone }: { entry: PublicQueueEntry; tone: string }) {
   return (
     <li className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-ink-950/40 px-2.5 py-1.5">
       <span className="truncate text-[11.5px] text-silver-300">
-        Token {entry.token} · {entry.name || "Guest"}
+        Token {entry.token}
+        {entry.nameInitial ? ` · ${entry.nameInitial}.` : " · Guest"}
       </span>
       <span className={clsx("shrink-0 text-[10px] font-semibold uppercase tracking-wide", tone)}>
         {entry.status}
@@ -664,7 +665,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
             </p>
             <ul className="mt-2 space-y-1">
               {snapshot.previous.slice(0, 4).map((item) => (
-                <EntryRow key={item.id} entry={item} tone="text-emerald-300" />
+                <EntryRow key={`${item.token}-${item.status}`} entry={item} tone="text-emerald-300" />
               ))}
             </ul>
           </div>

@@ -35,7 +35,7 @@ const plans: Plan[] = [
     cta: "Start 14-day trial",
     featured: true,
     features: [
-      "AI reviews + smart filter",
+      "AI review help + private feedback",
       "QR menu with WhatsApp orders",
       "Digital loyalty cards",
       "TapQueue or appointments",

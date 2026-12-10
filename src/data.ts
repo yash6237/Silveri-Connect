@@ -3,10 +3,8 @@ import {
   Bot,
   Briefcase,
   CalendarCheck,
-  Facebook,
   Gift,
   Globe,
-  Instagram,
   IdCard,
   ListOrdered,
   Lock,
@@ -25,7 +23,6 @@ import {
   TrendingUp,
   UtensilsCrossed,
   Wallet,
-  Youtube,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -80,16 +77,16 @@ export const products: Product[] = [
   },
   {
     id: "smart-review",
-    name: "Smart Review Filter",
-    tagline: "Good feedback goes public. Rough feedback reaches you first.",
+    name: "Private Feedback Inbox",
+    tagline: "A rough visit can reach you quietly — without blocking anyone's review.",
     description:
-      "The rating decides the route: 4–5★ guests get help posting publicly, while 1–2★ notes land in your private inbox so you can fix things quietly.",
-    price: "₹699 one-time",
-    badge: "Rating shield",
+      "Every rating can still be posted wherever the guest wants. If they would rather tell you directly, they can send a private note that only you see. No review gating, no hidden stars.",
+    price: "Included",
+    badge: "Owner inbox",
     badgeTone: "green",
     category: "Reviews",
     icon: ShieldCheck,
-    features: ["Sentiment routing", "Private feedback inbox", "Protects your rating"],
+    features: ["Optional private note", "Owner-only inbox", "No gated reviews"],
     mockup: "filter",
   },
   {
@@ -265,11 +262,11 @@ export const goals: Goal[] = [
 ];
 
 export const stats = [
-  { value: "500+", label: "Businesses connected" },
-  { value: "10K+", label: "Customer interactions" },
-  { value: "4.8★", label: "Average rating" },
-  { value: "24/7", label: "Digital presence" },
-  { value: "10+", label: "Digital tools" },
+  { value: "0", label: "Apps for guests" },
+  { value: "3", label: "Live modules" },
+  { value: "1 tap", label: "To rate or join" },
+  { value: "100%", label: "Links shareable" },
+  { value: "Demo", label: "Try before you buy" },
 ];
 
 export type JourneyStep = {
@@ -336,7 +333,7 @@ export const industries: Industry[] = [
     summary:
       "Menus, reviews and queue tokens that keep tables moving and guests coming back.",
     tools: ["QR Menu", "Reviews", "TapQueue", "Loyalty"],
-    metric: { value: "+23%", label: "repeat visits" },
+    metric: { value: "Token", label: "live queue" },
     mockup: "menu",
   },
   {
@@ -346,7 +343,7 @@ export const industries: Industry[] = [
     summary:
       "Let clients book their own slot and reward the ones who return.",
     tools: ["Appointments", "Loyalty", "Reviews"],
-    metric: { value: "-34%", label: "no-shows" },
+    metric: { value: "QR", label: "guest check-in" },
     mockup: "appointment",
   },
   {
@@ -356,7 +353,7 @@ export const industries: Industry[] = [
     summary:
       "Digital tokens keep the waiting room calm, while your profile builds trust.",
     tools: ["TapQueue", "Profile", "Reviews"],
-    metric: { value: "2.1x", label: "quieter waiting room" },
+    metric: { value: "Live", label: "waiting count" },
     mockup: "queue",
   },
   {
@@ -366,7 +363,7 @@ export const industries: Industry[] = [
     summary:
       "Turn every counter and carry bag into a reason for the next visit.",
     tools: ["Loyalty", "Reviews", "NFC Cards"],
-    metric: { value: "+18%", label: "repeat customers" },
+    metric: { value: "1 link", label: "per outlet" },
     mockup: "loyalty",
   },
   {
@@ -480,7 +477,7 @@ export const faqs: FAQ[] = [
 
 export const marqueeTools = [
   "AI Review Assistant",
-  "Smart Review Filter",
+  "Private Feedback Inbox",
   "QR Digital Menu",
   "Digital Loyalty",
   "TapQueue",
@@ -498,10 +495,4 @@ export const navLinks = [
   { label: "Review QR", href: "#review-studio" },
   { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
-];
-
-export const socialLinks = [
-  { label: "Instagram", href: "https://instagram.com", icon: Instagram },
-  { label: "Facebook", href: "https://facebook.com", icon: Facebook },
-  { label: "YouTube", href: "https://youtube.com", icon: Youtube },
 ];

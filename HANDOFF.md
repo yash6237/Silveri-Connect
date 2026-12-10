@@ -18,7 +18,7 @@ three customer-facing tools:
 | ------- | ------------- | ------------ |
 | QR reviews | `/review/:slug` | Guest taps a star rating, gets an editable draft. 1–2★ stays private; 3–5★ opens the Google review page with the draft copied. |
 | QR menu | `/menu/:slug` | Owner-managed sections and items, read-only mobile page. |
-| Salon queue | `/queue/:slug` | Guest verifies a phone with a one-time code, gets a token and a live position; owner calls next / skip / done. |
+| Salon queue | `/queue/:slug` | Guest joins with a name (a one-time code is added automatically once an SMS/WhatsApp provider is configured), gets a token and a live position; owner calls next / skip / done, and can add walk-ins without a phone number. The public page shows token + first initial only. |
 
 Chains are first-class: a brand has many stores, each store has its own
 `storeCode`, its own rating, menu and queue, but one shared owner login.
@@ -125,7 +125,7 @@ Key families inside the store:
 | `ev/<businessId>~<ms>~<type>~<rating>~<qrId>~<rand>` | Append-only events: `scan`, `rate`, `select`, `push`, `private` |
 | `fb/<businessId>~<ms>~<rand>` | Private 1–2★ feedback |
 | `media/<imageId>` | Menu photos |
-| `queue/<businessId>~<paddedMs>~<entryId>` | Queue entries for today (IST by default) |
+| `queue/<businessId>/<YYYY-MM-DD>/<paddedMs>~<entryId>` | Queue entries for that day (IST by default). Rows older than 30 days are pruned on the next read. Pre-release flat keys `queue/<businessId>~<paddedMs>~<entryId>` are still read once and moved here. |
 | `pool/<id>` | Short QR code → target URL |
 
 Counts are never read-modify-written on a shared document; anything countable is
@@ -263,10 +263,18 @@ Notes:
 After deploying, verify:
 
 ```
-https://silveri-connect.netlify.app/api/health      -> ok:true, storage:blobs
+https://silveri-connect.netlify.app/api/health      -> ok:true, service:silveri-connect-api
 https://silveri-connect.netlify.app/find            -> 200, English copy
 https://silveri-connect.netlify.app/b/silveri-demo-kitchen
 ```
+
+The full diagnostics (storage driver, DB path, admin/AI flags, OTP mode,
+notification channels, uptime) are admin-only now: log in, then
+`GET /api/admin/health` with the bearer token.
+
+A hosted deploy refuses to start when `AUTH_SECRET` or `ADMIN_PASSWORD` is
+missing or still the public fallback, so a 502 right after deploy means an env
+var is wrong, not that the code broke.
 
 ---
 
@@ -287,10 +295,11 @@ database or the live site. Add `--keep` to keep the temp DB for inspection.
 | `scripts/smoke/smoke-sqlite.mjs` | Drivers: one-time legacy import under concurrent reads, upsert, delete, prefix listing, `LIKE` wildcard escaping, rows on disk, timestamps |
 | `scripts/smoke/smoke-resolve.mjs` | Store resolution: `?store=` picks the right city, unknown code is 404 (no silent fallback), per-store ratings and queues, one owner login for a chain, scoped switch, private feedback isolation |
 | `scripts/smoke/smoke-search.mjs` | Search + ratings: brand store counts, aggregate score, "No ratings yet", sort orders, honest empty result, demo score flag and replacement, impossible score rejected |
+| `scripts/smoke/smoke-queue.mjs` | Queue privacy: public snapshot has no phone/`phone` field/full name, own token hides the phone, owner still sees it, walk-in add (name required, phone optional), now-serving shape is exactly `token,nameInitial,status,calledAt`, public health is exactly `ok,service` |
 | `scripts/smoke/smoke-sitemap.mjs` | Sitemap: 200 + XML, outlet review/menu links present, queue-disabled outlet has no queue link, brand page listed once, no admin/owner/customer URLs, every `<loc>` absolute |
 | `scripts/smoke/smoke-mirror.mjs` | Export endpoint admin-only, paging with no gaps or duplicates, prefix filter, mirror writes every key, second run updates in place |
 
-Current state: 12 + 29 + 28 + 14 + 19 checks, all passing.
+Current state: 12 + 29 + 28 + 21 + 14 + 19 checks, all passing.
 
 ---
 
@@ -347,11 +356,22 @@ Never print, echo, or commit these values.
    the console code page can mangle `—` / `₹`.
 5. **The demo chain has no owner login.** Use `/admin` for it; `pvg-college-cafe`
    has an owner account but only one store.
-6. **`/api/health` is cheap on purpose** — the demo page polls it, so it reports
-   the driver without listing keys.
-7. **Public writes are rate limited**; admin/owner routes need a signed token.
-8. **Google compliance:** the review draft is always editable and never
+6. **`/api/health` is deliberately boring** — it returns `{ ok, service }` and
+   nothing else. Probes do not need the driver, the DB path or which keys are
+   configured. Full detail lives at `/api/admin/health` behind the admin token.
+7. **The public queue page is a public page.** It may show a token, a first
+   initial, a status and a count — never a full name, a phone number or another
+   guest's entry id. `queueSnapshot()` maps every entry through
+   `publicQueueEntry()`; only the requesting guest's own token goes through
+   `ownQueueEntry()`, which still has no phone.
+8. **Public writes are rate limited**; admin/owner routes need a signed token.
+9. **Google compliance:** the review draft is always editable and never
    auto-posted.
+10. **Route-level code splitting is load-bearing.** `src/App.tsx` lazy-loads
+    every page and `src/components/LandingPage.tsx` owns the marketing sections.
+    If a QR-page component starts importing something from the landing page,
+    the 3D orb (~890 kB) comes back for every guest. Keep shared helpers in
+    `src/lib/`.
 
 ---
 

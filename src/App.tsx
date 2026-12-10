@@ -1,40 +1,64 @@
-import { useEffect, useState } from "react";
-import { motion, useScroll, useSpring } from "framer-motion";
-import { AmbientBackground } from "./components/AmbientBackground";
-import { Nav } from "./components/Nav";
-import { Hero } from "./components/Hero";
-import { ProofBar } from "./components/ProofBar";
-import { Goals } from "./components/Goals";
-import { Products } from "./components/Products";
-import { Journey } from "./components/Journey";
-import { Industries } from "./components/Industries";
-import { WhyUs } from "./components/WhyUs";
-import { Testimonials } from "./components/Testimonials";
-import { NFCShowcase } from "./components/NFCShowcase";
-import { Pricing } from "./components/Pricing";
-import { AboutStrip } from "./components/AboutStrip";
-import { FAQ } from "./components/FAQ";
-import { StartCTA } from "./components/StartCTA";
-import { Footer } from "./components/Footer";
-import { MobileNav } from "./components/MobileNav";
-import { ReviewStudio } from "./components/ReviewStudio";
-import { DemoShowcase } from "./components/DemoShowcase";
-import { ReviewPage } from "./components/ReviewPage";
-import { ChangelogPage } from "./components/ChangelogPage";
-import { DemoHubPage } from "./components/DemoHubPage";
-import { NotFoundPage } from "./components/NotFoundPage";
-import { AdminPage } from "./components/product/AdminPage";
-import { OwnerPage } from "./components/product/OwnerPage";
-import { OwnerLoginPage } from "./components/product/OwnerLoginPage";
-import { PublicReviewPage } from "./components/product/PublicReviewPage";
-import { PublicMenuPage } from "./components/product/PublicMenuPage";
-import { PublicQueuePage } from "./components/product/PublicQueuePage";
-import { BrandFinderPage } from "./components/product/BrandFinderPage";
-import { FindPage } from "./components/product/FindPage";
-import { ShortLinkPage } from "./components/product/ShortLinkPage";
-import { CustomerPage } from "./components/product/CustomerPage";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { parseRoute } from "./lib/routes";
 import { parseReviewConfig } from "./lib/review";
+
+/* Route-level code splitting: a guest scanning a QR gets the review, menu or
+ * queue chunk plus React, not the landing page and its 3D orb. */
+const LandingPage = lazy(() => import("./components/LandingPage"));
+const ReviewPage = lazy(() =>
+  import("./components/ReviewPage").then((module) => ({ default: module.ReviewPage }))
+);
+const ChangelogPage = lazy(() =>
+  import("./components/ChangelogPage").then((module) => ({ default: module.ChangelogPage }))
+);
+const DemoHubPage = lazy(() =>
+  import("./components/DemoHubPage").then((module) => ({ default: module.DemoHubPage }))
+);
+const NotFoundPage = lazy(() =>
+  import("./components/NotFoundPage").then((module) => ({ default: module.NotFoundPage }))
+);
+const AdminPage = lazy(() =>
+  import("./components/product/AdminPage").then((module) => ({ default: module.AdminPage }))
+);
+const OwnerPage = lazy(() =>
+  import("./components/product/OwnerPage").then((module) => ({ default: module.OwnerPage }))
+);
+const OwnerLoginPage = lazy(() =>
+  import("./components/product/OwnerLoginPage").then((module) => ({
+    default: module.OwnerLoginPage,
+  }))
+);
+const PublicReviewPage = lazy(() =>
+  import("./components/product/PublicReviewPage").then((module) => ({
+    default: module.PublicReviewPage,
+  }))
+);
+const PublicMenuPage = lazy(() =>
+  import("./components/product/PublicMenuPage").then((module) => ({
+    default: module.PublicMenuPage,
+  }))
+);
+const PublicQueuePage = lazy(() =>
+  import("./components/product/PublicQueuePage").then((module) => ({
+    default: module.PublicQueuePage,
+  }))
+);
+const BrandFinderPage = lazy(() =>
+  import("./components/product/BrandFinderPage").then((module) => ({
+    default: module.BrandFinderPage,
+  }))
+);
+const FindPage = lazy(() =>
+  import("./components/product/FindPage").then((module) => ({ default: module.FindPage }))
+);
+const ShortLinkPage = lazy(() =>
+  import("./components/product/ShortLinkPage").then((module) => ({
+    default: module.ShortLinkPage,
+  }))
+);
+const CustomerPage = lazy(() =>
+  import("./components/product/CustomerPage").then((module) => ({ default: module.CustomerPage }))
+);
 
 /** Old printed/demo QRs point at #review?b=Silveri+Demo…; send them to the real
  * demo page so they get the current flow (and the 1-2 star popup). */
@@ -49,19 +73,18 @@ function LegacyDemoRedirect() {
   );
 }
 
-function ScrollProgress() {
-  const { scrollYProgress } = useScroll();
-  const scaleX = useSpring(scrollYProgress, {
-    stiffness: 120,
-    damping: 30,
-    restDelta: 0.001,
-  });
+function RouteLoading() {
   return (
-    <motion.div
-      aria-hidden="true"
-      style={{ scaleX }}
-      className="fixed inset-x-0 top-0 z-[60] h-0.5 origin-left bg-gradient-to-r from-amber-600 via-amber-400 to-silver-200"
-    />
+    <div
+      className="grid min-h-screen place-items-center bg-ink-950 px-4 text-center"
+      role="status"
+      aria-live="polite"
+    >
+      <div>
+        <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/10 border-t-amber-400" />
+        <p className="mt-3 text-[12px] text-silver-500">Loading…</p>
+      </div>
+    </div>
   );
 }
 
@@ -83,25 +106,23 @@ export default function App() {
   }, []);
 
   const route = parseRoute(location.pathname, location.hash);
+  let page: ReactNode;
 
   if (route.name === "legacy-review") {
     const legacyConfig = parseReviewConfig(location.hash);
-    if (/silveri\s*demo/i.test(legacyConfig.business)) {
-      return <LegacyDemoRedirect />;
-    }
-    return <ReviewPage initialHash={location.hash} />;
-  }
-  if (route.name === "admin") {
-    return <AdminPage />;
-  }
-  if (route.name === "owner-login") {
-    return <OwnerLoginPage />;
-  }
-  if (route.name === "owner") {
-    return <OwnerPage token={route.token} />;
-  }
-  if (route.name === "review") {
-    return (
+    page = /silveri\s*demo/i.test(legacyConfig.business) ? (
+      <LegacyDemoRedirect />
+    ) : (
+      <ReviewPage initialHash={location.hash} />
+    );
+  } else if (route.name === "admin") {
+    page = <AdminPage />;
+  } else if (route.name === "owner-login") {
+    page = <OwnerLoginPage />;
+  } else if (route.name === "owner") {
+    page = <OwnerPage token={route.token} />;
+  } else if (route.name === "review") {
+    page = (
       <PublicReviewPage
         slug={route.slug}
         qrId={route.qrId}
@@ -109,74 +130,42 @@ export default function App() {
         storeCode={route.storeCode}
       />
     );
-  }
-  if (route.name === "menu") {
-    return <PublicMenuPage slug={route.slug} />;
-  }
-  if (route.name === "queue") {
-    return <PublicQueuePage slug={route.slug} />;
-  }
-  if (route.name === "store") {
-    if (route.purpose === "menu") return <PublicMenuPage slug={route.code} />;
-    if (route.purpose === "queue") return <PublicQueuePage slug={route.code} />;
-    return <PublicReviewPage slug={route.code} qrId="" restaurantId="" storeCode={route.code} />;
-  }
-  if (route.name === "short") {
-    return <ShortLinkPage code={route.code} />;
-  }
-  if (route.name === "brand") {
-    return (
+  } else if (route.name === "menu") {
+    page = <PublicMenuPage slug={route.slug} />;
+  } else if (route.name === "queue") {
+    page = <PublicQueuePage slug={route.slug} />;
+  } else if (route.name === "store") {
+    page =
+      route.purpose === "menu" ? (
+        <PublicMenuPage slug={route.code} />
+      ) : route.purpose === "queue" ? (
+        <PublicQueuePage slug={route.code} />
+      ) : (
+        <PublicReviewPage slug={route.code} qrId="" restaurantId="" storeCode={route.code} />
+      );
+  } else if (route.name === "short") {
+    page = <ShortLinkPage code={route.code} />;
+  } else if (route.name === "brand") {
+    page = (
       <BrandFinderPage
         brandId={route.brandId}
         purpose={route.purpose}
         currentStoreCode={route.storeCode}
       />
     );
-  }
-  if (route.name === "customer") {
-    return <CustomerPage id={route.id} />;
-  }
-  if (route.name === "changelog") {
-    return <ChangelogPage />;
-  }
-  if (route.name === "demo") {
-    return <DemoHubPage />;
-  }
-  if (route.name === "find") {
-    return <FindPage initialQuery={route.query} initialSort={route.sort} />;
-  }
-  if (route.name === "not-found") {
-    return <NotFoundPage />;
+  } else if (route.name === "customer") {
+    page = <CustomerPage id={route.id} />;
+  } else if (route.name === "changelog") {
+    page = <ChangelogPage />;
+  } else if (route.name === "demo") {
+    page = <DemoHubPage />;
+  } else if (route.name === "find") {
+    page = <FindPage initialQuery={route.query} initialSort={route.sort} />;
+  } else if (route.name === "not-found") {
+    page = <NotFoundPage />;
+  } else {
+    page = <LandingPage />;
   }
 
-  return (
-    <div className="relative min-h-screen overflow-x-hidden pb-24 md:pb-0">
-      <ScrollProgress />
-
-      <AmbientBackground />
-
-      <Nav />
-
-      <main id="main-content">
-        <Hero />
-        <ProofBar />
-        <Goals />
-        <Products />
-        <Journey />
-        <Industries />
-        <WhyUs />
-        <Testimonials />
-        <NFCShowcase />
-        <Pricing />
-        <AboutStrip />
-        <FAQ />
-        <DemoShowcase />
-        <ReviewStudio />
-        <StartCTA />
-      </main>
-
-      <Footer />
-      <MobileNav />
-    </div>
-  );
+  return <Suspense fallback={<RouteLoading />}>{page}</Suspense>;
 }
