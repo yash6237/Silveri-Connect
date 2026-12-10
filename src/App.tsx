@@ -105,6 +105,7 @@ export default function App() {
         slug={route.slug}
         qrId={route.qrId}
         restaurantId={route.restaurantId}
+        storeCode={route.storeCode}
       />
     );
   }
@@ -117,13 +118,19 @@ export default function App() {
   if (route.name === "store") {
     if (route.purpose === "menu") return <PublicMenuPage slug={route.code} />;
     if (route.purpose === "queue") return <PublicQueuePage slug={route.code} />;
-    return <PublicReviewPage slug={route.code} qrId="" restaurantId="" />;
+    return <PublicReviewPage slug={route.code} qrId="" restaurantId="" storeCode={route.code} />;
   }
   if (route.name === "short") {
     return <ShortLinkPage code={route.code} />;
   }
   if (route.name === "brand") {
-    return <BrandFinderPage brandId={route.brandId} purpose={route.purpose} />;
+    return (
+      <BrandFinderPage
+        brandId={route.brandId}
+        purpose={route.purpose}
+        currentStoreCode={route.storeCode}
+      />
+    );
   }
   if (route.name === "customer") {
     return <CustomerPage id={route.id} />;

@@ -172,7 +172,7 @@ export function OwnerPage({ token }: { token: string }) {
 
   const handleCopy = async () => {
     if (!restaurant) return;
-    const ok = await copyText(publicLink(restaurant.slug));
+    const ok = await copyText(publicLink(restaurant.storeCode || restaurant.slug));
     if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
@@ -282,7 +282,7 @@ export function OwnerPage({ token }: { token: string }) {
           ) : null}
           {modules.review ? (
             <a
-              href={publicLink(restaurant.slug)}
+              href={publicLink(restaurant.storeCode || restaurant.slug)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
@@ -292,7 +292,7 @@ export function OwnerPage({ token }: { token: string }) {
           ) : null}
           {modules.menu ? (
             <a
-              href={menuLink(restaurant.slug)}
+              href={menuLink(restaurant.storeCode || restaurant.slug)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
@@ -302,7 +302,7 @@ export function OwnerPage({ token }: { token: string }) {
           ) : null}
           {modules.queue ? (
             <a
-              href={queueLink(restaurant.slug)}
+              href={queueLink(restaurant.storeCode || restaurant.slug)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"

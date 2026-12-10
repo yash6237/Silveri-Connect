@@ -44,9 +44,15 @@ export function EntriesTable({
   businesses: Restaurant[];
   showBusiness?: boolean;
 }) {
-  const names = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const business of businesses) map.set(business.id, business.name);
+  const stores = useMemo(() => {
+    const map = new Map<string, { name: string; meta: string }>();
+    for (const business of businesses) {
+      const place = [business.area, business.city].filter(Boolean).join(", ");
+      map.set(business.id, {
+        name: business.name,
+        meta: [business.storeCode, place].filter(Boolean).join(" · "),
+      });
+    }
     return map;
   }, [businesses]);
 
@@ -64,7 +70,7 @@ export function EntriesTable({
         <thead>
           <tr className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">
             <th className="px-2 py-1">When</th>
-            {showBusiness ? <th className="px-2 py-1">Business</th> : null}
+            {showBusiness ? <th className="px-2 py-1">Store</th> : null}
             <th className="px-2 py-1">Action</th>
             <th className="px-2 py-1">Rating</th>
             <th className="px-2 py-1">Picked text</th>
@@ -84,8 +90,25 @@ export function EntriesTable({
                 {formatDate(event.ts)}
               </td>
               {showBusiness ? (
-                <td className="max-w-[150px] truncate px-2 py-1.5 text-silver-200">
-                  {event.restaurantId ? names.get(event.restaurantId) ?? event.restaurantId : "—"}
+                <td className="max-w-[170px] px-2 py-1.5 text-silver-200">
+                  {event.restaurantId ? (
+                    (() => {
+                      const store = stores.get(event.restaurantId);
+                      if (!store) return event.restaurantId;
+                      return (
+                        <span className="block">
+                          <span className="block truncate">{store.name}</span>
+                          {store.meta ? (
+                            <span className="block truncate text-[9.5px] text-silver-500">
+                              {store.meta}
+                            </span>
+                          ) : null}
+                        </span>
+                      );
+                    })()
+                  ) : (
+                    "—"
+                  )}
                 </td>
               ) : null}
               <td className="whitespace-nowrap px-2 py-1.5">

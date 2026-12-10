@@ -4,12 +4,12 @@ export type AppRoute =
   | { name: "admin" }
   | { name: "owner-login" }
   | { name: "owner"; token: string }
-  | { name: "review"; slug: string; qrId: string; restaurantId: string }
+  | { name: "review"; slug: string; qrId: string; restaurantId: string; storeCode: string }
   | { name: "menu"; slug: string }
   | { name: "queue"; slug: string }
   | { name: "store"; code: string; purpose: "review" | "menu" | "queue" }
   | { name: "short"; code: string }
-  | { name: "brand"; brandId: string; purpose: "review" | "menu" | "queue" }
+  | { name: "brand"; brandId: string; purpose: "review" | "menu" | "queue"; storeCode: string }
   | { name: "customer"; id: string }
   | { name: "changelog" }
   | { name: "demo" }
@@ -79,6 +79,7 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
         slug,
         qrId: params.get("q")?.trim() ?? "",
         restaurantId: params.get("b")?.trim() ?? "",
+        storeCode: params.get("store")?.trim() ?? "",
       };
     }
     if (pathPart === "review") return { name: "legacy-review", hash };
@@ -104,6 +105,7 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
       slug: second,
       qrId: search.get("q")?.trim() || params.get("q")?.trim() || "",
       restaurantId: search.get("b")?.trim() || params.get("b")?.trim() || "",
+      storeCode: search.get("store")?.trim() || params.get("store")?.trim() || "",
     };
   }
 
@@ -122,7 +124,12 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
 
   if (first === "x" && second) return { name: "short", code: second };
   if (first === "b" && second) {
-    return { name: "brand", brandId: second, purpose: purposeFrom(search.get("purpose")) };
+    return {
+      name: "brand",
+      brandId: second,
+      purpose: purposeFrom(search.get("purpose")),
+      storeCode: search.get("store")?.trim() ?? "",
+    };
   }
   if (first === "c" && second) return { name: "customer", id: second };
 

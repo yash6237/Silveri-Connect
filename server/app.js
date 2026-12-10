@@ -690,10 +690,16 @@ async function uniqueShortCode() {
 /**
  * One printable code per QR. `/x/CODE` resolves to the right page, so a table
  * card never needs a new print when the store changes its slug.
+ *
+ * The path itself uses the stable store code (`/r`, `/m`, `/q`), not the slug,
+ * so a brand with a Pune and a Mumbai outlet always names the right one — even
+ * after a rename.
  */
 function storePageLink(business, purpose, qrId = "") {
   const page = purpose === "menu" ? "menu" : purpose === "queue" ? "queue" : "review";
-  const url = new URL(`https://silveri-connect.netlify.app/${page}/${encodeURIComponent(business.slug)}`);
+  const prefix = page === "menu" ? "m" : page === "queue" ? "q" : "r";
+  const code = business.storeCode || business.slug;
+  const url = new URL(`https://silveri-connect.netlify.app/${prefix}/${encodeURIComponent(code)}`);
   if (page === "review") url.searchParams.set("b", business.id);
   if (qrId) url.searchParams.set("q", qrId);
   const path = `${url.pathname}${url.search}`;
@@ -1262,6 +1268,75 @@ function providedRestaurantId(value) {
   return REST_ID_RE.test(id) ? id : "";
 }
 
+/**
+ * Legacy businesses were created before the storecode index existed. When one
+ * resolves through its slug, write the missing index once so later lookups are
+ * exact and stable store-code links keep working.
+ */
+async function backfillStoreCode(id) {
+  const business = await getBusiness(id);
+  const code = business?.storeCode;
+  if (!code) return;
+  if (await dbGet(`storecode/${code}`)) return;
+  await dbSet(`storecode/${code}`, id);
+}
+
+/**
+ * The business id a public write belongs to.
+ *
+ * The QR link carries `?b=<id>` and a brand link can carry
+ * `?store=<storeCode>`; either one names the exact outlet. Only when neither is
+ * present do we fall back to the slug in the URL (which may be a store code).
+ * This is what keeps a PVG Pune rating out of the PVG Mumbai counter.
+ */
+async function resolvePublicRestId(req, slug, restaurantId) {
+  const directId = providedRestaurantId(restaurantId);
+  if (directId) return directId;
+  const storeParam = String(req.query?.store ?? req.body?.store ?? "")
+    .trim()
+    .toLowerCase();
+  if (storeParam) {
+    // An explicit store is a promise: resolve code → slug (legacy docs may not
+    // have a storecode index yet) → otherwise fail. Never log against a
+    // different outlet of the same brand.
+    const byCode =
+      (await dbGetRetry(`storecode/${storeParam}`)) ||
+      (await dbGetRetry(`slug/${storeParam}`));
+    if (byCode) await backfillStoreCode(byCode);
+    return byCode;
+  }
+  return (await dbGetRetry(`slug/${slug}`)) || (await dbGetRetry(`storecode/${slug}`));
+}
+
+/**
+ * Resolve the store a public page is talking about.
+ *
+ * Priority: explicit `?store=<storeCode>` (lets one brand link name a single
+ * outlet, e.g. PVG Pune vs PVG Mumbai) → the id in the QR link (`?b=`) → the
+ * path slug or store code. A wrong city can never be picked silently because
+ * the page always renders the store it actually resolved.
+ */
+async function resolvePublicBusiness(req) {
+  const raw = String(req.query?.store || req.body?.store || "")
+    .trim()
+    .toLowerCase();
+  if (raw) {
+    // Same rule as above: a named store that no longer exists is a 404, never a
+    // quiet fallback to another outlet of the same brand. Codes written before
+    // the store model existed may only have a slug index, so check both.
+    const id =
+      (await dbGetRetry(`storecode/${raw}`)) || (await dbGetRetry(`slug/${raw}`));
+    if (!id) return null;
+    await backfillStoreCode(id);
+    return getBusiness(id);
+  }
+  const fallbackId = providedRestaurantId(req.query?.b ?? req.body?.b);
+  return (
+    (await getBusinessBySlug(req.params.slug, fallbackId)) ||
+    (fallbackId ? await getBusiness(fallbackId) : null)
+  );
+}
+
 function hasTexts(texts) {
   return ["1", "2", "3", "4", "5"].some(
     (rating) => Array.isArray(texts?.[rating]) && texts[rating].length > 0
@@ -1284,10 +1359,7 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
   // The `b` param carries the business id in every QR link. Blobs reads can lag
   // right after a business is created, so it acts as a fallback when the slug
   // mapping is not visible yet.
-  const fallbackId = providedRestaurantId(req.query.b);
-  const business =
-    (await getBusinessBySlug(req.params.slug, fallbackId)) ||
-    (fallbackId ? await getBusiness(fallbackId) : null);
+  const business = await resolvePublicBusiness(req);
   if (!business) {
     res.status(404).json({ error: "Business not found." });
     return;
@@ -1361,7 +1433,7 @@ app.get("/api/public/resolve/:code", async (req, res) => {
       code: raw,
       purpose: "store",
       store: publicStore(business),
-      url: `/review/${encodeURIComponent(business.slug)}?b=${encodeURIComponent(business.id)}`,
+      url: storePageLink(business, "review"),
       links: storeLinks(business),
     });
     return;
@@ -1497,10 +1569,10 @@ app.post("/api/events", eventLimit, async (req, res) => {
     res.status(201).json({ ok: true, demo: true });
     return;
   }
-  // The id from the QR link lets us append the event with no lookup at all, so a
-  // scan is never dropped because a read lagged behind the business creation.
-  const directId = providedRestaurantId(restaurantId);
-  const restId = directId || (await dbGetRetry(`slug/${slug}`));
+  // The id from the QR link (or an explicit ?store=code) lets us append the
+  // event with no lookup at all, so a scan is never dropped because a read
+  // lagged behind the business creation — and it lands on the right outlet.
+  const restId = await resolvePublicRestId(req, slug, restaurantId);
   if (!restId) {
     res.status(404).json({ error: "Restaurant not found." });
     return;
@@ -1551,8 +1623,7 @@ app.post("/api/feedback", eventLimit, async (req, res) => {
     res.status(201).json({ ok: true, demo: true });
     return;
   }
-  const directId = providedRestaurantId(restaurantId);
-  const restId = directId || (await dbGetRetry(`slug/${slug}`));
+  const restId = await resolvePublicRestId(req, slug, restaurantId);
   if (!restId) {
     res.status(404).json({ error: "Restaurant not found." });
     return;
@@ -1634,10 +1705,7 @@ app.get("/api/public/menu/:slug", async (req, res) => {
     });
     return;
   }
-  const fallbackId = providedRestaurantId(req.query.b);
-  const business =
-    (await getBusinessBySlug(req.params.slug, fallbackId)) ||
-    (fallbackId ? await getBusiness(fallbackId) : null);
+  const business = await resolvePublicBusiness(req);
   if (!business) {
     res.status(404).json({ error: "Business not found." });
     return;
@@ -1902,10 +1970,7 @@ app.get("/api/public/queue/:slug", async (req, res) => {
     res.json(demoQueueSnapshot(demoEntryId));
     return;
   }
-  const fallbackId = providedRestaurantId(req.query.b);
-  const business =
-    (await getBusinessBySlug(req.params.slug, fallbackId)) ||
-    (fallbackId ? await getBusiness(fallbackId) : null);
+  const business = await resolvePublicBusiness(req);
   if (!business) {
     res.status(404).json({ error: "Business not found." });
     return;
@@ -1951,7 +2016,7 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     res.json({ required: true, mode: "dev", devCode: code, channel: "demo" });
     return;
   }
-  const business = await getBusinessBySlug(req.params.slug, providedRestaurantId(req.body?.b));
+  const business = await resolvePublicBusiness(req);
   if (!business) {
     res.status(404).json({ error: "Business not found." });
     return;
@@ -2081,7 +2146,7 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     res.status(201).json({ entry: demoQueueEntry(phone, parsed.data.name) });
     return;
   }
-  const business = await getBusinessBySlug(req.params.slug, providedRestaurantId(req.body?.b));
+  const business = await resolvePublicBusiness(req);
   if (!business) {
     res.status(404).json({ error: "Business not found." });
     return;
@@ -2190,7 +2255,7 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
     res.json({ ok: true, demo: true });
     return;
   }
-  const business = await getBusinessBySlug(req.params.slug, providedRestaurantId(req.body?.b));
+  const business = await resolvePublicBusiness(req);
   if (!business) {
     res.status(404).json({ error: "Business not found." });
     return;

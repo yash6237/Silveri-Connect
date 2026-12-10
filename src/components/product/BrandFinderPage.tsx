@@ -57,12 +57,14 @@ function StoreRow({
   distance,
   nearest,
   highlighted,
+  current,
 }: {
   store: StoreInfo & { links: { review: string; menu: string; queue: string; brand: string } };
   purpose: Purpose;
   distance: number | null;
   nearest: boolean;
   highlighted: boolean;
+  current: boolean;
 }) {
   const href = store.links[purpose];
   const others = (["review", "menu", "queue"] as Purpose[]).filter((item) => {
@@ -87,6 +89,11 @@ function StoreRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="truncate text-[13px] font-semibold text-white">{store.name}</p>
+            {current ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-300">
+                You&apos;re here
+              </span>
+            ) : null}
             {nearest ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-300">
                 <Navigation className="h-2.5 w-2.5" aria-hidden="true" /> Nearest
@@ -145,9 +152,11 @@ function StoreRow({
 export function BrandFinderPage({
   brandId,
   purpose = "review",
+  currentStoreCode = "",
 }: {
   brandId: string;
   purpose?: Purpose;
+  currentStoreCode?: string;
 }) {
   const [data, setData] = useState<PublicBrandPayload | null>(null);
   const [step, setStep] = useState<"loading" | "ready" | "error">("loading");
@@ -347,7 +356,11 @@ export function BrandFinderPage({
                 purpose={purpose}
                 distance={distance}
                 nearest={nearestKm != null && distance != null && distance === nearestKm}
-                highlighted={Boolean(last && store.storeCode === last.storeCode)}
+                current={Boolean(currentStoreCode && store.storeCode === currentStoreCode)}
+                highlighted={
+                  Boolean(currentStoreCode && store.storeCode === currentStoreCode) ||
+                  Boolean(last && store.storeCode === last.storeCode)
+                }
               />
             ))}
           </ul>
@@ -372,8 +385,11 @@ export function BrandFinderPage({
 }
 
 /** Local helper so the "continue" button does not depend on the row links. */
-function storeLinkFor(store: { slug: string; id: string }, purpose: Purpose): string {
+function storeLinkFor(
+  store: { slug: string; storeCode?: string; id: string },
+  purpose: Purpose
+): string {
   const page = purpose === "review" ? "review" : purpose === "menu" ? "menu" : "queue";
-  const base = `/${page}/${encodeURIComponent(store.slug)}`;
+  const base = `/${page}/${encodeURIComponent(store.storeCode || store.slug)}`;
   return purpose === "review" && store.id ? `${base}?b=${encodeURIComponent(store.id)}` : base;
 }

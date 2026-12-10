@@ -728,7 +728,7 @@ export function AdminPage() {
                 {restaurants.map((rest) => {
                   const isOpen = rest.id === selectedId;
                   const modules = rest.modules ?? { review: true, menu: false, queue: false };
-                  const reviewBase = reviewQrLink(rest.slug, rest.id, "");
+                  const reviewBase = reviewQrLink(rest.storeCode || rest.slug, rest.id, "");
                   const purposes = [
                     modules.review ? { id: "review" as const, label: "Review" } : null,
                     modules.menu ? { id: "menu" as const, label: "Menu" } : null,
@@ -742,9 +742,10 @@ export function AdminPage() {
                   );
                   const activeQr =
                     purposeQrs.find((qr) => qr.id === activeQrId) ?? purposeQrs[0] ?? null;
-                  const activeUrl = reviewQrLink(rest.slug, rest.id, activeQr?.id ?? "");
-                  const menuUrl = menuLink(rest.slug);
-                  const queueUrl = queueLink(rest.slug);
+                  const storeRef = rest.storeCode || rest.slug;
+                  const activeUrl = reviewQrLink(storeRef, rest.id, activeQr?.id ?? "");
+                  const menuUrl = menuLink(storeRef);
+                  const queueUrl = queueLink(storeRef);
                   const own = rest.ownerToken ? ownerLink(rest.ownerToken) : "";
                   const qrValue =
                     purpose === "menu" ? menuUrl : purpose === "queue" ? queueUrl : activeUrl;

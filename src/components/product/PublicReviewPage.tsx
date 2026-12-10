@@ -22,7 +22,7 @@ import {
   type PublicRestaurant,
 } from "../../lib/app-api";
 import { getRating, RATINGS, type RatingValue } from "../../lib/review";
-import { rememberStore } from "../../lib/store";
+import { rememberStore, storePlace } from "../../lib/store";
 import { ProductShell } from "./ProductShell";
 import { StoreIdentity } from "./StoreIdentity";
 
@@ -69,10 +69,12 @@ export function PublicReviewPage({
   slug,
   qrId,
   restaurantId,
+  storeCode = "",
 }: {
   slug: string;
   qrId: string;
   restaurantId: string;
+  storeCode?: string;
 }) {
   const [step, setStep] = useState<Step>("loading");
   const [data, setData] = useState<PublicRestaurant | null>(null);
@@ -91,7 +93,7 @@ export function PublicReviewPage({
     setStep("loading");
     setError("");
     try {
-      const result = await getPublicRestaurant(slug, restaurantId);
+      const result = await getPublicRestaurant(slug, restaurantId, storeCode);
       setData(result);
       rememberStore(result.restaurant);
       setStep("flow");
@@ -106,7 +108,7 @@ export function PublicReviewPage({
       setError(err instanceof Error ? err.message : "This review page is unavailable.");
       setStep("error");
     }
-  }, [slug, qrId, restaurantId]);
+  }, [slug, qrId, restaurantId, storeCode]);
 
   useEffect(() => {
     void load();
@@ -127,6 +129,18 @@ export function PublicReviewPage({
     };
   }, [slug]);
   const business = preview?.name || data?.restaurant.name || "this business";
+  // Name the exact outlet in the thank-you, not just the chain — "PVG College
+  // Cafe · Pune" is unambiguous, "PVG College Cafe" is not.
+  const businessWithPlace = useMemo(() => {
+    if (!data) return business;
+    const bits = [
+      data.restaurant.brandName || data.restaurant.name || business,
+      storePlace(data.restaurant),
+    ]
+      .map((bit) => (bit || "").trim())
+      .filter(Boolean);
+    return [...new Set(bits)].join(" · ");
+  }, [business, data]);
   const googleUrl = preview?.google || data?.restaurant.googleUrl || "";
   const lowRating = rating === 1 || rating === 2;
 
@@ -688,7 +702,7 @@ export function PublicReviewPage({
         </div>
       ) : null}
 
-      {thankYou ? <ThankYou business={business} onClose={() => setThankYou(false)} /> : null}
+      {thankYou ? <ThankYou business={businessWithPlace} onClose={() => setThankYou(false)} /> : null}
 
       <button
         type="button"

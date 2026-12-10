@@ -13,7 +13,7 @@ const ADDED: Entry[] = [
   },
   {
     title: "A store finder instead of a guess",
-    body: "A chain link like /b/chai-point lists every outlet with its area, hours and distance when location is allowed. The page always says which store you're reviewing or queuing at — QR code, then ?store=, then the last store on this phone, then distance, then a picker. It never silently picks one for you.",
+    body: "A chain link like /b/chai-point lists every outlet with its area, hours and distance when location is allowed. The page always says which store you're reviewing or queuing at — QR code, then ?store=, then the last store on this phone, then distance, then a picker. It never silently picks one for you. Every link carries the store code (/r/pvg-pune-101), the page shows the city and the code, and the admin entries table names the store — so a Pune rating can never land on the Mumbai counter.",
   },
   {
     title: "Short QR codes that never need a reprint",

@@ -162,7 +162,7 @@ export function CustomerPage({ id }: { id: string }) {
 
                     {visit.status === "waiting" || visit.status === "serving" ? (
                       <a
-                        href={storeLink({ slug: visit.slug }, "queue")}
+                        href={storeLink({ slug: visit.slug, storeCode: visit.storeCode }, "queue")}
                         className="mt-2 inline-flex min-h-[32px] items-center rounded-lg border border-amber-500/25 bg-amber-500/[0.08] px-2.5 text-[10.5px] font-semibold text-amber-200"
                       >
                         Open live queue

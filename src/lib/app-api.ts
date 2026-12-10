@@ -555,9 +555,13 @@ export async function getOwnerRestaurant(
 
 export async function getPublicRestaurant(
   slug: string,
-  restaurantId = ""
+  restaurantId = "",
+  storeCode = ""
 ): Promise<PublicRestaurant> {
-  const query = restaurantId ? `?b=${encodeURIComponent(restaurantId)}` : "";
+  const params = new URLSearchParams();
+  if (restaurantId) params.set("b", restaurantId);
+  if (storeCode) params.set("store", storeCode);
+  const query = params.toString() ? `?${params.toString()}` : "";
   return api<PublicRestaurant>(`/public/restaurant/${encodeURIComponent(slug)}${query}`);
 }
 
@@ -854,10 +858,13 @@ export function queueLink(slug: string): string {
 
 /** One helper for all three customer pages of a store. */
 export function storeLink(
-  store: { slug: string; id?: string },
+  store: { slug: string; storeCode?: string; id?: string },
   page: "review" | "menu" | "queue"
 ): string {
-  const base = `${origin()}/${page}/${encodeURIComponent(store.slug)}`;
+  // Store codes are stable, slugs can be renamed. Prefer the code everywhere a
+  // link may be printed or shared.
+  const code = store.storeCode || store.slug;
+  const base = `${origin()}/${page}/${encodeURIComponent(code)}`;
   if (page === "review" && store.id) return `${base}?b=${encodeURIComponent(store.id)}`;
   return base;
 }
@@ -866,9 +873,18 @@ export function shortLink(code: string): string {
   return `${origin()}/x/${encodeURIComponent(code)}`;
 }
 
-export function brandLink(brandId: string, purpose?: "review" | "menu" | "queue"): string {
-  const base = `${origin()}/b/${encodeURIComponent(brandId)}`;
-  return purpose ? `${base}?purpose=${purpose}` : base;
+export function brandLink(
+  brandId: string,
+  purpose?: "review" | "menu" | "queue",
+  storeCode?: string
+): string {
+  const params = new URLSearchParams();
+  if (purpose) params.set("purpose", purpose);
+  // Carry the current store so the finder can mark it instead of making the
+  // guest hunt for the outlet they were just on.
+  if (storeCode) params.set("store", storeCode);
+  const query = params.toString();
+  return `${origin()}/b/${encodeURIComponent(brandId)}${query ? `?${query}` : ""}`;
 }
 
 export function customerLink(id: string): string {

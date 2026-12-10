@@ -22,7 +22,14 @@ export function StoreIdentity({
 }: {
   store: Pick<
     StoreInfo,
-    "brandId" | "brandName" | "name" | "area" | "city" | "storeNumber" | "address"
+    | "brandId"
+    | "brandName"
+    | "name"
+    | "area"
+    | "city"
+    | "storeNumber"
+    | "storeCode"
+    | "address"
   > | null;
   purpose: "review" | "menu" | "queue";
   label?: string;
@@ -63,11 +70,16 @@ export function StoreIdentity({
               <span className="text-silver-400">{place}</span>
             </>
           ) : null}
+          {store.storeCode ? (
+            <span className="ml-1 font-mono text-[9.5px] text-silver-600">
+              /{store.storeCode}
+            </span>
+          ) : null}
         </p>
       </div>
       {editable ? (
         <a
-          href={brandLink(store.brandId, purpose)}
+          href={brandLink(store.brandId, purpose, store.storeCode)}
           className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[10px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
         >
           <Pencil className="h-3 w-3" aria-hidden="true" /> Change
