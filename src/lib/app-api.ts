@@ -74,7 +74,7 @@ export type MenuSection = {
 };
 
 export type Subscription = {
-  plan: "" | "1m" | "2m" | "3m" | "12m";
+  plan: string;
   planLabel: string;
   amount: number;
   startDate: string;
@@ -93,6 +93,16 @@ export type Payment = {
   endDate: string;
   note: string;
   paidAt: string;
+};
+
+/** One row of the admin-editable plan catalogue. */
+export type PlanOption = {
+  id: string;
+  label: string;
+  months: number;
+  price: number;
+  active: boolean;
+  order: number;
 };
 
 export type Restaurant = {
@@ -116,6 +126,7 @@ export type Restaurant = {
   avgServiceMin?: number;
   ownerName?: string;
   category?: string;
+  services?: string[];
   status?: "active" | "disabled";
   subscription?: Subscription;
   geo?: { lat: number | null; lng: number | null };
@@ -425,7 +436,8 @@ export async function createRestaurant(
     avgServiceMin?: number;
     ownerName?: string;
     category?: string;
-    plan?: "" | "1m" | "2m" | "3m" | "12m";
+    services?: string[];
+    plan?: string;
     amount?: number;
     startDate?: string;
     endDate?: string;
@@ -463,7 +475,8 @@ export async function updateRestaurant(
     avgServiceMin?: number;
     ownerName?: string;
     category?: string;
-    plan?: "" | "1m" | "2m" | "3m" | "12m";
+    services?: string[];
+    plan?: string;
     amount?: number;
     startDate?: string;
     endDate?: string;
@@ -488,6 +501,27 @@ export async function getBusinessPayments(
     `/admin/restaurants/${id}/payments`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
+}
+
+/* --------------------------- Plan catalogue -------------------------- */
+
+export async function listPlans(
+  token: string
+): Promise<{ plans: PlanOption[]; updatedAt: string | null }> {
+  return api<{ plans: PlanOption[]; updatedAt: string | null }>("/admin/plans", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function savePlans(
+  token: string,
+  plans: Array<Omit<PlanOption, "order"> & { order?: number }>
+): Promise<{ plans: PlanOption[]; updatedAt: string | null }> {
+  return api<{ plans: PlanOption[]; updatedAt: string | null }>("/admin/plans", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ plans }),
+  });
 }
 
 /* ------------------------------- Users ------------------------------- */

@@ -8,9 +8,8 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 - **Frontend:** React 18 + Vite + Tailwind, single SPA, routes in `src/lib/routes.ts`.
 - **Roles:** `admin` (password → `silveri_admin_token`), `owner` (email+password or access link → 12h signed token in URL/localStorage), guest (public pages, no auth).
 - **Backend:** Express app in `server/app.js`, run as a Netlify Function (`netlify/functions/api.js`), rate limiting, zod validation.
-- **Storage:** Netlify Blobs via `server/store.js` (key-value, not SQL). Namespaces per entity: businesses, events, queue, menu, review texts, feedback, leads, short links.
-- **Live modules:** QR Review, QR Menu, Waiting Queue.
-- **Not in codebase yet:** plans/subscriptions, payments, user registry, per-visit device/IP funnel table, review categories, menu orders, admin↔owner UI parity.
+- **Storage:** Netlify Blobs via `server/store.js` (key-value, not SQL). Namespaces per entity: `rest/`, `event/`, `queue/`, `order/`, `review_categories/`, `plans/`, `payment/`, `media/`, `short/`, plus indexes (slug, storecode, owner, owneremail).
+- **Live modules:** QR Review, QR Menu with orders, Waiting Queue, plans/subscriptions, users/visits tracking, review categories, profiles.
 
 ## Phase plan
 
@@ -18,7 +17,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 |---|---|---|
 | P1 | Shared admin/owner console shell: black & white layout, left sidebar, responsive drawer, same cards/buttons. | **done** (deploy `6b1b93d1`) |
 | P2 | Business module: add-business fields (owner name, phone, category, plan, amount, dates), all-business table with search/filter/sort/pagination/actions, detail page. | **done** (edit modal + payments + detail panel; services multi-select deferred) |
-| P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | **partial** — per-client plan/amount/dates editable, payment history, expiry + disable lock live; admin-editable plan catalogue pending |
+| P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | **done** 2026-12-11 — plan catalogue editable, services multi-select added |
 | P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | **done** 2026-12-11 — see below |
 | P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | **done** 2026-12-11 — see below |
 | P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | **done** 2026-12-11 — shared QR bundle, admin + owner profile editors, logo upload |
@@ -47,13 +46,13 @@ The admin sidebar now mirrors the client's requested information architecture, w
 | Business | All Business, Add Business, Waiting Queue, QR Review, Digital Menu | live |
 | Users | All Users, Add User | live (P4) |
 | Feedback | Reviews | live (P5: table + category CRUD) |
-| Billing | Plans & Subscriptions | live summary (plan usage, expiring in 7 days, renew shortcut) |
+| Billing | Plans & Subscriptions | editable plan catalogue (name, months, price, hidden), plan usage, expiring in 7 days, renew shortcut |
 | Account | Client Profile, My Profile, Settings | profile + account live; settings has the permissions matrix, privacy and security notes |
 
 - **All Business** keeps the full table: search, status/plan filters, sort, pagination, View / Edit / Disable / Delete.
 - **Add Business** now has its own page with the create form and a "what happens on create" panel. Creating a business jumps back to All Business with the new row open.
 - **Waiting Queue / QR Review / Digital Menu** each have their own list filtered to clients with that module, plus live summary cards (scans, ratings, QR codes / sections, items, available / queue open, served, avg minutes) and a module-specific metric line per row.
-- **Plans & Subscriptions** summarises usage per plan, recorded amount, and clients expiring within 7 days with a Renew shortcut. Inline plan/amount/date editing stays in All Business → Edit (every save records a payment).
+- **Plans & Subscriptions** has an editable catalogue (name, duration, list price, hidden) plus plan usage, recorded amount, and clients expiring within 7 days with a Renew shortcut. Per-client plan/amount/date editing stays in All Business → Edit (every save records a payment).
 - **Client Profile** shows one client's contact, plan, modules and activity with shortcuts to the full profile and edit modal. **My Profile** shows the admin session and sign-out. **Settings** states the privacy/retention position.
 - Users and Reviews are now live pages (P4 and P5); the frozen star-rating and low-rating feedback flow is not touched.
 
@@ -120,6 +119,20 @@ The star-rating/feedback flow is still untouched.
 - **Guest notice:** the public review page and the menu order sheet carry a short plain-language line about device ID/IP storage and retention.
 - **Not yet built:** a self-service "delete my data" request form (email request is manual today), configurable retention from the UI, admin password change from the console.
 
+## P3 Plan catalogue + services (2026-12-11)
+
+- **Admin-editable catalogue** (`server/plans.js`, storage `plans/catalogue`): plan name, duration in months, list price and active/hidden. Defaults ship as 1 month, 2 months, 3 months and 1 year. The first admin read seeds them; rename, reprice, hide, delete and add are durable edits.
+- **Stable plan IDs:** once a plan is used, its ID never changes, so existing subscriptions and payment records keep resolving after a rename. Hidden plans disappear from new selections but stay visible on the clients already using them.
+- **New plan prices flow through:** choosing a plan pre-fills the amount with the catalogue price (still editable per client), and the server computes the end date from the catalogue duration instead of a hard-coded table. Unknown plan IDs are rejected on create and on edit.
+- **Plans & Subscriptions:**
+  - catalogue editor table with Add plan, Save catalogue, per-row Name / Months / List price / Active-Hidden / Remove;
+  - plan usage and the plan filter now build from the live catalogue, not a fixed list;
+  - the existing per-client edit modal selects from the catalogue and shows `label · months`.
+- **Services multi-select:** every business now has a `services` list (up to 12, each up to 40 chars). The Add Business form and the Edit business modal show one-tap presets per type (Restaurant: Dine-in, Takeaway, Delivery, Table booking, Catering, Bar; Salon: Haircut, Colouring, Facial, Waxing, Bridal, Spa, Nails; Shop: Retail, Wholesale, Repairs, Home delivery, Custom orders, Rental) plus a free-text comma field. Values are de-duplicated server-side.
+- **Where services show:** admin Client Profile and owner My Profile display them as chips. Owners cannot edit services — admin-managed, like plan and modules.
+- **API:** `GET /api/admin/plans`, `PUT /api/admin/plans` (admin only); `services` is accepted by business create and update. `PATCH` still records a payment entry whenever the plan changes.
+- **Not yet built:** grace period after expiry (still instant lock), plan price history/audit log, bulk renewal.
+
 
 
 
@@ -127,11 +140,11 @@ The star-rating/feedback flow is still untouched.
 
 1. **"REMOVE the current change option from the review page"** — the review page's rating/private-feedback flow is under an existing freeze (no changes to 1–2★ popup / low-rating private feedback). Need explicit confirmation before touching it.
 2. **"Black & White theme"** — current product uses black + gold. P1 introduces the monochrome console chrome; inner components get the same treatment only after approval so public pages stay consistent.
-3. **Plans & prices** — no prices exist in the code. Need: 4 plan durations (1/2/3/12 months), price each, and whether expired = instant lock or grace period.
+3. **Plans & prices** — the catalogue exists (P3) with editable names, durations and list prices; default prices are ₹0 until the client sets them. Expiry is still an instant lock — confirm whether a grace period is wanted.
 4. **"Add proper DB tables/collections"** — storage is Netlify Blobs (KV). We will add namespaced collections (`plans`, `payments`, `users`, `visits`, `review_categories`, `orders`, ...) rather than SQL. Same contract, no database migration.
 5. **IP + device fingerprint** — legal/privacy: needs consent note + retention policy (suggest 90 days) before storing on every visit.
 6. **Users module** — "users of each client" are currently anonymous public guests. A real registry needs identity (phone/OTP) on review and menu; queue already has optional phone. Need to confirm guests must identify.
-7. **Orders** — menu has no cart/order flow today. "Track orders per user" implies building ordering. Confirm scope (order capture vs full ordering + payments).
+7. **Orders** — order capture is live (P7): cart, server-priced order, owner Orders queue with status. Confirm whether online payment/table numbers are needed, and how customers should be notified.
 
 ## Google review R&D (item 11)
 

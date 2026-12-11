@@ -122,7 +122,7 @@ export function normalizeBusiness(raw, pool = null) {
   const brandId = cleanText(doc.brandId, 64) || slugify(brandName);
   const slug = cleanText(doc.slug, 64) || slugify(doc.name);
   const type = BUSINESS_TYPES.includes(doc.type) ? doc.type : "restaurant";
-  const plan = ["1m", "2m", "3m", "12m"].includes(doc.subscription?.plan)
+  const plan = /^[a-z0-9][a-z0-9_-]{0,23}$/.test(String(doc.subscription?.plan || ""))
     ? doc.subscription.plan
     : "";
   const amount = Number(doc.subscription?.amount);
@@ -154,6 +154,17 @@ export function normalizeBusiness(raw, pool = null) {
     avgServiceMin: cleanNumber(doc.avgServiceMin, 120),
     ownerName: cleanText(doc.ownerName, 120),
     category: cleanText(doc.category, 40) || type,
+    // Services offered, e.g. ["Haircut", "Facial"]. Purely descriptive metadata
+    // for the client profile; order is preserved as the admin entered it.
+    services: Array.isArray(doc.services)
+      ? Array.from(
+          new Set(
+            doc.services
+              .map((value) => cleanText(value, 40))
+              .filter(Boolean)
+          )
+        ).slice(0, 12)
+      : [],
     // Admin can switch a store off without deleting it. Disabled stores keep
     // their data and QRs, but owner login is refused and the public pages show
     // the store as unavailable.
@@ -222,6 +233,7 @@ function needsMigration(raw, normalized) {
   if (!raw.review || typeof raw.review !== "object") return true;
   if (!raw.review.texts || countReviewTexts(raw.review.texts) === 0) return true;
   if (!raw.menu || !Array.isArray(raw.menu.sections)) return true;
+  if (!Array.isArray(raw.services)) return true;
   if (!Array.isArray(normalized.qrs)) return true;
   return false;
 }

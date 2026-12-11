@@ -36,16 +36,19 @@ import {
   getAdminEntries,
   getAdminOverview,
   getBusinessPayments,
+  listPlans,
   listRestaurants,
   menuLink,
   ownerLink,
   queueLink,
   refreshPool,
   reviewQrLink,
+  savePlans,
   shortLink,
   updateRestaurant,
   type AdminOverview,
   type Payment,
+  type PlanOption,
   type RecentEvent,
   type Restaurant,
 } from "../../lib/app-api";
@@ -138,11 +141,18 @@ type Filters = { restaurantId: string; from: string; to: string };
 
 const EMPTY_FILTERS: Filters = { restaurantId: "", from: "", to: "" };
 
-const PLAN_LABEL: Record<string, string> = {
+const LEGACY_PLAN_LABEL: Record<string, string> = {
   "1m": "1 month",
   "2m": "2 months",
   "3m": "3 months",
   "12m": "1 year",
+};
+
+/** Preset services per business type, offered as one-tap chips in the forms. */
+const SERVICE_PRESETS: Record<"restaurant" | "salon" | "shop", string[]> = {
+  restaurant: ["Dine-in", "Takeaway", "Delivery", "Table booking", "Catering", "Bar"],
+  salon: ["Haircut", "Colouring", "Facial", "Waxing", "Bridal", "Spa", "Nails"],
+  shop: ["Retail", "Wholesale", "Repairs", "Home delivery", "Custom orders", "Rental"],
 };
 
 type BusinessSort = "newest" | "name" | "plan-end" | "amount";
@@ -153,15 +163,15 @@ type EditForm = {
   ownerName: string;
   phone: string;
   category: string;
-  plan: "" | "1m" | "2m" | "3m" | "12m";
+  services: string;
+  plan: string;
   amount: string;
   startDate: string;
   endDate: string;
   status: "active" | "disabled";
 };
 
-function addMonths(startISO: string, plan: string): string {
-  const months = plan === "1m" ? 1 : plan === "2m" ? 2 : plan === "3m" ? 3 : plan === "12m" ? 12 : 0;
+function addMonths(startISO: string, months: number): string {
   if (!months) return "";
   const base = startISO ? new Date(`${startISO}T00:00:00Z`) : new Date();
   if (Number.isNaN(base.getTime())) return "";
@@ -170,6 +180,21 @@ function addMonths(startISO: string, plan: string): string {
   const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
   end.setUTCDate(Math.min(day, lastDay));
   return end.toISOString().slice(0, 10);
+}
+
+/** Split a comma-separated services field into clean unique values. */
+function parseServices(value: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of String(value || "").split(",")) {
+    const label = part.replace(/\s+/g, " ").trim().slice(0, 40);
+    const key = label.toLowerCase();
+    if (!label || seen.has(key)) continue;
+    seen.add(key);
+    out.push(label);
+    if (out.length >= 12) break;
+  }
+  return out;
 }
 
 function planState(rest: Restaurant): { text: string; tone: string } {
@@ -294,8 +319,9 @@ export function AdminPage() {
     hours: "",
     ownerName: "",
     category: "",
+    services: "",
     avgServiceMin: "5",
-    plan: "" as "" | "1m" | "2m" | "3m" | "12m",
+    plan: "",
     amount: "",
     startDate: "",
     endDate: "",
@@ -317,6 +343,7 @@ export function AdminPage() {
     ownerName: "",
     phone: "",
     category: "",
+    services: "",
     plan: "",
     amount: "",
     startDate: "",
@@ -326,6 +353,10 @@ export function AdminPage() {
   const [paymentsFor, setPaymentsFor] = useState("");
   const [payments, setPayments] = useState<Payment[]>([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [plans, setPlans] = useState<PlanOption[]>([]);
+  const [planDraft, setPlanDraft] = useState<PlanOption[]>([]);
+  const [planSaving, setPlanSaving] = useState(false);
+  const [planError, setPlanError] = useState("");
 
 
   const load = useCallback(
@@ -397,6 +428,24 @@ export function AdminPage() {
     window.setTimeout(() => setCopied((current) => (current === key ? "" : current)), 2000);
   };
 
+  const planLabelFor = useCallback(
+    (plan: string): string => {
+      if (!plan) return "No plan";
+      return plans.find((item) => item.id === plan)?.label || LEGACY_PLAN_LABEL[plan] || plan;
+    },
+    [plans]
+  );
+
+  const planMonthsFor = useCallback(
+    (plan: string): number => plans.find((item) => item.id === plan)?.months ?? 0,
+    [plans]
+  );
+
+  const planPriceFor = useCallback(
+    (plan: string): number => plans.find((item) => item.id === plan)?.price ?? 0,
+    [plans]
+  );
+
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -429,6 +478,24 @@ export function AdminPage() {
     setSelectedId("");
   };
 
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    (async () => {
+      try {
+        const data = await listPlans(token);
+        if (!alive) return;
+        setPlans(data.plans);
+        setPlanDraft(data.plans);
+      } catch (err) {
+        if (alive) setPlanError(err instanceof Error ? err.message : "Could not load plans.");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -449,8 +516,13 @@ export function AdminPage() {
         avgServiceMin: Math.max(0, Math.min(120, Number(form.avgServiceMin) || 0)),
         ownerName: form.ownerName.trim(),
         category: form.category.trim() || form.type,
+        services: parseServices(form.services),
         plan: form.plan || undefined,
-        amount: form.plan ? Math.max(0, Number(form.amount) || 0) : undefined,
+        amount: form.plan
+          ? form.amount
+            ? Math.max(0, Number(form.amount) || 0)
+            : undefined
+          : undefined,
         startDate: form.plan ? form.startDate || undefined : undefined,
         endDate: form.plan ? form.endDate || undefined : undefined,
         modules: { review: form.review, menu: form.menu, queue: form.queue },
@@ -474,6 +546,7 @@ export function AdminPage() {
         hours: "",
         ownerName: "",
         category: "",
+        services: "",
         avgServiceMin: "5",
         plan: "",
         amount: "",
@@ -533,7 +606,8 @@ export function AdminPage() {
       ownerName: rest.ownerName || "",
       phone: rest.phone || "",
       category: rest.category || rest.type || "restaurant",
-      plan: (sub?.plan || "") as EditForm["plan"],
+      services: (rest.services || []).join(", "),
+      plan: sub?.plan || "",
       amount: sub?.amount ? String(sub.amount) : "",
       startDate: sub?.startDate || "",
       endDate: sub?.endDate || "",
@@ -551,6 +625,7 @@ export function AdminPage() {
         ownerName: editForm.ownerName.trim(),
         phone: editForm.phone.trim(),
         category: editForm.category.trim(),
+        services: parseServices(editForm.services),
         plan: editForm.plan,
         amount: editForm.plan ? Math.max(0, Number(editForm.amount) || 0) : 0,
         startDate: editForm.plan ? editForm.startDate : "",
@@ -594,6 +669,58 @@ export function AdminPage() {
       setError(err instanceof Error ? err.message : "Could not change status.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const patchPlanDraft = (index: number, patch: Partial<PlanOption>) => {
+    setPlanDraft((current) =>
+      current.map((item, i) => (i === index ? { ...item, ...patch } : item))
+    );
+  };
+
+  const addPlanDraft = () => {
+    setPlanDraft((current) => [
+      ...current,
+      {
+        id: `plan-${Date.now().toString(36)}`,
+        label: "",
+        months: 1,
+        price: 0,
+        active: true,
+        order: current.length,
+      },
+    ]);
+  };
+
+  const removePlanDraft = (index: number) => {
+    setPlanDraft((current) => current.filter((_, i) => i !== index));
+  };
+
+  const handleSavePlans = async () => {
+    setPlanSaving(true);
+    setPlanError("");
+    try {
+      const cleaned = planDraft
+        .map((item, index) => ({
+          id: item.id,
+          label: item.label.trim(),
+          months: Math.max(1, Math.min(60, Math.round(Number(item.months) || 0))),
+          price: Math.max(0, Math.round(Number(item.price) || 0)),
+          active: item.active,
+          order: index,
+        }))
+        .filter((item) => item.label);
+      if (cleaned.length === 0) {
+        setPlanError("Keep at least one plan with a name.");
+        return;
+      }
+      const data = await savePlans(token, cleaned);
+      setPlans(data.plans);
+      setPlanDraft(data.plans);
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : "Could not save the plan catalogue.");
+    } finally {
+      setPlanSaving(false);
     }
   };
 
@@ -811,7 +938,15 @@ export function AdminPage() {
   }, [scopedBusinesses, businessScope]);
 
   const planUsage = useMemo(() => {
-    return (["1m", "2m", "3m", "12m"] as const).map((plan) => {
+    const ids = Array.from(
+      new Set([
+        ...plans.map((plan) => plan.id),
+        ...restaurants
+          .map((rest) => rest.subscription?.plan || "")
+          .filter(Boolean),
+      ])
+    );
+    return ids.map((plan) => {
       const list = restaurants.filter((rest) => rest.subscription?.plan === plan);
       return {
         plan,
@@ -822,7 +957,7 @@ export function AdminPage() {
         revenue: list.reduce((sum, rest) => sum + (rest.subscription?.amount ?? 0), 0),
       };
     });
-  }, [restaurants]);
+  }, [restaurants, plans]);
 
   const expiringSoon = useMemo(
     () =>
@@ -1127,6 +1262,46 @@ export function AdminPage() {
 
               <div className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-2.5">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  Services{" "}
+                  <span className="text-silver-600">(multi-select, shown on the client profile)</span>
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {SERVICE_PRESETS[form.type].map((label) => {
+                    const selected = parseServices(form.services);
+                    const on = selected.includes(label);
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => {
+                          const next = on
+                            ? selected.filter((item) => item !== label)
+                            : [...selected, label];
+                          setForm((f) => ({ ...f, services: next.join(", ") }));
+                        }}
+                        className={clsx(
+                          "min-h-[26px] rounded-md border px-2 text-[10px] font-semibold transition",
+                          on
+                            ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                            : "border-white/10 text-silver-400 hover:border-white/25 hover:text-silver-200"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  value={form.services}
+                  onChange={(event) => setForm((f) => ({ ...f, services: event.target.value }))}
+                  placeholder="Comma separated, e.g. Dine-in, Takeaway, Catering"
+                  className="mt-1.5 min-h-[34px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                />
+              </div>
+
+              <div className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
                   Subscription <span className="text-silver-600">(optional now, editable later)</span>
                 </p>
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
@@ -1135,23 +1310,29 @@ export function AdminPage() {
                     <select
                       value={form.plan}
                       onChange={(event) => {
-                        const plan = event.target.value as typeof form.plan;
-                        setForm((f) => ({
-                          ...f,
-                          plan,
-                          startDate: plan ? f.startDate || new Date().toISOString().slice(0, 10) : "",
-                          endDate: plan
-                            ? addMonths(f.startDate || new Date().toISOString().slice(0, 10), plan)
-                            : "",
-                        }));
+                        const plan = event.target.value;
+                        setForm((f) => {
+                          const start = f.startDate || new Date().toISOString().slice(0, 10);
+                          const price = planPriceFor(plan);
+                          return {
+                            ...f,
+                            plan,
+                            amount: !f.amount && price ? String(price) : f.amount,
+                            startDate: plan ? start : "",
+                            endDate: plan ? addMonths(start, planMonthsFor(plan)) : "",
+                          };
+                        });
                       }}
                       className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-900/80 px-2 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
                     >
                       <option value="">No plan</option>
-                      <option value="1m">1 month</option>
-                      <option value="2m">2 months</option>
-                      <option value="3m">3 months</option>
-                      <option value="12m">1 year</option>
+                      {plans
+                        .filter((plan) => plan.active || plan.id === form.plan)
+                        .map((plan) => (
+                          <option key={plan.id} value={plan.id}>
+                            {plan.label} · {plan.months} mo
+                          </option>
+                        ))}
                     </select>
                   </label>
                   <label className="block">
@@ -1175,7 +1356,7 @@ export function AdminPage() {
                         setForm((f) => ({
                           ...f,
                           startDate,
-                          endDate: f.plan ? addMonths(startDate, f.plan) : "",
+                          endDate: f.plan ? addMonths(startDate, planMonthsFor(f.plan)) : "",
                         }));
                       }}
                       className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-900/80 px-2 text-[11.5px] text-white focus:border-amber-500/50 focus:outline-none"
@@ -1435,9 +1616,9 @@ export function AdminPage() {
                     className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-white/30 focus:outline-none"
                   >
                     <option value="all">All plans</option>
-                    {Object.entries(PLAN_LABEL).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
+                    {plans.map((plan) => (
+                      <option key={plan.id} value={plan.id}>
+                        {plan.label}
                       </option>
                     ))}
                     <option value="">No plan</option>
@@ -1571,7 +1752,7 @@ export function AdminPage() {
                         <div className="min-w-0">
                           <p className="truncate text-[12px] font-medium text-silver-200">
                             {rest.subscription?.plan
-                              ? PLAN_LABEL[rest.subscription.plan] || rest.subscription.planLabel
+                              ? planLabelFor(rest.subscription.plan)
                               : "No plan"}
                           </p>
                           <p className="truncate text-[10.5px] text-silver-500">
@@ -1890,7 +2071,7 @@ export function AdminPage() {
                                 <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Plan</dt>
                                 <dd className="text-[12px] font-medium text-white">
                                   {rest.subscription?.plan
-                                    ? PLAN_LABEL[rest.subscription.plan] || rest.subscription.planLabel
+                                    ? planLabelFor(rest.subscription.plan)
                                     : "No plan"}
                                 </dd>
                               </div>
@@ -1950,7 +2131,7 @@ export function AdminPage() {
                                             {payment.paidAt.slice(0, 10)}
                                           </td>
                                           <td className="py-1.5 pr-3">
-                                            {PLAN_LABEL[payment.plan] || payment.plan || "—"}
+                                            {planLabelFor(payment.plan)}
                                           </td>
                                           <td className="py-1.5 pr-3">
                                             ₹{payment.amount.toLocaleString("en-IN")}
@@ -2155,6 +2336,139 @@ export function AdminPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Plan catalogue
+                </h2>
+                <p className="mt-0.5 text-[11px] text-silver-500">
+                  Names, durations and list prices available when adding or renewing a client.
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={addPlanDraft}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add plan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSavePlans()}
+                  disabled={planSaving}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {planSaving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  Save catalogue
+                </button>
+              </div>
+            </div>
+
+            {planError ? (
+              <p
+                role="alert"
+                className="mt-2 rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300"
+              >
+                {planError}
+              </p>
+            ) : null}
+
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left text-[12px]">
+                <thead className="text-[9.5px] uppercase tracking-[0.14em] text-silver-600">
+                  <tr>
+                    <th className="py-1.5 pr-2 font-semibold">Name</th>
+                    <th className="px-2 py-1.5 font-semibold">Months</th>
+                    <th className="px-2 py-1.5 font-semibold">List price (₹)</th>
+                    <th className="px-2 py-1.5 font-semibold">Active</th>
+                    <th className="px-2 py-1.5 font-semibold">ID</th>
+                    <th className="py-1.5 pl-2 text-right font-semibold">Remove</th>
+                  </tr>
+                </thead>
+                <tbody className="text-silver-300">
+                  {planDraft.map((plan, index) => (
+                    <tr key={`${plan.id}-${index}`} className="border-t border-white/[0.06]">
+                      <td className="py-1.5 pr-2">
+                        <input
+                          value={plan.label}
+                          onChange={(event) => patchPlanDraft(index, { label: event.target.value })}
+                          placeholder="Plan name"
+                          maxLength={40}
+                          aria-label={`Plan ${index + 1} name`}
+                          className="min-h-[34px] w-full min-w-[130px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={60}
+                          value={plan.months}
+                          onChange={(event) =>
+                            patchPlanDraft(index, { months: Number(event.target.value) })
+                          }
+                          aria-label={`Plan ${index + 1} months`}
+                          className="min-h-[34px] w-20 rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          value={plan.price}
+                          onChange={(event) =>
+                            patchPlanDraft(index, { price: Number(event.target.value) })
+                          }
+                          aria-label={`Plan ${index + 1} price`}
+                          className="min-h-[34px] w-24 rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => patchPlanDraft(index, { active: !plan.active })}
+                          aria-pressed={plan.active}
+                          className={clsx(
+                            "min-h-[28px] rounded-md border px-2 text-[10px] font-semibold transition",
+                            plan.active
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                              : "border-white/12 text-silver-500 hover:text-silver-300"
+                          )}
+                        >
+                          {plan.active ? "Active" : "Hidden"}
+                        </button>
+                      </td>
+                      <td className="px-2 py-1.5 font-mono text-[10.5px] text-silver-500">
+                        {plan.id}
+                      </td>
+                      <td className="py-1.5 pl-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => removePlanDraft(index)}
+                          aria-label={`Remove ${plan.label || "plan"}`}
+                          className="inline-flex min-h-[28px] items-center justify-center rounded-md border border-white/10 px-2 text-silver-500 transition hover:border-red-500/40 hover:text-red-300"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-[10.5px] leading-relaxed text-silver-600">
+              The ID stays fixed after a plan is created, so existing clients and payment records
+              keep working when you rename or reprice it. Hiding a plan removes it from new
+              selections without touching current subscriptions.
+            </p>
+          </section>
+
+          <section className="panel p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
                   Plan usage
                 </h2>
                 <p className="mt-0.5 text-[11px] text-silver-500">
@@ -2182,7 +2496,7 @@ export function AdminPage() {
                 <tbody className="text-silver-300">
                   {planUsage.map((row) => (
                     <tr key={row.plan} className="border-t border-white/[0.06]">
-                      <td className="py-2 pr-3 font-medium text-white">{PLAN_LABEL[row.plan]}</td>
+                      <td className="py-2 pr-3 font-medium text-white">{planLabelFor(row.plan)}</td>
                       <td className="py-2 pr-3">{row.count}</td>
                       <td className="py-2 pr-3">{row.active}</td>
                       <td className="py-2">₹{row.revenue.toLocaleString("en-IN")}</td>
@@ -2208,8 +2522,8 @@ export function AdminPage() {
               >
                 All Business
               </button>{" "}
-              → Edit. Every save records a payment entry. An admin-editable plan catalogue (custom
-              names and prices) is the next step.
+              → Edit. Every save records a payment entry. Plan names and list prices come from the
+              catalogue above.
             </p>
           </section>
 
@@ -2521,6 +2835,47 @@ export function AdminPage() {
 
             <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.02] p-3">
               <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                Services
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {SERVICE_PRESETS[editing.type || "restaurant"].map((label) => {
+                  const selected = parseServices(editForm.services);
+                  const on = selected.includes(label);
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => {
+                        const next = on
+                          ? selected.filter((item) => item !== label)
+                          : [...selected, label];
+                        setEditForm((f) => ({ ...f, services: next.join(", ") }));
+                      }}
+                      className={clsx(
+                        "min-h-[26px] rounded-md border px-2 text-[10px] font-semibold transition",
+                        on
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                          : "border-white/10 text-silver-400 hover:border-white/25 hover:text-silver-200"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                value={editForm.services}
+                onChange={(event) =>
+                  setEditForm((f) => ({ ...f, services: event.target.value }))
+                }
+                placeholder="Comma separated, e.g. Dine-in, Takeaway, Catering"
+                className="mt-1.5 min-h-[36px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
+              />
+            </div>
+
+            <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.02] p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
                 Subscription
               </p>
               <div className="mt-2 grid grid-cols-2 gap-2.5">
@@ -2529,23 +2884,29 @@ export function AdminPage() {
                   <select
                     value={editForm.plan}
                     onChange={(event) => {
-                      const plan = event.target.value as EditForm["plan"];
-                      setEditForm((f) => ({
-                        ...f,
-                        plan,
-                        startDate: plan ? f.startDate || new Date().toISOString().slice(0, 10) : "",
-                        endDate: plan
-                          ? addMonths(f.startDate || new Date().toISOString().slice(0, 10), plan)
-                          : "",
-                      }));
+                      const plan = event.target.value;
+                      setEditForm((f) => {
+                        const start = f.startDate || new Date().toISOString().slice(0, 10);
+                        const price = planPriceFor(plan);
+                        return {
+                          ...f,
+                          plan,
+                          amount: !f.amount && price ? String(price) : f.amount,
+                          startDate: plan ? start : "",
+                          endDate: plan ? addMonths(start, planMonthsFor(plan)) : "",
+                        };
+                      });
                     }}
                     className="mt-1 min-h-[40px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] text-white focus:border-white/30 focus:outline-none"
                   >
                     <option value="">No plan</option>
-                    <option value="1m">1 month</option>
-                    <option value="2m">2 months</option>
-                    <option value="3m">3 months</option>
-                    <option value="12m">1 year</option>
+                    {plans
+                      .filter((plan) => plan.active || plan.id === editForm.plan)
+                      .map((plan) => (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.label} · {plan.months} mo
+                        </option>
+                      ))}
                   </select>
                 </label>
                 <label className="block">
@@ -2568,7 +2929,7 @@ export function AdminPage() {
                       setEditForm((f) => ({
                         ...f,
                         startDate,
-                        endDate: f.plan ? addMonths(startDate, f.plan) : "",
+                        endDate: f.plan ? addMonths(startDate, planMonthsFor(f.plan)) : "",
                       }));
                     }}
                     className="mt-1 min-h-[40px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[11.5px] text-white focus:border-white/30 focus:outline-none"

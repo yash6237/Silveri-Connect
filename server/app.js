@@ -17,6 +17,7 @@ import {
   summarize,
 } from "./events.js";
 import { buildReviewPool, fallbackPool } from "./reviews.js";
+import { ensurePlans, findPlan, listPlans, savePlans } from "./plans.js";
 import { buildSitemap } from "./sitemap.js";
 import {
   QUEUE_LINK_DAYS,
@@ -766,20 +767,32 @@ const createRestaurantSchema = z.object({
       queue: z.boolean().optional(),
     })
     .optional(),
+  services: z.array(z.string().trim().max(40)).max(12).optional(),
   ownerEmail: z.string().trim().max(160).optional().default(""),
   ownerPassword: z.string().max(120).optional().default(""),
-  plan: z.enum(["1m", "2m", "3m", "12m"]).optional(),
+  plan: z.string().trim().max(24).optional(),
   amount: z.number().min(0).max(10000000).optional(),
   startDate: z.string().trim().max(10).optional().default(""),
   endDate: z.string().trim().max(10).optional().default(""),
   status: z.enum(["active", "disabled"]).optional().default("active"),
 });
 
-const PLAN_MONTHS = { "1m": 1, "2m": 2, "3m": 3, "12m": 12 };
+const LEGACY_PLAN_MONTHS = { "1m": 1, "2m": 2, "3m": 3, "12m": 12 };
+
+/**
+ * Months for a plan id. The admin catalogue is the source of truth; the legacy
+ * map keeps plans created before the catalogue editable working even if the
+ * catalogue document has not been seeded yet.
+ */
+async function planMonthsFor(plan) {
+  if (!plan) return 0;
+  const item = await findPlan(plan);
+  if (item) return item.months;
+  return LEGACY_PLAN_MONTHS[plan] || 0;
+}
 
 /** Add whole months to a YYYY-MM-DD date, clamped to the month end. */
-function addPlanMonths(startISO, plan) {
-  const months = PLAN_MONTHS[plan] || 0;
+function addPlanMonths(startISO, months = 0) {
   const base = startISO ? new Date(`${startISO}T00:00:00Z`) : new Date();
   if (Number.isNaN(base.getTime()) || months <= 0) return "";
   const day = base.getUTCDate();
@@ -801,7 +814,7 @@ async function recordPayment(businessId, { plan, amount, startDate, endDate, not
   const entry = {
     id: `pay_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`,
     businessId,
-    plan: PLAN_MONTHS[plan] ? plan : "",
+    plan: /^[a-z0-9][a-z0-9_-]{0,23}$/.test(String(plan || "")) ? plan : "",
     amount: Number.isFinite(Number(amount)) && Number(amount) >= 0 ? Math.round(Number(amount)) : 0,
     startDate: startDate || "",
     endDate: endDate || "",
@@ -939,10 +952,17 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     res.status(409).json({ error: "That store code is already used by another store." });
     return;
   }
-  const plan = parsed.data.plan || "";
+  const requestedPlan = parsed.data.plan ? String(parsed.data.plan).trim() : "";
+  const cataloguePlan = requestedPlan ? await findPlan(requestedPlan) : null;
+  if (requestedPlan && !cataloguePlan) {
+    res.status(400).json({ error: "Choose a plan from the catalogue." });
+    return;
+  }
+  const plan = cataloguePlan ? cataloguePlan.id : "";
   const planStart = parsed.data.startDate || (plan ? todayISO() : "");
   const planEnd =
-    parsed.data.endDate || (plan ? addPlanMonths(planStart || todayISO(), plan) : "");
+    parsed.data.endDate ||
+    (plan ? addPlanMonths(planStart || todayISO(), cataloguePlan.months) : "");
   const brand = await ensureBrand(slugify(brandName), brandName);
   const id = `rest_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   const ownerToken = randomBytes(18).toString("base64url");
@@ -968,11 +988,12 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     avgServiceMin: parsed.data.avgServiceMin,
     ownerName: parsed.data.ownerName,
     category: parsed.data.category || type,
+    services: parsed.data.services ?? [],
     status: parsed.data.status || "active",
     subscription: {
       plan,
-      planLabel: plan ? plan : "",
-      amount: parsed.data.amount ?? 0,
+      planLabel: cataloguePlan?.label || "",
+      amount: parsed.data.amount ?? cataloguePlan?.price ?? 0,
       startDate: planStart,
       endDate: planEnd,
     },
@@ -1017,7 +1038,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
   if (plan) {
     await recordPayment(id, {
       plan,
-      amount: parsed.data.amount ?? 0,
+      amount: parsed.data.amount ?? cataloguePlan?.price ?? 0,
       startDate: planStart,
       endDate: planEnd,
       note: "Plan started",
@@ -1061,8 +1082,9 @@ const updateRestaurantSchema = z
     }),
     ownerName: z.string().trim().max(120),
     category: z.string().trim().max(40),
+    services: z.array(z.string().trim().max(40)).max(12),
     logo: z.string().trim().max(500),
-    plan: z.enum(["1m", "2m", "3m", "12m"]),
+    plan: z.string().trim().max(24),
     amount: z.number().min(0).max(10000000),
     startDate: z.string().trim().max(10),
     endDate: z.string().trim().max(10),
@@ -1110,6 +1132,12 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   if (typeof patch.avgServiceMin === "number") next.avgServiceMin = patch.avgServiceMin;
   if (typeof patch.ownerName === "string") next.ownerName = patch.ownerName;
   if (typeof patch.category === "string") next.category = patch.category;
+  if (patch.services !== undefined) {
+    next.services = patch.services
+      .map((value) => String(value || "").replace(/\s+/g, " ").trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 12);
+  }
   if (patch.status) next.status = patch.status;
   if (patch.demoRating !== undefined) next.demoRating = patch.demoRating;
   if (patch.geo) next.geo = { lat: patch.geo.lat ?? null, lng: patch.geo.lng ?? null };
@@ -1139,25 +1167,41 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
     patch.startDate !== undefined ||
     patch.endDate !== undefined;
   if (touchesPlan) {
-    const plan =
-      patch.plan !== undefined
-        ? patch.plan
-        : PLAN_MONTHS[currentSub.plan]
-          ? currentSub.plan
-          : "";
+    let cataloguePlan = null;
+    if (patch.plan !== undefined) {
+      const requested = String(patch.plan || "").trim();
+      cataloguePlan = requested ? await findPlan(requested) : null;
+      if (requested && !cataloguePlan) {
+        res.status(400).json({ error: "Choose a plan from the catalogue." });
+        return;
+      }
+    }
+    let plan = "";
+    if (patch.plan !== undefined) {
+      plan = cataloguePlan ? cataloguePlan.id : "";
+    } else if (currentSub.plan) {
+      plan = (await findPlan(currentSub.plan)) ? currentSub.plan : "";
+    }
+    const planMonths = cataloguePlan
+      ? cataloguePlan.months
+      : plan
+        ? await planMonthsFor(plan)
+        : 0;
     const startDate =
       patch.startDate !== undefined
         ? patch.startDate
         : currentSub.startDate || (plan ? todayISO() : "");
     let endDate = patch.endDate !== undefined ? patch.endDate : currentSub.endDate || "";
     if (plan && (patch.plan !== undefined || patch.startDate !== undefined) && patch.endDate === undefined) {
-      endDate = addPlanMonths(startDate || todayISO(), plan) || endDate;
+      endDate = addPlanMonths(startDate || todayISO(), planMonths) || endDate;
     }
     const amount =
       patch.amount !== undefined ? patch.amount : Number(currentSub.amount) || 0;
     next.subscription = {
       plan,
-      planLabel: plan ? currentSub.planLabel || plan : "",
+      planLabel: plan
+        ? (patch.plan !== undefined ? cataloguePlan?.label : "") || currentSub.planLabel || plan
+        : "",
       amount,
       startDate: plan ? startDate : "",
       endDate: plan ? endDate : "",
@@ -1189,6 +1233,48 @@ app.get("/api/admin/restaurants/:id/payments", requireAdmin, async (req, res) =>
     subscription: business.subscription,
     payments: await listPayments(business.id),
   });
+});
+
+
+/* ------------------------------------------------------------------ */
+/* Admin: plan catalogue                                               */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/admin/plans", requireAdmin, async (_req, res) => {
+  const doc = await ensurePlans();
+  res.json({ plans: doc.items, updatedAt: doc.updatedAt || null });
+});
+
+const planCatalogueSchema = z.object({
+  plans: z
+    .array(
+      z.object({
+        id: z.string().trim().max(24).optional().default(""),
+        label: z.string().trim().min(1, "Plan name is required.").max(40),
+        months: z.number().int().min(1).max(60),
+        price: z.number().min(0).max(10000000).optional().default(0),
+        active: z.boolean().optional().default(true),
+        order: z.number().int().min(0).max(64).optional(),
+      })
+    )
+    .min(1, "Keep at least one plan.")
+    .max(16),
+});
+
+app.put("/api/admin/plans", requireAdmin, async (req, res) => {
+  const parsed = planCatalogueSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    res.status(400).json({ error: first?.message || "Please check the plan catalogue." });
+    return;
+  }
+  const items = parsed.data.plans.map((item, index) => ({
+    ...item,
+    id: item.id || `plan-${index + 1}`,
+    order: item.order ?? index,
+  }));
+  const doc = await savePlans(items);
+  res.json({ plans: doc.items, updatedAt: doc.updatedAt });
 });
 
 

@@ -42,7 +42,11 @@ export function OwnerProfilePanel({
   }, [restaurant]);
 
   const plan = restaurant.subscription;
-  const planText = plan?.plan ? PLAN_LABEL[plan.plan] || plan.planLabel || plan.plan : "No plan";
+  const planText = plan?.plan
+    ? plan.planLabel && plan.planLabel !== plan.plan
+      ? plan.planLabel
+      : PLAN_LABEL[plan.plan] || plan.plan
+    : "No plan";
   const place = [restaurant.area, restaurant.city].filter(Boolean).join(", ") || "Location not set";
 
   const dirty = useMemo(
@@ -201,6 +205,22 @@ export function OwnerProfilePanel({
                 </span>
               ))}
             </div>
+
+            {(restaurant.services?.length ?? 0) > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-1">
+                <span className="text-[9px] uppercase tracking-[0.12em] text-silver-600">
+                  Services
+                </span>
+                {(restaurant.services ?? []).map((service) => (
+                  <span
+                    key={service}
+                    className="rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[9.5px] text-silver-300"
+                  >
+                    {service}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
       </section>

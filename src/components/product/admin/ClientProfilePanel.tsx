@@ -222,6 +222,18 @@ export function ClientProfilePanel({
                   {[business.category, business.area, business.city].filter(Boolean).join(" · ") ||
                     "No category or location yet"}
                 </p>
+                {(business.services?.length ?? 0) > 0 ? (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {(business.services ?? []).map((service) => (
+                      <span
+                        key={service}
+                        className="rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[9.5px] text-silver-300"
+                      >
+                        {service}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
                 <p className="mt-1 text-[10.5px] text-silver-500">
                   Owner {business.ownerName || "—"} · {business.owner?.email || "No login email"}
                 </p>
@@ -261,7 +273,11 @@ export function ClientProfilePanel({
               <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
                 <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Plan</dt>
                 <dd className="mt-0.5 text-[12px] font-semibold text-white">
-                  {subscription?.plan ? PLAN_LABEL[subscription.plan] || subscription.plan : "No plan"}
+                  {subscription?.plan
+                    ? subscription.planLabel && subscription.planLabel !== subscription.plan
+                      ? subscription.planLabel
+                      : PLAN_LABEL[subscription.plan] || subscription.plan
+                    : "No plan"}
                 </dd>
                 <dd className="text-[10.5px] text-silver-500">
                   {subscription?.amount
