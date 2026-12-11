@@ -22,7 +22,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | **done** 2026-12-11 — see below |
 | P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | **done** 2026-12-11 — see below |
 | P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | **done** 2026-12-11 — shared QR bundle, admin + owner profile editors, logo upload |
-| P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | pending |
+| P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | **done** 2026-12-11 — diet tags + customer orders |
 | P8 | Permissions matrix enforcement + privacy notice/policy updates. | pending |
 
 ## P2/P3 shipped (2026-12-11)
@@ -57,7 +57,7 @@ The admin sidebar now mirrors the client's requested information architecture, w
 - **Client Profile** shows one client's contact, plan, modules and activity with shortcuts to the full profile and edit modal. **My Profile** shows the admin session and sign-out. **Settings** states the privacy/retention position.
 - Users and Reviews are now live pages (P4 and P5); the frozen star-rating and low-rating feedback flow is not touched.
 
-Remaining after this restructure: per-business services multi-select, full client-profile QR bundle page (P6), menu orders (P7), permissions/privacy finalisation (P8).
+Remaining: per-business services multi-select, admin-editable plan catalogue (P3), permissions/privacy finalisation (P8).
 
 ## P4 Users + visits (2026-12-11)
 
@@ -93,6 +93,19 @@ The star-rating flow, the 1–2★ popup and the private-feedback form are untou
 - **API:** `PATCH /api/owner/profile`, `POST /api/owner/profile/logo`, `POST /api/admin/restaurants/:id/logo`; `logo` is now part of the admin business create/patch schema and appears in the public payload.
 - **Simple user profile:** the P4 Users detail already shows the customer's name, phone, device, IP, scan/review/posted funnel and full timeline; no separate public profile URL by design.
 - **Not yet built:** owner login email/password self-service (still admin-managed), logo cropping controls, QR card print sheets.
+
+## P7 Menu diet tags + customer orders (2026-12-11)
+
+The star-rating/feedback flow is still untouched.
+
+- **Veg / non-veg:** every menu item can be tagged Veg, Non-veg or untagged by the owner or admin. Public rows show the standard green/red dot before the name. Tags survive saves; existing items stay untagged until edited.
+- **Public menu ordering:** customers tap Add on any item, adjust quantities in a floating cart, add an optional name, phone and kitchen note, then "Place order". The confirmation shows the short order ID and total. Orders are requests — payment stays at the counter.
+- **Server-priced orders:** the server resolves every item against the saved active menu and recomputes the total, so a tampered browser can only change quantities. Inactive, unknown or empty item lists are rejected.
+- **Storage:** `order/<businessId>/<orderId>` → `{ id, businessId, items, itemCount, total, status, name, phone, note, deviceId, sessionId, ip, userAgent, ts }`; status is `new | served | cancelled`.
+- **Owner → Orders:** new sidebar tab (only when the menu module is on) with New / All / Served / Cancelled filters, new/served count and order value, item lines, notes and Mark served / Cancel / Reopen. Device ID, IP, session and user agent are stripped from owner responses.
+- **Admin → Users:** the Orders column and summary card now show real order counts, matched to the customer by device ID. Placing an order also records an `order` event, so an order-only visitor appears in the Users table.
+- **API:** `POST /api/orders` (public), `GET /api/owner/orders`, `PATCH /api/owner/orders/:id` (owner only); `diet` is part of the menu item schema.
+- **Not yet built:** online payment, table numbers, order notifications/printing, admin-wide orders table, per-order device timeline link.
 
 
 

@@ -140,7 +140,10 @@ function bump(map, key) {
  * Expected event shape: `readEventEntries` output (ts, type, rating, qrId,
  * restId, deviceId, ip, userAgent, sessionId, review).
  */
-export function buildVisitorProfiles(events, { businesses, queueByDevice } = {}) {
+export function buildVisitorProfiles(
+  events,
+  { businesses, queueByDevice, ordersByDevice } = {}
+) {
   const businessById = new Map((businesses || []).map((business) => [business.id, business]));
   const profiles = new Map();
 
@@ -253,7 +256,7 @@ export function buildVisitorProfiles(events, { businesses, queueByDevice } = {})
       rating: visitor.lastRating,
       reviewText: visitor.lastReviewText,
       sessions: visitor.sessions.size,
-      orders: 0,
+      orders: visitor.deviceId ? Number(ordersByDevice?.get(visitor.deviceId) || 0) : 0,
       known: Boolean(name || phone),
       timeline: visitor.timeline,
     });

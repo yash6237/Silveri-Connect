@@ -63,6 +63,7 @@ export type MenuItem = {
   price: string;
   description?: string;
   image?: string | null;
+  diet?: "veg" | "nonveg" | "";
   active: boolean;
 };
 
@@ -224,6 +225,41 @@ export type PublicRestaurant = {
 export type MenuPayload = {
   restaurant: StoreInfo;
   sections: MenuSection[];
+};
+
+export type OrderItem = {
+  id: string;
+  name: string;
+  price: number;
+  priceLabel: string;
+  qty: number;
+  diet?: "veg" | "nonveg" | "";
+};
+
+export type Order = {
+  id: string;
+  businessId: string;
+  businessName: string;
+  items: OrderItem[];
+  itemCount: number;
+  total: number;
+  status: "new" | "served" | "cancelled";
+  name: string;
+  phone: string;
+  note: string;
+  ts: number;
+  tsLabel?: string;
+};
+
+export type OrdersPayload = {
+  orders: Order[];
+  summary: {
+    total: number;
+    new: number;
+    served: number;
+    cancelled: number;
+    revenue: number;
+  };
 };
 
 export type QueueEntry = {
@@ -971,6 +1007,42 @@ export async function getPublicMenu(slug: string): Promise<MenuPayload> {
   return api<MenuPayload>(`/public/menu/${encodeURIComponent(slug)}`);
 }
 
+export type PlaceOrderInput = {
+  slug: string;
+  restaurantId: string;
+  items: Array<{ id: string; qty: number }>;
+  name?: string;
+  phone?: string;
+  note?: string;
+};
+
+export async function placeOrder(
+  input: PlaceOrderInput
+): Promise<{ order: Pick<Order, "id" | "itemCount" | "total" | "status" | "ts"> }> {
+  return api("/orders", {
+    method: "POST",
+    body: JSON.stringify({ ...input, deviceId: getDeviceId() }),
+  });
+}
+
+export async function getOwnerOrders(credential: string): Promise<OrdersPayload> {
+  return api(`/owner/orders${ownerQuery(credential)}`, {
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function updateOwnerOrder(
+  credential: string,
+  orderId: string,
+  status: Order["status"]
+): Promise<{ order: Order }> {
+  return api(`/owner/orders/${encodeURIComponent(orderId)}${ownerQuery(credential)}`, {
+    method: "PATCH",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ status }),
+  });
+}
+
 export async function getPublicStore(code: string): Promise<PublicStorePayload> {
   return api<PublicStorePayload>(`/public/store/${encodeURIComponent(code)}`);
 }
@@ -1044,7 +1116,7 @@ export async function recordEvent(input: {
   restaurantId?: string;
   qrId?: string;
   brandId?: string;
-  type: "scan" | "select" | "push" | "private" | "rate";
+  type: "scan" | "select" | "push" | "private" | "rate" | "order";
   rating?: number;
   review?: string;
   clicked?: boolean;

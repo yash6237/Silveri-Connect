@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   ChevronLeft,
   Loader2,
+  Minus,
+  Plus,
   RefreshCw,
   Search,
+  Send,
+  ShoppingBag,
   UtensilsCrossed,
   X,
 } from "lucide-react";
-import { getPublicMenu, type MenuPayload } from "../../lib/app-api";
+import clsx from "clsx";
+import { getPublicMenu, placeOrder, recordEvent, type MenuItem, type MenuPayload } from "../../lib/app-api";
 import { rememberStore, storePlace } from "../../lib/store";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
@@ -17,11 +23,42 @@ import { ShareButton } from "./ShareButton";
 
 type Step = "loading" | "error" | "ready";
 
+function priceNumber(value: string): number {
+  const match = String(value || "").match(/(\d+(?:\.\d+)?)/);
+  return match ? Number(match[1]) : 0;
+}
+
+function DietDot({ diet }: { diet?: MenuItem["diet"] }) {
+  if (diet !== "veg" && diet !== "nonveg") return null;
+  return (
+    <span
+      title={diet === "veg" ? "Vegetarian" : "Non-vegetarian"}
+      className={clsx(
+        "inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border",
+        diet === "veg" ? "border-emerald-500" : "border-red-500"
+      )}
+    >
+      <span
+        className={clsx("h-1.5 w-1.5 rounded-full", diet === "veg" ? "bg-emerald-400" : "bg-red-400")}
+        aria-hidden="true"
+      />
+    </span>
+  );
+}
+
 export function PublicMenuPage({ slug }: { slug: string }) {
   const [step, setStep] = useState<Step>("loading");
   const [data, setData] = useState<MenuPayload | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [cartOpen, setCartOpen] = useState(false);
+  const [placing, setPlacing] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const [placed, setPlaced] = useState<{ id: string; total: number } | null>(null);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [note, setNote] = useState("");
 
   const load = async () => {
     setStep("loading");
@@ -93,6 +130,73 @@ export function PublicMenuPage({ slug }: { slug: string }) {
     };
   }, [data, query]);
 
+  const catalogue = useMemo(() => {
+    const map = new Map<string, MenuItem>();
+    for (const section of data?.sections ?? []) {
+      for (const item of section.items ?? []) {
+        if (item.active !== false) map.set(item.id, item);
+      }
+    }
+    return map;
+  }, [data]);
+
+  const cartLines = useMemo(
+    () =>
+      Object.entries(cart)
+        .map(([id, qty]) => {
+          const item = catalogue.get(id);
+          if (!item || qty <= 0) return null;
+          return { item, qty, lineTotal: priceNumber(item.price) * qty };
+        })
+        .filter(Boolean) as Array<{ item: MenuItem; qty: number; lineTotal: number }>,
+    [cart, catalogue]
+  );
+
+  const cartCount = cartLines.reduce((sum, line) => sum + line.qty, 0);
+  const cartTotal = cartLines.reduce((sum, line) => sum + line.lineTotal, 0);
+
+  const addItem = (item: MenuItem) => {
+    setCart((current) => ({ ...current, [item.id]: Math.min(50, (current[item.id] || 0) + 1) }));
+    setPlaced(null);
+  };
+
+  const setQty = (id: string, qty: number) => {
+    setCart((current) => {
+      const next = { ...current };
+      if (qty <= 0) delete next[id];
+      else next[id] = Math.min(50, qty);
+      return next;
+    });
+  };
+
+  const submitOrder = async () => {
+    if (!data || cartLines.length === 0 || placing) return;
+    setPlacing(true);
+    setOrderError("");
+    try {
+      const result = await placeOrder({
+        slug: data.restaurant.storeCode || data.restaurant.slug,
+        restaurantId: data.restaurant.id,
+        items: cartLines.map((line) => ({ id: line.item.id, qty: line.qty })),
+        name: name.trim(),
+        phone: phone.trim(),
+        note: note.trim(),
+      });
+      setPlaced({ id: result.order.id, total: result.order.total });
+      void recordEvent({
+        slug: data.restaurant.storeCode || data.restaurant.slug,
+        restaurantId: data.restaurant.id,
+        type: "order",
+      });
+      setCart({});
+      setNote("");
+    } catch (err) {
+      setOrderError(err instanceof Error ? err.message : "Could not place the order.");
+    } finally {
+      setPlacing(false);
+    }
+  };
+
   if (step !== "ready" || !data) {
     return (
       <ProductShell maxWidth="max-w-md" label="Menu">
@@ -135,7 +239,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
 
   return (
     <ProductShell maxWidth="max-w-lg" label="Digital Menu">
-      <div className="mx-auto w-full max-w-lg">
+      <div className="mx-auto w-full max-w-lg pb-24">
         <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           <div className="flex items-center gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-ink-950">
@@ -219,40 +323,80 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                       {section.name}
                     </h2>
                     <ul className="mt-2.5 space-y-2">
-                      {items.map((item) => (
-                        <li
-                          key={item.id}
-                          className="flex items-start gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-2.5"
-                        >
-                          {item.image ? (
-                            <img
-                              src={item.image}
-                              alt={item.name}
-                              loading="lazy"
-                              className="h-16 w-16 shrink-0 rounded-xl object-cover"
-                            />
-                          ) : null}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-baseline justify-between gap-2">
-                              <p className="text-[13px] font-semibold text-white">{item.name}</p>
-                              <p className="shrink-0 text-[12.5px] font-bold text-amber-300">
-                                {item.price}
-                              </p>
-                            </div>
-                            {item.description ? (
-                              <p className="mt-0.5 text-[11.5px] leading-relaxed text-silver-400">
-                                {item.description}
-                              </p>
+                      {items.map((item) => {
+                        const inCart = cart[item.id] || 0;
+                        return (
+                          <li
+                            key={item.id}
+                            className="flex items-start gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-2.5"
+                          >
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                loading="lazy"
+                                className="h-16 w-16 shrink-0 rounded-xl object-cover"
+                              />
                             ) : null}
-                          </div>
-                        </li>
-                      ))}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-baseline justify-between gap-2">
+                                <p className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-white">
+                                  <DietDot diet={item.diet} />
+                                  <span className="truncate">{item.name}</span>
+                                </p>
+                                <p className="shrink-0 text-[12.5px] font-bold text-amber-300">
+                                  {item.price}
+                                </p>
+                              </div>
+                              {item.description ? (
+                                <p className="mt-0.5 text-[11.5px] leading-relaxed text-silver-400">
+                                  {item.description}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            {inCart > 0 ? (
+                              <div className="flex shrink-0 flex-col items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setQty(item.id, inCart + 1)}
+                                  aria-label={`Add another ${item.name}`}
+                                  className="grid h-6 w-6 place-items-center rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-300"
+                                >
+                                  <Plus className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                                <span className="text-[11px] font-bold text-white">{inCart}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setQty(item.id, inCart - 1)}
+                                  aria-label={`Remove one ${item.name}`}
+                                  className="grid h-6 w-6 place-items-center rounded-md border border-white/15 text-silver-400"
+                                >
+                                  <Minus className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => addItem(item)}
+                                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 text-[10.5px] font-bold text-amber-200 transition hover:bg-amber-500/20"
+                              >
+                                <Plus className="h-3 w-3" aria-hidden="true" /> Add
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </section>
                 );
               })}
             </div>
           )}
+
+          <p className="mt-5 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2 text-[10px] leading-relaxed text-silver-500">
+            Orders are requests. Pay at the counter; your name and phone are shown to the staff only.
+          </p>
         </div>
 
         <div className="mt-4 text-center">
@@ -264,6 +408,165 @@ export function PublicMenuPage({ slug }: { slug: string }) {
           </a>
         </div>
       </div>
+
+      {cartCount > 0 ? (
+        <div className="fixed inset-x-0 bottom-3 z-40 mx-auto w-[calc(100%-1.5rem)] max-w-lg">
+          <button
+            type="button"
+            onClick={() => {
+              setCartOpen(true);
+              setOrderError("");
+            }}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-ink-900/95 px-4 py-3 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.9)] backdrop-blur-md transition hover:border-amber-400"
+          >
+            <span className="flex items-center gap-2 text-[12px] font-semibold text-white">
+              <ShoppingBag className="h-4 w-4 text-amber-300" aria-hidden="true" />
+              {cartCount} item{cartCount === 1 ? "" : "s"}
+            </span>
+            <span className="text-[13px] font-bold text-amber-300">
+              ₹{cartTotal.toLocaleString("en-IN")} · Review order
+            </span>
+          </button>
+        </div>
+      ) : null}
+
+      {cartOpen ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center">
+          <div className="w-full max-w-lg rounded-3xl border border-white/10 bg-ink-900 p-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[14px] font-semibold text-white">
+                {placed ? "Order placed" : "Your order"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCartOpen(false)}
+                aria-label="Close order"
+                className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-silver-400 transition hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {placed ? (
+              <div className="mt-4 text-center">
+                <span className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
+                  <Check className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <p className="mt-3 text-[13px] font-semibold text-white">
+                  Order sent to {data.restaurant.name}
+                </p>
+                <p className="mt-1 text-[11.5px] text-silver-400">
+                  {placed.id.slice(-6).toUpperCase()} · ₹{placed.total.toLocaleString("en-IN")}
+                </p>
+                <p className="mt-2 text-[10.5px] leading-relaxed text-silver-500">
+                  The staff will call your name or phone. Pay at the counter when you collect.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlaced(null);
+                    setCartOpen(false);
+                  }}
+                  className="mt-4 inline-flex min-h-[38px] w-full items-center justify-center rounded-xl bg-amber-500 px-3 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400"
+                >
+                  Back to the menu
+                </button>
+              </div>
+            ) : (
+              <>
+                <ul className="mt-3 max-h-[38vh] space-y-2 overflow-y-auto pr-1">
+                  {cartLines.map((line) => (
+                    <li
+                      key={line.item.id}
+                      className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.02] p-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[12px] font-semibold text-white">
+                          {line.item.name}
+                        </p>
+                        <p className="text-[10.5px] text-silver-500">
+                          {line.item.price} × {line.qty} = ₹{line.lineTotal.toLocaleString("en-IN")}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setQty(line.item.id, line.qty - 1)}
+                          aria-label={`Remove one ${line.item.name}`}
+                          className="grid h-7 w-7 place-items-center rounded-md border border-white/15 text-silver-400"
+                        >
+                          <Minus className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                        <span className="w-5 text-center text-[12px] font-bold text-white">
+                          {line.qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setQty(line.item.id, line.qty + 1)}
+                          aria-label={`Add another ${line.item.name}`}
+                          className="grid h-7 w-7 place-items-center rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-300"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <input
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Your name (for the staff)"
+                    maxLength={80}
+                    className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
+                  />
+                  <input
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    placeholder="Phone (optional)"
+                    inputMode="tel"
+                    maxLength={20}
+                    className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
+                  />
+                </div>
+                <input
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="Any note for the kitchen (optional)"
+                  maxLength={280}
+                  className="mt-2 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
+                />
+
+                {orderError ? (
+                  <p role="alert" className="mt-2 text-[11px] text-red-300">
+                    {orderError}
+                  </p>
+                ) : null}
+
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <p className="text-[13px] font-bold text-white">
+                    Total ₹{cartTotal.toLocaleString("en-IN")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void submitOrder()}
+                    disabled={placing || cartLines.length === 0}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {placing ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {placing ? "Sending…" : "Place order"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
     </ProductShell>
   );
 }

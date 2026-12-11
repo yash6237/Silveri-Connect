@@ -15,33 +15,7 @@ import {
   uploadMenuImage,
   type MenuSection,
 } from "../../../lib/app-api";
-
-/** Compress a photo in the browser so a menu full of images still loads fast. */
-async function compressImage(file: File): Promise<string> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Could not read that image."));
-    reader.readAsDataURL(file);
-  });
-
-  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Could not read that image."));
-    img.src = dataUrl;
-  });
-
-  const max = 900;
-  const scale = Math.min(1, max / Math.max(image.width, image.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return dataUrl;
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.72);
-}
+import { compressImage } from "../../../lib/image";
 
 function newId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
@@ -102,7 +76,7 @@ export function MenuManager({ credential }: { credential: string }) {
               ...section,
               items: [
                 ...section.items,
-                { id: newId("itm"), name: "", price: "", description: "", image: null, active: true },
+                { id: newId("itm"), name: "", price: "", description: "", image: null, diet: "", active: true },
               ],
             }
           : section
@@ -312,6 +286,42 @@ export function MenuManager({ credential }: { credential: string }) {
                             maxLength={280}
                             className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
                           />
+                          <div className="flex items-center gap-1.5">
+                            {(
+                              [
+                                { id: "", label: "No tag" },
+                                { id: "veg", label: "Veg" },
+                                { id: "nonveg", label: "Non-veg" },
+                              ] as const
+                            ).map((option) => (
+                              <button
+                                key={option.id || "none"}
+                                type="button"
+                                onClick={() => patchItem(section.id, item.id, { diet: option.id })}
+                                className={clsx(
+                                  "inline-flex min-h-[28px] items-center gap-1 rounded-md border px-2 text-[9.5px] font-semibold transition",
+                                  (item.diet || "") === option.id
+                                    ? option.id === "nonveg"
+                                      ? "border-red-500/40 bg-red-500/10 text-red-300"
+                                      : option.id === "veg"
+                                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                        : "border-white/25 bg-white/[0.06] text-silver-200"
+                                    : "border-white/10 text-silver-500 hover:border-white/25 hover:text-silver-300"
+                                )}
+                              >
+                                {option.id ? (
+                                  <span
+                                    className={clsx(
+                                      "h-2 w-2 rounded-full",
+                                      option.id === "nonveg" ? "bg-red-400" : "bg-emerald-400"
+                                    )}
+                                    aria-hidden="true"
+                                  />
+                                ) : null}
+                                {option.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
 
                         <div className="flex shrink-0 flex-col items-center gap-1.5">

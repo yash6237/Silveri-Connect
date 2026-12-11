@@ -2162,7 +2162,7 @@ const eventSchema = z.object({
   restaurantId: z.string().trim().max(60).optional().default(""),
   qrId: z.string().trim().max(80).optional().default(""),
   brandId: z.string().trim().max(64).optional().default(""),
-  type: z.enum(["scan", "select", "push", "private", "rate"]),
+  type: z.enum(["scan", "select", "push", "private", "rate", "order"]),
   rating: z.number().int().min(1).max(5).optional(),
   review: z.string().trim().max(600).optional().default(""),
   sessionId: z.string().trim().max(80).optional().default(""),
@@ -2420,7 +2420,8 @@ async function buildVisitorRows({ restaurantId = "", from = "", to = "", busines
       ? [await getBusiness(restaurantId)].filter(Boolean)
       : await listBusinesses();
   const queueByDevice = await readQueueCustomers(businesses.map((item) => item.id));
-  const rows = buildVisitorProfiles(hydrated, { businesses, queueByDevice });
+  const ordersMap = await ordersByDevice(businesses.map((item) => item.id));
+  const rows = buildVisitorProfiles(hydrated, { businesses, queueByDevice, ordersByDevice: ordersMap });
   const customers = await listManualCustomers(restaurantId);
   return mergeManualCustomers(rows, customers, businesses);
 }
@@ -2964,6 +2965,7 @@ function sanitizeMenuSections(input) {
             /^https:\/\//i.test(item.image))
             ? item.image.slice(0, 500)
             : null,
+        diet: item?.diet === "nonveg" ? "nonveg" : item?.diet === "veg" ? "veg" : "",
         active: item?.active !== false,
       }))
       .filter((item) => item.name.length > 0),
@@ -3026,6 +3028,207 @@ app.post(
     res.status(201).json({ url: `/api/media/${id}` });
   }
 );
+
+/* ------------------------------------------------------------------ */
+/* Menu orders (public capture, owner fulfilment)                      */
+/* ------------------------------------------------------------------ */
+
+const ORDER_PREFIX = "order/";
+
+async function readOrders(businessIds = []) {
+  const keys = [];
+  if (businessIds.length > 0) {
+    for (const id of businessIds.slice(0, 60)) {
+      // eslint-disable-next-line no-await-in-loop
+      const list = await dbList(`${ORDER_PREFIX}${id}/`);
+      keys.push(...list.filter((key) => !key.endsWith("/")));
+    }
+  } else {
+    keys.push(
+      ...(await dbList(ORDER_PREFIX)).filter(
+        (key) => !key.endsWith("/") && key.split("/").length === 3
+      )
+    );
+  }
+  const orders = [];
+  for (const key of keys.slice(-800)) {
+    // eslint-disable-next-line no-await-in-loop
+    const value = await dbGet(key);
+    if (value && typeof value === "object") orders.push(value);
+  }
+  return orders.sort((a, b) => Number(b.ts) - Number(a.ts));
+}
+
+async function ordersByDevice(businessIds) {
+  const orders = await readOrders(businessIds);
+  const map = new Map();
+  for (const order of orders) {
+    if (!order.deviceId) continue;
+    map.set(order.deviceId, (map.get(order.deviceId) || 0) + 1);
+  }
+  return map;
+}
+
+function priceNumber(value) {
+  const match = String(value || "").match(/(\d+(?:\.\d+)?)/);
+  return match ? Number(match[1]) : 0;
+}
+
+const orderSchema = z.object({
+  slug: z.string().trim().max(120).optional().default(""),
+  restaurantId: z.string().trim().max(80).optional().default(""),
+  deviceId: z.string().trim().max(120).optional().default(""),
+  sessionId: z.string().trim().max(120).optional().default(""),
+  name: z.string().trim().max(80).optional().default(""),
+  phone: z.string().trim().max(20).optional().default(""),
+  note: z.string().trim().max(280).optional().default(""),
+  items: z
+    .array(
+      z.object({
+        id: z.string().trim().max(80),
+        qty: z.number().int().min(1).max(50),
+      })
+    )
+    .min(1)
+    .max(40),
+});
+
+app.post("/api/orders", async (req, res) => {
+  const parsed = orderSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Add at least one item to place an order." });
+    return;
+  }
+  const body = parsed.data;
+  const ref = (body.slug || "").toLowerCase();
+  const fallbackId = body.restaurantId;
+  const refId = ref ? (await dbGetRetry(`storecode/${ref}`)) || (await dbGetRetry(`slug/${ref}`)) : null;
+  const business =
+    (refId ? await getBusiness(refId) : null) ||
+    (fallbackId ? await getBusiness(fallbackId) : null) ||
+    (ref ? await getBusinessBySlug(ref, fallbackId) : null);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (!business.modules?.menu) {
+    res.status(404).json({ error: "This business does not take menu orders." });
+    return;
+  }
+
+  // Prices always come from the saved menu, never from the browser, so a
+  // tampered request can only change quantities.
+  const catalogue = new Map();
+  for (const section of business.menu?.sections ?? []) {
+    for (const item of section.items ?? []) {
+      if (item.active === false) continue;
+      catalogue.set(item.id, item);
+    }
+  }
+
+  const items = [];
+  const seen = new Set();
+  for (const wanted of body.items) {
+    const item = catalogue.get(wanted.id);
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    const unit = priceNumber(item.price);
+    items.push({
+      id: item.id,
+      name: item.name,
+      price: unit,
+      priceLabel: item.price,
+      qty: wanted.qty,
+      diet: item.diet || "",
+    });
+  }
+  if (items.length === 0) {
+    res.status(400).json({ error: "Those items are no longer on the menu." });
+    return;
+  }
+
+  const ts = Date.now();
+  const id = `o_${ts.toString(36)}_${randomBytes(3).toString("hex")}`;
+  const total = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const order = {
+    id,
+    businessId: business.id,
+    businessName: business.name,
+    items,
+    itemCount: items.reduce((sum, item) => sum + item.qty, 0),
+    total,
+    status: "new",
+    name: body.name,
+    phone: body.phone,
+    note: body.note,
+    deviceId: body.deviceId,
+    sessionId: body.sessionId,
+    ip: req.ip || "",
+    userAgent: String(req.headers["user-agent"] || "").slice(0, 220),
+    ts,
+  };
+  await dbSet(`${ORDER_PREFIX}${business.id}/${id}`, order);
+  res.status(201).json({
+    order: {
+      id,
+      itemCount: order.itemCount,
+      total: order.total,
+      status: order.status,
+      ts: new Date(ts).toISOString(),
+    },
+  });
+});
+
+function ownerOrderView(order) {
+  const { deviceId: _deviceId, sessionId: _sessionId, ip: _ip, userAgent: _ua, ...safe } = order;
+  return safe;
+}
+
+app.get("/api/owner/orders", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const orders = await readOrders([business.id]);
+  res.json({
+    orders: orders.slice(0, 200).map((order) => ({
+      ...ownerOrderView(order),
+      tsLabel: new Date(Number(order.ts) || Date.now()).toISOString(),
+    })),
+    summary: {
+      total: orders.length,
+      new: orders.filter((order) => order.status === "new").length,
+      served: orders.filter((order) => order.status === "served").length,
+      cancelled: orders.filter((order) => order.status === "cancelled").length,
+      revenue: orders
+        .filter((order) => order.status !== "cancelled")
+        .reduce((sum, order) => sum + Number(order.total || 0), 0),
+    },
+  });
+});
+
+app.patch("/api/owner/orders/:id", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const status = req.body?.status;
+  if (!["new", "served", "cancelled"].includes(status)) {
+    res.status(400).json({ error: "Choose new, served or cancelled." });
+    return;
+  }
+  const key = `${ORDER_PREFIX}${business.id}/${String(req.params.id).slice(0, 80)}`;
+  const order = await dbGet(key);
+  if (!order) {
+    res.status(404).json({ error: "Order not found." });
+    return;
+  }
+  const updated = { ...order, status, updatedAt: new Date().toISOString() };
+  await dbSet(key, updated);
+  res.json({ order: ownerOrderView(updated) });
+});
 
 /* ------------------------------------------------------------------ */
 /* Public: salon queue                                                 */
