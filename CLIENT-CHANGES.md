@@ -37,6 +37,29 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 
 Netlify Blobs is eventually consistent: a business created through the admin API can take ~5–10 seconds before its owner email index is visible to the owner login request. The login page now tells the owner to wait ~10 seconds in that case. Owner lookups also fall back to scanning businesses when the index is missing.
 
+## Sidebar restructure (2026-12-11)
+
+The admin sidebar now mirrors the client's requested information architecture, with Business split into its own group:
+
+| Group | Items | State |
+|---|---|---|
+| Main | Dashboard | live |
+| Business | All Business, Add Business, Waiting Queue, QR Review, Digital Menu | live |
+| Users | All Users, Add User | next phase |
+| Feedback | Reviews | next phase (star flow frozen) |
+| Billing | Plans & Subscriptions | live summary (plan usage, expiring in 7 days, renew shortcut) |
+| Account | Client Profile, My Profile, Settings | profile + account live; settings partial |
+
+- **All Business** keeps the full table: search, status/plan filters, sort, pagination, View / Edit / Disable / Delete.
+- **Add Business** now has its own page with the create form and a "what happens on create" panel. Creating a business jumps back to All Business with the new row open.
+- **Waiting Queue / QR Review / Digital Menu** each have their own list filtered to clients with that module, plus live summary cards (scans, ratings, QR codes / sections, items, available / queue open, served, avg minutes) and a module-specific metric line per row.
+- **Plans & Subscriptions** summarises usage per plan, recorded amount, and clients expiring within 7 days with a Renew shortcut. Inline plan/amount/date editing stays in All Business → Edit (every save records a payment).
+- **Client Profile** shows one client's contact, plan, modules and activity with shortcuts to the full profile and edit modal. **My Profile** shows the admin session and sign-out. **Settings** states the privacy/retention position.
+- Users and Reviews are honest "next phase" pages that list exactly what will ship; the frozen star-rating flow is not touched.
+
+Remaining after this restructure: per-business services multi-select, Users/visits tracking (P4), review categories (P5), full client-profile QR bundle page (P6), menu orders (P7), permissions/privacy finalisation (P8).
+
+
 
 
 ## Conflicts / decisions needed

@@ -3,20 +3,29 @@ import { QRCodeCanvas } from "qrcode.react";
 import clsx from "clsx";
 import {
   BarChart3,
+  Building2,
   Check,
   ChevronDown,
   Copy,
+  CreditCard,
   Download,
   ExternalLink,
+  ListOrdered,
   Loader2,
   LogOut,
+  MessageSquare,
   Plus,
+  PlusCircle,
   QrCode,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Store,
   Trash2,
+  UserPlus,
+  UserRound,
   Users,
+  UtensilsCrossed,
 } from "lucide-react";
 import {
   addQr,
@@ -49,7 +58,78 @@ import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 
 const TOKEN_KEY = "silveri_admin_token";
 
-type Tab = "businesses" | "analytics";
+type AdminView =
+  | "dashboard"
+  | "business-all"
+  | "business-add"
+  | "business-queue"
+  | "business-review"
+  | "business-menu"
+  | "users-all"
+  | "users-add"
+  | "reviews"
+  | "plans"
+  | "client-profile"
+  | "my-profile"
+  | "settings";
+
+type ModuleScope = "review" | "menu" | "queue";
+
+/** Page title + one-line description for every sidebar item. */
+const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
+  dashboard: {
+    title: "Dashboard",
+    subtitle: "All businesses, products, QR codes, review texts and tracked actions.",
+  },
+  "business-all": {
+    title: "All Business",
+    subtitle: "Every client, plan, expiry and action in one table.",
+  },
+  "business-add": {
+    title: "Add Business",
+    subtitle: "Create a client, choose modules and start their plan.",
+  },
+  "business-queue": {
+    title: "Waiting Queue Businesses",
+    subtitle: "Clients using the walk-in waiting queue.",
+  },
+  "business-review": {
+    title: "QR Review Businesses",
+    subtitle: "Clients collecting Google reviews through QR.",
+  },
+  "business-menu": {
+    title: "Digital Menu Businesses",
+    subtitle: "Clients running a digital menu.",
+  },
+  "users-all": {
+    title: "All Users",
+    subtitle: "End customers across every business.",
+  },
+  "users-add": {
+    title: "Add User",
+    subtitle: "Add a customer or walk-in order by hand.",
+  },
+  reviews: {
+    title: "Reviews",
+    subtitle: "Ratings, review text and Google posting across businesses.",
+  },
+  plans: {
+    title: "Plans & Subscriptions",
+    subtitle: "Plan catalogue, active subscriptions and renewals.",
+  },
+  "client-profile": {
+    title: "Client Profile",
+    subtitle: "Full profile of one client: contact, plan, QRs and modules.",
+  },
+  "my-profile": {
+    title: "My Profile",
+    subtitle: "Your admin account.",
+  },
+  settings: {
+    title: "Settings",
+    subtitle: "Console preferences, privacy and data retention.",
+  },
+};
 
 type Filters = { restaurantId: string; from: string; to: string };
 
@@ -63,6 +143,8 @@ const PLAN_LABEL: Record<string, string> = {
 };
 
 type BusinessSort = "newest" | "name" | "plan-end" | "amount";
+
+type ScopeStat = { label: string; value: number; icon: typeof Store; tone?: string };
 
 type EditForm = {
   ownerName: string;
@@ -96,6 +178,64 @@ function planState(rest: Restaurant): { text: string; tone: string } {
   if (days <= 7) return { text: `${days} day${days === 1 ? "" : "s"} left`, tone: "border-amber-500/30 bg-amber-500/10 text-amber-300" };
   return { text: `${days} days left`, tone: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" };
 }
+
+function ratingsGiven(rest: Restaurant): number {
+  return Object.values(rest.stats?.byRating ?? {}).reduce((sum, value) => sum + Number(value || 0), 0);
+}
+
+/** One line of the metric that matters for the current module view. */
+function moduleMetric(rest: Restaurant, scope: ModuleScope): string {
+  if (scope === "review") {
+    return `${rest.stats?.scans ?? 0} scans · ${ratingsGiven(rest)} ratings · ${rest.qrs?.length ?? 0} QR`;
+  }
+  if (scope === "menu") {
+    const sections = rest.menu?.sections ?? [];
+    const items = sections.reduce((sum, section) => sum + (section.items?.length ?? 0), 0);
+    const live = sections.reduce(
+      (sum, section) => sum + (section.items?.filter((item) => item.active)?.length ?? 0),
+      0
+    );
+    return `${sections.length} sections · ${items} items · ${live} available`;
+  }
+  const day = rest.queue?.day ? ` · ${rest.queue.day}` : "";
+  return rest.queue?.open
+    ? `Queue open · ${rest.queue?.counter ?? 0} served${day}`
+    : `Queue closed · ${rest.queue?.counter ?? 0} served${day}`;
+}
+
+function ComingSoon({
+  title,
+  description,
+  points,
+}: {
+  title: string;
+  description: string;
+  points: string[];
+}) {
+  return (
+    <div className="mt-5 space-y-4">
+      <section className="panel p-6">
+        <span className="inline-flex items-center rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-silver-400">
+          Next phase
+        </span>
+        <h2 className="mt-3 font-display text-lg font-semibold text-white">{title}</h2>
+        <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-silver-400">{description}</p>
+        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+          {points.map((point) => (
+            <li
+              key={point}
+              className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5 text-[12px] text-silver-300"
+            >
+              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+              {point}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
 
 
 function downloadQr(canvasId: string, name: string) {
@@ -155,10 +295,11 @@ export function AdminPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("analytics");
+  const [view, setView] = useState<AdminView>("dashboard");
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [selectedId, setSelectedId] = useState("");
+  const [profileId, setProfileId] = useState("");
   const [activeQrId, setActiveQrId] = useState("");
   const [qrPurpose, setQrPurpose] = useState<"review" | "menu" | "queue">("review");
   const [copied, setCopied] = useState("");
@@ -260,7 +401,7 @@ export function AdminPage() {
   }, [token, appliedFilters, load]);
 
   useEffect(() => {
-    if (!token || tab !== "analytics") return;
+    if (!token || view !== "dashboard") return;
     let alive = true;
     (async () => {
       setEntriesLoading(true);
@@ -281,7 +422,7 @@ export function AdminPage() {
     return () => {
       alive = false;
     };
-  }, [token, tab, appliedFilters]);
+  }, [token, view, appliedFilters]);
 
   const flash = (key: string) => {
     setCopied(key);
@@ -375,6 +516,8 @@ export function AdminPage() {
       });
       setSelectedId(created.id);
       setActiveQrId(created.qrs?.[0]?.id ?? "");
+      setView("business-all");
+      setPage(1);
       setRestaurants((prev) => [created, ...prev.filter((rest) => rest.id !== created.id)]);
       setOverview((prev) =>
         prev
@@ -550,9 +693,19 @@ export function AdminPage() {
     [restaurants, selectedId]
   );
 
+  const profileBusiness = useMemo(
+    () => restaurants.find((item) => item.id === profileId) ?? restaurants[0] ?? null,
+    [restaurants, profileId]
+  );
+
+  const businessScope: ModuleScope | null =
+    view === "business-review" ? "review" : view === "business-menu" ? "menu" : view === "business-queue" ? "queue" : null;
+  const isBusinessList = view === "business-all" || businessScope !== null;
+
   const visibleBusinesses = useMemo(() => {
     const query = search.trim().toLowerCase();
     const list = restaurants.filter((rest) => {
+      if (businessScope && !rest.modules?.[businessScope]) return false;
       if (query) {
         const haystack = [
           rest.name,
@@ -596,7 +749,7 @@ export function AdminPage() {
       }
       return String(b.createdAt).localeCompare(String(a.createdAt));
     });
-  }, [restaurants, search, statusFilter, planFilter, sortBy]);
+  }, [restaurants, search, statusFilter, planFilter, sortBy, businessScope]);
 
   const totalPages = Math.max(1, Math.ceil(visibleBusinesses.length / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -606,6 +759,118 @@ export function AdminPage() {
   );
 
   const summary = ratingTotals(overview?.totals);
+
+  const scopedBusinesses = useMemo(
+    () => (businessScope ? restaurants.filter((rest) => rest.modules?.[businessScope]) : restaurants),
+    [restaurants, businessScope]
+  );
+
+  const scopeStats = useMemo<ScopeStat[]>(() => {
+    if (businessScope === "review") {
+      return [
+        { label: "Businesses", value: scopedBusinesses.length, icon: Store },
+        {
+          label: "QR scans",
+          value: scopedBusinesses.reduce((sum, rest) => sum + (rest.stats?.scans ?? 0), 0),
+          icon: Users,
+        },
+        {
+          label: "Ratings given",
+          value: scopedBusinesses.reduce((sum, rest) => sum + ratingsGiven(rest), 0),
+          icon: Check,
+          tone: "text-emerald-400",
+        },
+        {
+          label: "QR codes",
+          value: scopedBusinesses.reduce((sum, rest) => sum + (rest.qrs?.length ?? 0), 0),
+          icon: QrCode,
+        },
+      ];
+    }
+    if (businessScope === "menu") {
+      const sections = scopedBusinesses.reduce(
+        (sum, rest) => sum + (rest.menu?.sections?.length ?? 0),
+        0
+      );
+      const items = scopedBusinesses.reduce(
+        (sum, rest) =>
+          sum + (rest.menu?.sections ?? []).reduce((n, section) => n + (section.items?.length ?? 0), 0),
+        0
+      );
+      const live = scopedBusinesses.reduce(
+        (sum, rest) =>
+          sum +
+          (rest.menu?.sections ?? []).reduce(
+            (n, section) => n + (section.items?.filter((item) => item.active)?.length ?? 0),
+            0
+          ),
+        0
+      );
+      return [
+        { label: "Businesses", value: scopedBusinesses.length, icon: Store },
+        { label: "Menu sections", value: sections, icon: ListOrdered },
+        { label: "Menu items", value: items, icon: UtensilsCrossed },
+        { label: "Available now", value: live, icon: Check, tone: "text-emerald-400" },
+      ];
+    }
+    if (businessScope === "queue") {
+      return [
+        { label: "Businesses", value: scopedBusinesses.length, icon: Store },
+        {
+          label: "Open right now",
+          value: scopedBusinesses.filter((rest) => rest.queue?.open).length,
+          icon: ListOrdered,
+          tone: "text-emerald-400",
+        },
+        {
+          label: "Served today",
+          value: scopedBusinesses.reduce((sum, rest) => sum + (rest.queue?.counter ?? 0), 0),
+          icon: Users,
+        },
+        {
+          label: "Avg min / guest",
+          value: scopedBusinesses.length
+            ? Math.round(
+                scopedBusinesses.reduce((sum, rest) => sum + (rest.avgServiceMin ?? 0), 0) /
+                  scopedBusinesses.length
+              )
+            : 0,
+          icon: BarChart3,
+        },
+      ];
+    }
+    return [];
+  }, [scopedBusinesses, businessScope]);
+
+  const planUsage = useMemo(() => {
+    return (["1m", "2m", "3m", "12m"] as const).map((plan) => {
+      const list = restaurants.filter((rest) => rest.subscription?.plan === plan);
+      return {
+        plan,
+        count: list.length,
+        active: list.filter(
+          (rest) => rest.subscription?.status === "active" && rest.status !== "disabled"
+        ).length,
+        revenue: list.reduce((sum, rest) => sum + (rest.subscription?.amount ?? 0), 0),
+      };
+    });
+  }, [restaurants]);
+
+  const expiringSoon = useMemo(
+    () =>
+      restaurants
+        .filter(
+          (rest) =>
+            rest.subscription?.status === "active" &&
+            rest.status !== "disabled" &&
+            (rest.subscription.daysLeft ?? 999) <= 7
+        )
+        .sort(
+          (a, b) =>
+            (a.subscription?.daysLeft ?? 0) - (b.subscription?.daysLeft ?? 0)
+        ),
+    [restaurants]
+  );
 
   /* ----------------------------- Login screen ---------------------------- */
   if (!token) {
@@ -659,9 +924,40 @@ export function AdminPage() {
 
   const adminNav: ConsoleNavGroup[] = [
     {
+      label: "Main",
+      items: [{ id: "dashboard", label: "Dashboard", icon: BarChart3 }],
+    },
+    {
+      label: "Business",
       items: [
-        { id: "analytics", label: "Dashboard", icon: BarChart3 },
-        { id: "businesses", label: "Businesses", icon: Store },
+        { id: "business-all", label: "All Business", icon: Store },
+        { id: "business-add", label: "Add Business", icon: PlusCircle },
+        { id: "business-queue", label: "Waiting Queue", icon: ListOrdered },
+        { id: "business-review", label: "QR Review", icon: QrCode },
+        { id: "business-menu", label: "Digital Menu", icon: UtensilsCrossed },
+      ],
+    },
+    {
+      label: "Users",
+      items: [
+        { id: "users-all", label: "All Users", icon: Users },
+        { id: "users-add", label: "Add User", icon: UserPlus },
+      ],
+    },
+    {
+      label: "Feedback",
+      items: [{ id: "reviews", label: "Reviews", icon: MessageSquare }],
+    },
+    {
+      label: "Billing",
+      items: [{ id: "plans", label: "Plans & Subscriptions", icon: CreditCard }],
+    },
+    {
+      label: "Account",
+      items: [
+        { id: "client-profile", label: "Client Profile", icon: Building2 },
+        { id: "my-profile", label: "My Profile", icon: UserRound },
+        { id: "settings", label: "Settings", icon: Settings },
       ],
     },
   ];
@@ -670,11 +966,14 @@ export function AdminPage() {
   return (
     <ConsoleShell
       role="admin"
-      title={tab === "businesses" ? "Businesses" : "Dashboard"}
-      subtitle="All businesses, products, QR codes, review texts and tracked actions."
+      title={VIEW_META[view].title}
+      subtitle={VIEW_META[view].subtitle}
       nav={adminNav}
-      active={tab}
-      onNavigate={(id) => setTab(id as Tab)}
+      active={view}
+      onNavigate={(id) => {
+        setView(id as AdminView);
+        setPage(1);
+      }}
       actions={
         <>
           <button
@@ -717,7 +1016,7 @@ export function AdminPage() {
         />
       </div>
 
-      {tab === "businesses" ? (
+      {view === "business-add" ? (
         <div className="mt-5 grid gap-5 lg:grid-cols-[0.85fr_1fr]">
           {/* Create form */}
           <section className="panel h-fit p-5">
@@ -1037,15 +1336,94 @@ export function AdminPage() {
             </form>
           </section>
 
-          {/* Business list */}
+          <aside className="panel h-fit p-5">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              What happens on create
+            </h2>
+            <ul className="mt-3 space-y-2">
+              {[
+                "Business profile with public pages for the modules you pick.",
+                "Owner login with the email and password you set here.",
+                "Plan dates plus the first payment entry in history.",
+                "QR cards ready to download from All Business → View.",
+              ].map((point) => (
+                <li key={point} className="flex items-start gap-2 text-[12px] text-silver-300">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                  {point}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3 py-2.5 text-[11px] leading-relaxed text-amber-200/80">
+              A new owner login can take about 10 seconds to start working while storage syncs.
+            </p>
+            <button
+              type="button"
+              onClick={() => setView("business-all")}
+              className="mt-4 inline-flex min-h-[36px] w-full items-center justify-center rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11.5px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
+            >
+              Open all businesses
+            </button>
+          </aside>
+        </div>
+      ) : null}
+
+      {isBusinessList ? (
+        <div className="mt-5 space-y-4">
+          {businessScope ? (
+            <section className="panel p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    {businessScope === "review"
+                      ? "QR Review overview"
+                      : businessScope === "menu"
+                        ? "Digital Menu overview"
+                        : "Waiting Queue overview"}
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-silver-500">
+                    {businessScope === "review"
+                      ? "Scan → rating → review → Google. Numbers below come from live QR activity."
+                      : businessScope === "menu"
+                        ? "Sections and items across every client running a digital menu."
+                        : "Queue status and guests served across every client using the queue."}
+                  </p>
+                </div>
+                <span className="rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-silver-400">
+                  {businessScope === "review"
+                    ? "Reviews"
+                    : businessScope === "menu"
+                      ? "Menu"
+                      : "Queue"}
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {scopeStats.map((stat) => (
+                  <Stat
+                    key={stat.label}
+                    label={stat.label}
+                    value={stat.value}
+                    icon={stat.icon}
+                    tone={stat.tone}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           <section className="space-y-2.5">
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                  Businesses
+                  {businessScope === "review"
+                    ? "QR review clients"
+                    : businessScope === "menu"
+                      ? "Digital menu clients"
+                      : businessScope === "queue"
+                        ? "Waiting queue clients"
+                        : "All businesses"}
                 </h2>
                 <span className="text-[11px] text-silver-600">
-                  {visibleBusinesses.length} of {restaurants.length} shown
+                  {visibleBusinesses.length} of {scopedBusinesses.length} shown
                 </span>
               </div>
 
@@ -1142,8 +1520,10 @@ export function AdminPage() {
                 <QrCode className="mx-auto h-6 w-6 text-silver-600" aria-hidden="true" />
                 <p className="mt-2 text-[12.5px] text-silver-400">
                   {restaurants.length === 0
-                    ? "No businesses yet. Add the first one on the left."
-                    : "No businesses match these filters."}
+                    ? "No businesses yet. Add the first one."
+                    : scopedBusinesses.length === 0
+                      ? "No client uses this module yet. Turn it on from All Business → Edit."
+                      : "No businesses match these filters."}
                 </p>
               </div>
             ) : (
@@ -1203,6 +1583,11 @@ export function AdminPage() {
                                 .join(" · ")}{" "}
                               · {rest.stats?.scans ?? 0} scans
                             </p>
+                            {businessScope ? (
+                              <p className="mt-0.5 truncate text-[10.5px] font-medium text-silver-400">
+                                {moduleMetric(rest, businessScope)}
+                              </p>
+                            ) : null}
                           </div>
                         </div>
 
@@ -1670,7 +2055,9 @@ export function AdminPage() {
             ) : null}
           </section>
         </div>
-      ) : (
+      ) : null}
+
+      {view === "dashboard" ? (
         <div className="mt-5 space-y-4">
           {/* Filters */}
           <section className="panel p-4">
@@ -1792,7 +2179,339 @@ export function AdminPage() {
             </div>
           </section>
         </div>
-      )}
+      ) : null}
+
+      {view === "plans" ? (
+        <div className="mt-5 space-y-4">
+          <section className="panel p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Plan usage
+                </h2>
+                <p className="mt-0.5 text-[11px] text-silver-500">
+                  Counts come from every client&apos;s current plan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setView("business-add")}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add client
+              </button>
+            </div>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-[12px]">
+                <thead className="text-[9.5px] uppercase tracking-[0.14em] text-silver-600">
+                  <tr>
+                    <th className="py-1.5 pr-3 font-semibold">Plan</th>
+                    <th className="py-1.5 pr-3 font-semibold">Clients</th>
+                    <th className="py-1.5 pr-3 font-semibold">Active</th>
+                    <th className="py-1.5 font-semibold">Recorded amount</th>
+                  </tr>
+                </thead>
+                <tbody className="text-silver-300">
+                  {planUsage.map((row) => (
+                    <tr key={row.plan} className="border-t border-white/[0.06]">
+                      <td className="py-2 pr-3 font-medium text-white">{PLAN_LABEL[row.plan]}</td>
+                      <td className="py-2 pr-3">{row.count}</td>
+                      <td className="py-2 pr-3">{row.active}</td>
+                      <td className="py-2">₹{row.revenue.toLocaleString("en-IN")}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-t border-white/10">
+                    <td className="py-2 pr-3 font-semibold text-white">No plan</td>
+                    <td className="py-2 pr-3">
+                      {restaurants.filter((rest) => !rest.subscription?.plan).length}
+                    </td>
+                    <td className="py-2 pr-3">—</td>
+                    <td className="py-2">—</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5 text-[11px] leading-relaxed text-silver-500">
+              To change any client&apos;s plan, amount or dates, open{" "}
+              <button
+                type="button"
+                onClick={() => setView("business-all")}
+                className="font-semibold text-silver-200 underline underline-offset-2 hover:text-white"
+              >
+                All Business
+              </button>{" "}
+              → Edit. Every save records a payment entry. An admin-editable plan catalogue (custom
+              names and prices) is the next step.
+            </p>
+          </section>
+
+          <section className="panel p-5">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              Expiring in 7 days
+            </h2>
+            {expiringSoon.length === 0 ? (
+              <p className="mt-2 text-[12px] text-silver-500">Nothing expiring this week.</p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {expiringSoon.map((rest) => (
+                  <li
+                    key={rest.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[12.5px] font-medium text-white">{rest.name}</p>
+                      <p className="text-[10.5px] text-silver-500">
+                        {rest.ownerName || rest.owner?.email || "No owner"} · ends{" "}
+                        {rest.subscription?.endDate}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={clsx(
+                          "inline-flex rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold",
+                          planState(rest).tone
+                        )}
+                      >
+                        {planState(rest).text}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(rest)}
+                        className="inline-flex min-h-[30px] items-center rounded-lg border border-white/15 px-2.5 text-[10.5px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
+                      >
+                        Renew
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {view === "client-profile" ? (
+        <div className="mt-5 space-y-4">
+          <section className="panel p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Client profile
+              </h2>
+              <select
+                aria-label="Choose client"
+                value={profileId}
+                onChange={(event) => setProfileId(event.target.value)}
+                className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-white/30 focus:outline-none"
+              >
+                {restaurants.map((rest) => (
+                  <option key={rest.id} value={rest.id}>
+                    {rest.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {profileBusiness ? (
+              <>
+                <div className="mt-4 flex items-start gap-3">
+                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-[13px] font-bold uppercase text-silver-200">
+                    {profileBusiness.name.slice(0, 2)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-base font-semibold text-white">
+                      {profileBusiness.name}
+                    </p>
+                    <p className="text-[11.5px] text-silver-500">
+                      {[profileBusiness.category, profileBusiness.area, profileBusiness.city]
+                        .filter(Boolean)
+                        .join(" · ") || "No category or location yet"}
+                    </p>
+                  </div>
+                </div>
+
+                <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                    <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Owner</dt>
+                    <dd className="mt-0.5 text-[12px] text-white">
+                      {profileBusiness.ownerName || "—"}
+                    </dd>
+                    <dd className="truncate text-[10.5px] text-silver-500">
+                      {profileBusiness.owner?.email || "No login email"}
+                    </dd>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                    <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Contact</dt>
+                    <dd className="mt-0.5 text-[12px] text-white">{profileBusiness.phone || "—"}</dd>
+                    <dd className="text-[10.5px] text-silver-500">
+                      {profileBusiness.hours || "Hours not set"}
+                    </dd>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                    <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Plan</dt>
+                    <dd className="mt-0.5 text-[12px] text-white">
+                      {profileBusiness.subscription?.plan
+                        ? PLAN_LABEL[profileBusiness.subscription.plan]
+                        : "No plan"}
+                    </dd>
+                    <dd className="text-[10.5px] text-silver-500">
+                      {profileBusiness.subscription?.endDate
+                        ? `ends ${profileBusiness.subscription.endDate}`
+                        : "—"}
+                    </dd>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                    <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">QR codes</dt>
+                    <dd className="mt-0.5 text-[12px] text-white">
+                      {profileBusiness.qrs?.length ?? 0}
+                    </dd>
+                    <dd className="text-[10.5px] text-silver-500">
+                      {profileBusiness.stats?.scans ?? 0} scans
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {[
+                    { label: "Review", on: profileBusiness.modules?.review },
+                    { label: "Menu", on: profileBusiness.modules?.menu },
+                    { label: "Queue", on: profileBusiness.modules?.queue },
+                  ].map((mod) => (
+                    <span
+                      key={mod.label}
+                      className={clsx(
+                        "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold",
+                        mod.on
+                          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+                          : "border-white/10 bg-white/[0.02] text-silver-600"
+                      )}
+                    >
+                      {mod.label} {mod.on ? "on" : "off"}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(profileBusiness.id);
+                      setView("business-all");
+                    }}
+                    className="inline-flex min-h-[36px] items-center rounded-lg bg-white px-3.5 text-[11.5px] font-bold text-black transition hover:bg-neutral-200"
+                  >
+                    Open full profile & QRs
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(profileBusiness)}
+                    className="inline-flex min-h-[36px] items-center rounded-lg border border-white/15 px-3.5 text-[11.5px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
+                  >
+                    Edit business
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="mt-3 text-[12px] text-silver-500">
+                No businesses yet. Add one from Add Business.
+              </p>
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {view === "my-profile" ? (
+        <div className="mt-5 space-y-4">
+          <section className="panel p-5">
+            <div className="flex items-start gap-3">
+              <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-silver-200">
+                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="font-display text-base font-semibold text-white">Super admin</p>
+                <p className="text-[11.5px] text-silver-500">
+                  Full access to every business, user, plan and setting.
+                </p>
+              </div>
+            </div>
+            <dl className="mt-4 grid gap-2.5 sm:grid-cols-3">
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Role</dt>
+                <dd className="mt-0.5 text-[12px] text-white">Admin</dd>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Businesses</dt>
+                <dd className="mt-0.5 text-[12px] text-white">{restaurants.length}</dd>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Session</dt>
+                <dd className="mt-0.5 text-[12px] text-white">Signed in on this device</dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="mt-4 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-500/25 px-3.5 text-[11.5px] font-semibold text-red-300/90 transition hover:border-red-500/45 hover:bg-red-500/10"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Sign out
+            </button>
+          </section>
+        </div>
+      ) : null}
+
+      {view === "settings" ? (
+        <div className="mt-5 space-y-4">
+          <section className="panel p-5">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              Privacy &amp; data
+            </h2>
+            <ul className="mt-3 space-y-2 text-[12px] text-silver-300">
+              <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                IP address and device ID are stored to track QR scans and reviews. The public page
+                never shows them; owners see their own counts only.
+              </li>
+              <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                Retention policy (how many days scans are kept) is decided with the client and then
+                configured here.
+              </li>
+              <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                Admin password rotation and per-business access limits are the next settings to land.
+              </li>
+            </ul>
+          </section>
+        </div>
+      ) : null}
+
+      {view === "users-all" || view === "users-add" || view === "reviews" ? (
+        <ComingSoon
+          title={
+            view === "reviews"
+              ? "Reviews across every business"
+              : view === "users-add"
+                ? "Add a customer by hand"
+                : "End customers across businesses"
+          }
+          description={
+            view === "reviews"
+              ? "A single review table with rating, category, business type, scan source and whether the review was posted to Google. The star-rating and low-rating feedback flow is frozen until you confirm it."
+              : "This needs the visit-tracking layer first: one row per customer with business, device ID, IP, first/last visit, scans, review given, posted on Google, rating and orders."
+          }
+          points={
+            view === "reviews"
+              ? [
+                  "Filters: business, rating, category, date, posted / not posted",
+                  "Scan → review → Google funnel per business",
+                  "Admin CRUD for review categories per business type",
+                  "Place the category selector before the profile box",
+                ]
+              : [
+                  "Search, filter, sort and pagination on every column",
+                  "Detail page with the customer's full visit history",
+                  "Orders linked to the same device ID",
+                  "IP and device hidden from owners, visible to admin only",
+                ]
+          }
+        />
+      ) : null}
 
       {selected ? (
         <p className="mt-4 text-center text-[11px] text-silver-600">
