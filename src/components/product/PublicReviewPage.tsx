@@ -634,6 +634,10 @@ export function PublicReviewPage({
           Powered by <span className="font-semibold text-silver-400">Silveri Connect</span> · No app
           needed
         </p>
+        <p className="mx-auto mt-1.5 max-w-xs text-center text-[9.5px] leading-relaxed text-silver-700">
+          We store a random device ID and IP address for 90 days to count scans and stop fake
+          reviews. See the Privacy Policy at silvericonnect.in.
+        </p>
         <div className="mt-2 text-center">
           <a
             href="/"

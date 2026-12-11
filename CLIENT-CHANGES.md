@@ -23,7 +23,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | **done** 2026-12-11 — see below |
 | P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | **done** 2026-12-11 — shared QR bundle, admin + owner profile editors, logo upload |
 | P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | **done** 2026-12-11 — diet tags + customer orders |
-| P8 | Permissions matrix enforcement + privacy notice/policy updates. | pending |
+| P8 | Permissions matrix enforcement + privacy notice/policy updates. | **done** 2026-12-11 — owner PII stripped, matrix + guest notices |
 
 ## P2/P3 shipped (2026-12-11)
 
@@ -48,7 +48,7 @@ The admin sidebar now mirrors the client's requested information architecture, w
 | Users | All Users, Add User | live (P4) |
 | Feedback | Reviews | live (P5: table + category CRUD) |
 | Billing | Plans & Subscriptions | live summary (plan usage, expiring in 7 days, renew shortcut) |
-| Account | Client Profile, My Profile, Settings | profile + account live; settings partial |
+| Account | Client Profile, My Profile, Settings | profile + account live; settings has the permissions matrix, privacy and security notes |
 
 - **All Business** keeps the full table: search, status/plan filters, sort, pagination, View / Edit / Disable / Delete.
 - **Add Business** now has its own page with the create form and a "what happens on create" panel. Creating a business jumps back to All Business with the new row open.
@@ -106,6 +106,19 @@ The star-rating/feedback flow is still untouched.
 - **Admin → Users:** the Orders column and summary card now show real order counts, matched to the customer by device ID. Placing an order also records an `order` event, so an order-only visitor appears in the Users table.
 - **API:** `POST /api/orders` (public), `GET /api/owner/orders`, `PATCH /api/owner/orders/:id` (owner only); `diet` is part of the menu item schema.
 - **Not yet built:** online payment, table numbers, order notifications/printing, admin-wide orders table, per-order device timeline link.
+
+## P8 Permissions enforcement + privacy (2026-12-11)
+
+- **Server-side enforcement:** every `/api/admin/*` route requires the admin bearer token; every `/api/owner/*` route resolves the owner's business from the signed token. Owner tokens are scoped to one business, so an owner cannot read or update another business's orders, users or menu. Disabled businesses and expired plans stay blocked centrally, even with an old token.
+- **Owner response hygiene:** device ID, IP, IP hash, browser, platform, session ID, raw visitor key and owner credentials are removed from owner responses (not blanked — the keys are gone). This is now covered by an automated check across `/api/owner`, `/api/owner/stores`, `/api/owner/users`, `/api/owner/menu`, `/api/owner/queue` and `/api/owner/orders`.
+- **Admin visibility:** the admin console still shows device ID, IP, browser, session and the full timeline in Users and Reviews; owners see only counts plus customer name/phone and review status for their own business.
+- **Public pages:** review, menu and queue payloads contain business information and menu data only — no customer name, phone, device, IP or owner credentials.
+- **Settings → Permissions matrix:** a role table (Admin / Owner / Public guest) for businesses, plans, scans, customer contact, IP/device data, modules and users.
+- **Settings → Privacy & data:** what is stored, who sees it, retention (1,200 events per business; `VISITOR_RETENTION_DAYS`, default 90 days), where it lives (Netlify Blobs collections) and the guest notice.
+- **Settings → Security:** password rotation reminder, token scoping and expiry lock, upload limits and URL allow-list.
+- **Privacy Policy:** rewritten to name device ID, IP, browser and session storage, menu orders, who sees what, the 90-day default and the deletion contact.
+- **Guest notice:** the public review page and the menu order sheet carry a short plain-language line about device ID/IP storage and retention.
+- **Not yet built:** a self-service "delete my data" request form (email request is manual today), configurable retention from the UI, admin password change from the console.
 
 
 

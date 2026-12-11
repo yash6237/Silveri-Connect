@@ -2325,19 +2325,94 @@ export function AdminPage() {
         <div className="mt-5 space-y-4">
           <section className="panel p-5">
             <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              Permissions matrix
+            </h2>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[520px] text-left text-[11.5px]">
+                <thead className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">
+                  <tr>
+                    <th className="py-1.5 pr-3 font-semibold">Capability</th>
+                    <th className="px-2 py-1.5 font-semibold">Admin</th>
+                    <th className="px-2 py-1.5 font-semibold">Owner</th>
+                    <th className="px-2 py-1.5 font-semibold">Public guest</th>
+                  </tr>
+                </thead>
+                <tbody className="text-silver-300">
+                  {[
+                    ["All businesses, plans, payments", "Yes", "Own only (read)", "—"],
+                    ["Create / edit / disable a business", "Yes", "Profile fields only", "—"],
+                    ["Scans, reviews, ratings, orders", "All businesses", "Own business", "—"],
+                    ["Customer name & phone", "Yes", "Own business", "—"],
+                    ["IP address, device ID, browser, sessions", "Yes", "Hidden", "—"],
+                    ["Queue, menu and review settings", "All", "Own modules", "—"],
+                    ["Review, menu and queue pages", "Yes", "Yes", "Read + submit"],
+                    ["Users module (customer history)", "All", "Own business", "—"],
+                  ].map((row) => (
+                    <tr key={row[0]} className="border-t border-white/[0.08]">
+                      <td className="py-1.5 pr-3 text-silver-200">{row[0]}</td>
+                      <td className="px-2 py-1.5">{row[1]}</td>
+                      <td className="px-2 py-1.5">{row[2]}</td>
+                      <td className="px-2 py-1.5">{row[3]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="panel p-5">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
               Privacy &amp; data
             </h2>
             <ul className="mt-3 space-y-2 text-[12px] text-silver-300">
               <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
-                IP address and device ID are stored to track QR scans and reviews. The public page
-                never shows them; owners see their own counts only.
+                <span className="font-semibold text-white">What is stored:</span> a random device ID
+                (browser localStorage), IP address, browser/user-agent and session ID on each scan,
+                rating, review and order. Customer name and phone only when the guest or the owner
+                provides them.
               </li>
               <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
-                Retention policy (how many days scans are kept) is decided with the client and then
-                configured here.
+                <span className="font-semibold text-white">Who sees it:</span> admin sees everything;
+                owners see counts and customer name/phone for their own business only, with IP,
+                device ID, browser and session removed server-side before the response; public pages
+                never show any customer data.
               </li>
               <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
-                Admin password rotation and per-business access limits are the next settings to land.
+                <span className="font-semibold text-white">Retention:</span> visit events are capped at
+                1,200 per business and filtered to the window set by `VISITOR_RETENTION_DAYS` (default
+                90 days). Queue links expire daily, OTPs in minutes. Deleting a business removes its
+                public pages; ask us to erase visit history at any time.
+              </li>
+              <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                <span className="font-semibold text-white">Where:</span> Netlify Blobs key-value
+                collections (`business/`, `event/`, `order/`, `queue/`, `review_categories/`,
+                `payments/`, `customer/`), with a local SQLite mirror for development. No third-party
+                analytics or ad pixels receive this data.
+              </li>
+              <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                <span className="font-semibold text-white">Guest notice:</span> public review and menu
+                pages carry a short line explaining the device ID/IP storage and a link to the Privacy
+                Policy.
+              </li>
+            </ul>
+          </section>
+
+          <section className="panel p-5">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              Security
+            </h2>
+            <ul className="mt-3 space-y-2 text-[12px] text-silver-300">
+              <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                Rotate the admin password from the default demo value before the first real client.
+                Admin sessions are bearer tokens stored in the browser.
+              </li>
+              <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                Owner tokens are signed with the server secret and scoped to one business. Expired
+                plans and disabled businesses are blocked centrally, even with an old token.
+              </li>
+              <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+                Uploads accept only PNG/JPG/WebP data URLs, are size-capped and stored under random
+                media IDs. Menu and logo URLs accept only `/api/media/...` or `https://`.
               </li>
             </ul>
           </section>

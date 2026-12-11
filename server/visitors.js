@@ -299,12 +299,13 @@ export function filterVisitors(rows, query = {}) {
 /** Owner-safe shape: no device id, IP, browser, platform or raw timeline ids. */
 export function sanitizeVisitorForOwner(row) {
   const { deviceId, ip, browser, platform, key, timeline, ...safe } = row;
+  void deviceId;
+  void ip;
+  void browser;
+  void platform;
+  void key;
   return {
     ...safe,
-    deviceId: "",
-    ip: "",
-    browser: "",
-    platform: "",
     timeline: (timeline || []).map(({ ts, type, rating, review, clicked }) => ({
       ts,
       type,
