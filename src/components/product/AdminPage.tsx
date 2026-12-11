@@ -33,10 +33,13 @@ import {
   copyText,
   createRestaurant,
   deleteRestaurant,
+  dismissRenewalRequest,
   getAdminEntries,
   getAdminOverview,
   getBusinessPayments,
+  getPlatformSettings,
   listPlans,
+  listRenewalRequests,
   listRestaurants,
   menuLink,
   ownerLink,
@@ -44,12 +47,15 @@ import {
   refreshPool,
   reviewQrLink,
   savePlans,
+  savePlatformSettings,
   shortLink,
   updateRestaurant,
   type AdminOverview,
   type Payment,
   type PlanOption,
+  type PlatformSettings,
   type RecentEvent,
+  type RenewalRequest,
   type Restaurant,
 } from "../../lib/app-api";
 import { slugify } from "../../lib/review";
@@ -357,6 +363,13 @@ export function AdminPage() {
   const [planDraft, setPlanDraft] = useState<PlanOption[]>([]);
   const [planSaving, setPlanSaving] = useState(false);
   const [planError, setPlanError] = useState("");
+  const [platform, setPlatform] = useState<PlatformSettings | null>(null);
+  const [graceDraft, setGraceDraft] = useState("3");
+  const [retentionDraft, setRetentionDraft] = useState(0);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsNotice, setSettingsNotice] = useState("");
+  const [renewals, setRenewals] = useState<RenewalRequest[]>([]);
+  const [renewalBusy, setRenewalBusy] = useState("");
 
 
   const load = useCallback(
@@ -495,6 +508,79 @@ export function AdminPage() {
       alive = false;
     };
   }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    (async () => {
+      try {
+        const data = await getPlatformSettings(token);
+        if (!alive) return;
+        setPlatform(data.settings);
+        setGraceDraft(String(data.settings.graceDays));
+        setRetentionDraft(data.settings.retentionDays);
+      } catch {
+        /* settings are optional; keep the defaults */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
+  const reloadRenewals = useCallback(async () => {
+    if (!token) return;
+    try {
+      const data = await listRenewalRequests(token);
+      setRenewals(data.requests.filter((row) => row.status === "open"));
+    } catch {
+      setRenewals([]);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void reloadRenewals();
+  }, [reloadRenewals]);
+
+  const handleSavePlatform = async () => {
+    setSettingsSaving(true);
+    setSettingsNotice("");
+    try {
+      const data = await savePlatformSettings(token, {
+        graceDays: Math.max(0, Math.min(30, Math.round(Number(graceDraft) || 0))),
+        retentionDays: retentionDraft,
+      });
+      setPlatform(data.settings);
+      setGraceDraft(String(data.settings.graceDays));
+      setRetentionDraft(data.settings.retentionDays);
+      setSettingsNotice("Saved. New limits apply immediately.");
+    } catch (err) {
+      setSettingsNotice(err instanceof Error ? err.message : "Could not save settings.");
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const handleDismissRenewal = async (request: RenewalRequest) => {
+    setRenewalBusy(request.id);
+    try {
+      await dismissRenewalRequest(token, request);
+      await reloadRenewals();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not dismiss the request.");
+    } finally {
+      setRenewalBusy("");
+    }
+  };
+
+  const handleRenewFromRequest = (request: RenewalRequest) => {
+    const rest = restaurants.find((item) => item.id === request.businessId);
+    if (!rest) {
+      setError("That business is no longer in the list. Refresh and try again.");
+      return;
+    }
+    openEdit(rest);
+  };
 
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -640,6 +726,7 @@ export function AdminPage() {
         )
       );
       setEditing(null);
+      await reloadRenewals();
       if (paymentsFor === updated.id) await loadPayments(updated.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save business.");
@@ -2332,6 +2419,66 @@ export function AdminPage() {
 
       {view === "plans" ? (
         <div className="mt-5 space-y-4">
+          {renewals.length > 0 ? (
+            <section className="panel p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-amber-300">
+                    Renewal requests
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-silver-500">
+                    Owners locked out by an expired plan asked to renew. Saving a new plan closes the
+                    request automatically.
+                  </p>
+                </div>
+                <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                  {renewals.length} open
+                </span>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {renewals.map((request) => (
+                  <li
+                    key={request.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[12px] font-semibold text-white">
+                        {request.businessName || request.businessId}
+                      </p>
+                      <p className="truncate text-[10.5px] text-silver-500">
+                        {[request.ownerEmail, request.ownerPhone, request.plan]
+                          .filter(Boolean)
+                          .join(" · ") || "No contact saved"}
+                        {" · asked "}
+                        {new Date(request.requestedAt).toLocaleString()}
+                      </p>
+                      {request.note ? (
+                        <p className="mt-1 text-[11px] italic text-silver-400">“{request.note}”</p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleRenewFromRequest(request)}
+                        className="inline-flex min-h-[32px] items-center rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
+                      >
+                        Renew
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDismissRenewal(request)}
+                        disabled={renewalBusy === request.id}
+                        className="inline-flex min-h-[32px] items-center rounded-lg border border-white/10 px-3 text-[11px] font-semibold text-silver-400 transition hover:border-white/30 hover:text-white disabled:opacity-50"
+                      >
+                        {renewalBusy === request.id ? "Dismissing…" : "Dismiss"}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           <section className="panel p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -2675,6 +2822,82 @@ export function AdminPage() {
           </section>
 
           <section className="panel p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Subscription &amp; data limits
+                </h2>
+                <p className="mt-0.5 text-[11px] text-silver-500">
+                  Grace keeps an expired owner working for a few days; retention decides how far back
+                  visit history is shown.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSavePlatform()}
+                disabled={settingsSaving}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+              >
+                {settingsSaving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Save limits
+              </button>
+            </div>
+
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  Grace after expiry (days)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={graceDraft}
+                  onChange={(event) => setGraceDraft(event.target.value)}
+                  aria-label="Grace days after plan expiry"
+                  className="mt-1 min-h-[40px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] text-white focus:border-amber-500/50 focus:outline-none"
+                />
+                <span className="mt-1 block text-[10.5px] leading-relaxed text-silver-600">
+                  0 locks the console the moment the plan ends. Default is 3 days, maximum 30.
+                </span>
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  Visit history window
+                </span>
+                <select
+                  value={retentionDraft}
+                  onChange={(event) => setRetentionDraft(Number(event.target.value))}
+                  aria-label="Visit history retention"
+                  className="mt-1 min-h-[40px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] text-white focus:border-amber-500/50 focus:outline-none"
+                >
+                  <option value={0}>Default (90 days)</option>
+                  <option value={7}>1 week</option>
+                  <option value={30}>1 month</option>
+                  <option value={365}>1 year</option>
+                </select>
+                <span className="mt-1 block text-[10.5px] leading-relaxed text-silver-600">
+                  {platform
+                    ? `Currently showing ${platform.effectiveRetentionDays} days in Users and the owner customer list.`
+                    : "Users and owner customer lists only show this window."}
+                </span>
+              </label>
+            </div>
+            {settingsNotice ? (
+              <p
+                role="status"
+                className="mt-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-200"
+              >
+                {settingsNotice}
+              </p>
+            ) : null}
+          </section>
+
+          <section className="panel p-5">
             <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
               Privacy &amp; data
             </h2>
@@ -2693,9 +2916,10 @@ export function AdminPage() {
               </li>
               <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
                 <span className="font-semibold text-white">Retention:</span> visit events are capped at
-                1,200 per business and filtered to the window set by `VISITOR_RETENTION_DAYS` (default
-                90 days). Queue links expire daily, OTPs in minutes. Deleting a business removes its
-                public pages; ask us to erase visit history at any time.
+                1,200 per business and the console shows only the window set above
+                {platform ? ` (${platform.effectiveRetentionDays} days right now)` : " (default 90 days)"}.
+                Queue links expire daily, OTPs in minutes. Deleting a business removes its public pages;
+                ask us to erase visit history at any time.
               </li>
               <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
                 <span className="font-semibold text-white">Where:</span> Netlify Blobs key-value

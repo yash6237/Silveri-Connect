@@ -82,6 +82,10 @@ export type Subscription = {
   /** Whole days left; negative after expiry, null when no plan is set. */
   daysLeft: number | null;
   status: "none" | "active" | "expired";
+  /** Admin-configured grace window, present on owner responses. */
+  graceDays?: number;
+  inGrace?: boolean;
+  graceDaysLeft?: number;
 };
 
 export type Payment = {
@@ -522,6 +526,85 @@ export async function savePlans(
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ plans }),
   });
+}
+
+export type PlatformSettings = {
+  graceDays: number;
+  retentionDays: number;
+  effectiveRetentionDays: number;
+  updatedAt: string;
+};
+
+export async function getPlatformSettings(
+  token: string
+): Promise<{ settings: PlatformSettings; retentionChoices: number[] }> {
+  return api<{ settings: PlatformSettings; retentionChoices: number[] }>("/admin/settings", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function savePlatformSettings(
+  token: string,
+  patch: { graceDays?: number; retentionDays?: number }
+): Promise<{ settings: PlatformSettings; retentionChoices: number[] }> {
+  return api<{ settings: PlatformSettings; retentionChoices: number[] }>("/admin/settings", {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(patch),
+  });
+}
+
+export type RenewalRequest = {
+  id: string;
+  businessId: string;
+  businessName: string;
+  ownerEmail: string;
+  ownerPhone: string;
+  plan: string;
+  note: string;
+  status: "open" | "done" | "dismissed";
+  requestedAt: string;
+  closedAt: string;
+};
+
+export async function listRenewalRequests(
+  token: string
+): Promise<{ requests: RenewalRequest[]; open: number }> {
+  return api<{ requests: RenewalRequest[]; open: number }>("/admin/renewals", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function dismissRenewalRequest(
+  token: string,
+  request: Pick<RenewalRequest, "id" | "businessId">
+): Promise<{ request: RenewalRequest }> {
+  return api<{ request: RenewalRequest }>(`/admin/renewals/${request.id}/dismiss`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ businessId: request.businessId }),
+  });
+}
+
+/** Works with a signed-in owner token or with the login form's email + password. */
+export async function requestRenewal(input: {
+  email?: string;
+  password?: string;
+  note?: string;
+  token?: string;
+}): Promise<{ ok: boolean; request: RenewalRequest; created: boolean }> {
+  return api<{ ok: boolean; request: RenewalRequest; created: boolean }>(
+    "/owner/renew-request",
+    {
+      method: "POST",
+      headers: input.token ? { Authorization: `Bearer ${input.token}` } : undefined,
+      body: JSON.stringify({
+        email: input.email || "",
+        password: input.password || "",
+        note: input.note || "",
+      }),
+    }
+  );
 }
 
 /* ------------------------------- Users ------------------------------- */

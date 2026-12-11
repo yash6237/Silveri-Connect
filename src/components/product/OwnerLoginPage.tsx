@@ -1,20 +1,29 @@
 import { useState } from "react";
-import { KeyRound, Loader2, LogIn, Mail } from "lucide-react";
-import { ownerLogin } from "../../lib/app-api";
+import { Check, KeyRound, Loader2, LogIn, Mail } from "lucide-react";
+import { ownerLogin, requestRenewal } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
 
 const SESSION_KEY = "silveri_owner_session";
+
+function isExpiredMessage(message: string) {
+  return message.toLowerCase().includes("plan has expired");
+}
 
 export function OwnerLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [renewBusy, setRenewBusy] = useState(false);
+  const [renewNotice, setRenewNotice] = useState("");
+
+  const expired = isExpiredMessage(error);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setRenewNotice("");
     try {
       const data = await ownerLogin(email.trim(), password);
       try {
@@ -35,6 +44,21 @@ export function OwnerLoginPage() {
       );
     } finally {
       setBusy(false);
+    }
+  };
+
+  const askForRenewal = async () => {
+    setRenewBusy(true);
+    setRenewNotice("");
+    try {
+      await requestRenewal({ email: email.trim(), password });
+      setRenewNotice(
+        "Renewal request sent. Our team will activate your plan shortly — try signing in again after that."
+      );
+    } catch (err) {
+      setRenewNotice(err instanceof Error ? err.message : "Could not send the request.");
+    } finally {
+      setRenewBusy(false);
     }
   };
 
@@ -88,9 +112,40 @@ export function OwnerLoginPage() {
             </label>
 
             {error ? (
-              <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
-                {error}
-              </p>
+              <div className="space-y-2">
+                <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
+                  {error}
+                </p>
+                {expired ? (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] px-3 py-2.5">
+                    <p className="text-[11.5px] leading-relaxed text-amber-100">
+                      Your plan has ended. Send a renewal request and the team will unlock your
+                      console as soon as the plan is activated.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void askForRenewal()}
+                      disabled={renewBusy || !email.trim() || !password}
+                      className="mt-2 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+                    >
+                      {renewBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      Subscribe now and unlock
+                    </button>
+                  </div>
+                ) : null}
+                {renewNotice ? (
+                  <p
+                    role="status"
+                    className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11.5px] text-emerald-200"
+                  >
+                    {renewNotice}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
 
             <button

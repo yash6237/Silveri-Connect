@@ -23,6 +23,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | **done** 2026-12-11 — shared QR bundle, admin + owner profile editors, logo upload |
 | P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | **done** 2026-12-11 — diet tags + customer orders |
 | P8 | Permissions matrix enforcement + privacy notice/policy updates. | **done** 2026-12-11 — owner PII stripped, matrix + guest notices |
+| P9 | Grace period after expiry + "Subscribe now and unlock" renewal requests + configurable visit retention. | **done** 2026-12-11 — see below |
 
 ## P2/P3 shipped (2026-12-11)
 
@@ -67,7 +68,7 @@ One row per (business, visitor), recomputed from the append-only event log on re
 - **Admin → All Users:** summary cards (visitors, named, scanned, review given, posted, QR, direct, orders), search (name, phone, device, IP, business), business / source / review / Google filters, sort (newest, oldest, name, scans, rating), page size + pagination. Row actions open a full detail modal with contact, device ID, IP, browser/platform, funnel, and the visit timeline.
 - **Admin → Add User:** manual walk-in/phone customer (business, name, phone, email, note) stored under `customer/<businessId>/<id>`. If the same phone later scans on a device, the manual name is merged into that visitor row instead of duplicating. Manual rows can be edited or deleted; tracked rows cannot be deleted.
 - **Owner → Customers:** same funnel summary and table scoped to the owner's own business. Owners see name, phone, scans, review status and Google-posted status only. Device ID, IP, browser and user-agent are stripped from the API response (not just hidden in the UI). Queue entries and tracked-entry tables also no longer expose device/IP to owners.
-- **Retention:** computed profile window is capped at 1,200 hydrated events per request (newest first) and 250 queue-entry reads for name linking; results are cached for 15 seconds per scope. `VISITOR_RETENTION_DAYS` (default **90**) is the documented retention window and is shown in the admin UI. Nothing is auto-deleted yet — confirm the retention job/policy before real client data.
+- **Retention:** computed profile window is capped at 1,200 hydrated events per request (newest first) and 250 queue-entry reads for name linking; results are cached for 15 seconds per scope. The window is set in **Settings → Subscription & data limits** (default, 1 week, 1 month or 1 year) and enforced when reads happen; events themselves are not auto-deleted yet.
 - **Not yet built:** orders are shown as `0` until the menu order flow (P7) lands; review text/category columns arrive with P5; the per-visitor profile page has no public URL by design.
 
 ## P5 Review categories + Reviews console (2026-12-11)
@@ -113,11 +114,11 @@ The star-rating/feedback flow is still untouched.
 - **Admin visibility:** the admin console still shows device ID, IP, browser, session and the full timeline in Users and Reviews; owners see only counts plus customer name/phone and review status for their own business.
 - **Public pages:** review, menu and queue payloads contain business information and menu data only — no customer name, phone, device, IP or owner credentials.
 - **Settings → Permissions matrix:** a role table (Admin / Owner / Public guest) for businesses, plans, scans, customer contact, IP/device data, modules and users.
-- **Settings → Privacy & data:** what is stored, who sees it, retention (1,200 events per business; `VISITOR_RETENTION_DAYS`, default 90 days), where it lives (Netlify Blobs collections) and the guest notice.
+- **Settings → Privacy & data:** what is stored, who sees it, retention (1,200 events per business; configurable window from 1 week to 1 year), where it lives (Netlify Blobs collections) and the guest notice.
 - **Settings → Security:** password rotation reminder, token scoping and expiry lock, upload limits and URL allow-list.
 - **Privacy Policy:** rewritten to name device ID, IP, browser and session storage, menu orders, who sees what, the 90-day default and the deletion contact.
 - **Guest notice:** the public review page and the menu order sheet carry a short plain-language line about device ID/IP storage and retention.
-- **Not yet built:** a self-service "delete my data" request form (email request is manual today), configurable retention from the UI, admin password change from the console.
+- **Not yet built:** a self-service "delete my data" request form (email request is manual today), admin password change from the console.
 
 ## P3 Plan catalogue + services (2026-12-11)
 
@@ -131,7 +132,17 @@ The star-rating/feedback flow is still untouched.
 - **Services multi-select:** every business now has a `services` list (up to 12, each up to 40 chars). The Add Business form and the Edit business modal show one-tap presets per type (Restaurant: Dine-in, Takeaway, Delivery, Table booking, Catering, Bar; Salon: Haircut, Colouring, Facial, Waxing, Bridal, Spa, Nails; Shop: Retail, Wholesale, Repairs, Home delivery, Custom orders, Rental) plus a free-text comma field. Values are de-duplicated server-side.
 - **Where services show:** admin Client Profile and owner My Profile display them as chips. Owners cannot edit services — admin-managed, like plan and modules.
 - **API:** `GET /api/admin/plans`, `PUT /api/admin/plans` (admin only); `services` is accepted by business create and update. `PATCH` still records a payment entry whenever the plan changes.
-- **Not yet built:** grace period after expiry (still instant lock), plan price history/audit log, bulk renewal.
+- **Not yet built:** plan price history/audit log, bulk renewal, automatic deletion job.
+
+## P9 Grace, renewal requests + retention settings (2026-12-11)
+
+- **Grace period:** an expired plan no longer locks the console immediately. The admin sets grace days in **Settings → Subscription & data limits** (default **3**, range **0–30**). During grace the owner signs in normally and sees an amber banner: "Your plan has expired… grace ends in N days" with a **Request renewal** button.
+- **"Subscribe now and unlock":** when grace runs out, the owner login screen and the dashboard error screen show the plan message plus a **Subscribe now and unlock** action. It sends a renewal request using the login form's email + password (or the signed owner token) — no admin contact needed. One open request per business per 12 hours; repeats return the same request instead of spamming.
+- **Admin handling:** **Plans & Subscriptions** starts with a **Renewal requests** panel (business, contact, current plan, requested time, optional note). **Renew** opens the existing edit modal for that client; **Dismiss** closes it. Saving any plan for that business closes its open requests automatically, and the owner can sign in again straight away.
+- **Retention setting:** **Settings → Subscription & data limits** offers **Default (90 days), 1 week, 1 month, 1 year**. The value is enforced as the read window for Admin → Users, the user detail view, the owner Customers tab and the visitor linking used by the Reviews table. Events are not auto-deleted yet; the window only decides what is shown.
+- **API:** `GET/PUT /api/admin/settings` (admin), `GET /api/admin/renewals`, `POST /api/admin/renewals/:id/dismiss` (admin), `POST /api/owner/renew-request` (login credentials or owner token).
+- **Storage:** `settings/platform` (grace + retention) and `renewal/<businessId>/<id>` documents. Deleting a business removes its renewal requests.
+- **Not yet built:** notifying the admin by email/Telegram when a request arrives, automatic deletion of events past the retention window, bulk renewal.
 
 ## Deliverables
 
@@ -143,6 +154,8 @@ The star-rating/feedback flow is still untouched.
 | `event/<businessId>/<id>` | scan / rating / review-pick / Google-post / private-feedback / order events |
 | `review_categories/<type>` | per-type review category list (`items[]`) |
 | `plans/catalogue` | admin-editable plan catalogue (`items[]`) |
+| `settings/platform` | grace days + visit-retention window |
+| `renewal/<businessId>/<id>` | owner renewal requests (open / done / dismissed) |
 | `payment/<businessId>/<id>` | append-only payment history |
 | `order/<businessId>/<id>` | menu orders (items, total, status, contact, device/session/IP) |
 | `queue/<businessId>/...` | waiting queue entries |
@@ -153,7 +166,7 @@ No SQL migration. `normalizeBusiness()` lazily adds `services: []` to older busi
 
 ### Environment variables
 
-- No new required variables for P5–P8. Existing ones continue to work: `ADMIN_PASSWORD`, `AUTH_SECRET`, `VISITOR_RETENTION_DAYS` (default 90), queue/OTP/Telegram settings.
+- No new required variables for P5–P9. Existing ones continue to work: `ADMIN_PASSWORD`, `AUTH_SECRET`, `VISITOR_RETENTION_DAYS` (default 90; the admin Settings value wins once saved), queue/OTP/Telegram settings.
 - Deployment only: `NETLIFY_AUTH_TOKEN` (from `NETLIFY_API_TOKEN`) used by `scripts/deploy.mjs`; never committed.
 
 ### Feature test steps
@@ -163,7 +176,9 @@ No SQL migration. `normalizeBusiness()` lazily adds `services: []` to older busi
 3. **Veg / non-veg + orders** — Owner → Digital Menu: tag items Veg/Non-veg. Open the public menu (`/menu/<slug>` or `/m/<code>`), Add items, set quantities, add name/phone/note, Place order. Owner → Orders shows it as New; Mark served / Cancel / Reopen. Admin → Users counts the order against the device.
 4. **Profiles + QR bundle** — Admin → Client Profile: edit contact, upload logo, download each QR. Owner → My Profile: edit own details, upload logo, download the same QR bundle.
 5. **Permissions / privacy** — an owner token must get 401 on `/api/admin/*`; owner responses must not contain `deviceId`, `ip`, `browser`, `platform`, `sessionId`; public review/menu payloads must contain no customer PII. Settings shows the role matrix, retention and storage notes.
-6. **Regression** — `npx tsc --noEmit`, `npm run build`, `npm run test:smoke`, plus the API scripts `p3-api-test.mjs`, `p7-api-test.mjs`, `p8-api-test.mjs`.
+6. **Grace + renewal** — Admin → Settings → Subscription & data limits: set grace to 3 days. Open the client's edit modal and set the plan end date to yesterday, save. The owner can still sign in; the console shows an amber grace banner with "Request renewal". Set grace to 0 → the owner is locked, sees "Your plan has expired, please renew." plus **Subscribe now and unlock**. Tap it, then check Admin → Plans & Subscriptions → Renewal requests; press Renew, save a plan, and the owner can sign in again.
+7. **Retention** — Admin → Settings: switch the visit window to 1 week / 1 month / 1 year, save, and confirm Admin → Users (and the owner Customers tab) only reports that window. Old events stay stored; only the read window changes.
+8. **Regression** — `npx tsc --noEmit`, `npm run build`, `npm run test:smoke`, plus the API scripts `p3-api-test.mjs`, `p7-api-test.mjs`, `p8-api-test.mjs`, `p9-api-test.mjs`.
 
 
 
@@ -172,9 +187,9 @@ No SQL migration. `normalizeBusiness()` lazily adds `services: []` to older busi
 
 1. **"REMOVE the current change option from the review page"** — the review page's rating/private-feedback flow is under an existing freeze (no changes to 1–2★ popup / low-rating private feedback). Need explicit confirmation before touching it.
 2. **"Black & White theme"** — current product uses black + gold. P1 introduces the monochrome console chrome; inner components get the same treatment only after approval so public pages stay consistent.
-3. **Plans & prices** — the catalogue exists (P3) with editable names, durations and list prices; default prices are ₹0 until the client sets them. Expiry is still an instant lock — confirm whether a grace period is wanted.
+3. **Plans & prices** — the catalogue exists (P3) with editable names, durations and list prices; default prices are ₹0 until the client sets them (prices are still undecided — **P9** makes them changeable at any time from Admin → Plans & Subscriptions). Grace period is now built: 3 days by default, admin-editable in Settings.
 4. **"Add proper DB tables/collections"** — storage is Netlify Blobs (KV). We will add namespaced collections (`plans`, `payments`, `users`, `visits`, `review_categories`, `orders`, ...) rather than SQL. Same contract, no database migration.
-5. **IP + device fingerprint** — legal/privacy: needs consent note + retention policy (suggest 90 days) before storing on every visit.
+5. **IP + device fingerprint** — legal/privacy: the guest consent note is live (P8) and the retention window is now admin-selectable (P9: default 90 days, 1 week, 1 month, 1 year). Events are still not auto-deleted — the window only limits what the console shows.
 6. **Users module** — "users of each client" are currently anonymous public guests. A real registry needs identity (phone/OTP) on review and menu; queue already has optional phone. Need to confirm guests must identify.
 7. **Orders** — order capture is live (P7): cart, server-priced order, owner Orders queue with status. Confirm whether online payment/table numbers are needed, and how customers should be notified.
 

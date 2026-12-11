@@ -19,10 +19,17 @@ import {
 import { buildReviewPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, savePlans } from "./plans.js";
 import { buildSitemap } from "./sitemap.js";
+import { readPlatformSettings, savePlatformSettings, RETENTION_CHOICES } from "./settings.js";
+import {
+  closeRenewalRequests,
+  createRenewalRequest,
+  dismissRenewalRequest,
+  listRenewalRequests,
+  removeRenewalRequests,
+} from "./renewals.js";
 import {
   QUEUE_LINK_DAYS,
   VISITOR_EVENT_CAP,
-  VISITOR_RETENTION_DAYS,
   buildVisitorProfiles,
   filterVisitors,
   readQueueCustomers,
@@ -514,22 +521,47 @@ function ownerPayload(req) {
   return payload?.role === "owner" ? payload : null;
 }
 
+function withPlanGrace(business, settings) {
+  const sub = business.subscription;
+  if (!sub?.plan) {
+    return {
+      ...business,
+      subscription: { ...sub, graceDays: settings.graceDays, inGrace: false, graceDaysLeft: 0 },
+    };
+  }
+  const daysLeft = typeof sub.daysLeft === "number" ? sub.daysLeft : null;
+  const inGrace =
+    daysLeft !== null && daysLeft < 0 && daysLeft >= -Math.max(0, settings.graceDays);
+  return {
+    ...business,
+    subscription: {
+      ...sub,
+      graceDays: settings.graceDays,
+      inGrace,
+      graceDaysLeft: inGrace ? Math.max(0, settings.graceDays + daysLeft) : 0,
+    },
+  };
+}
+
 async function resolveOwnerBusiness(req) {
   const payload = ownerPayload(req);
+  let doc = null;
   if (payload) {
     const requested = typeof req.query?.biz === "string" ? req.query.biz.trim() : "";
     const bizId = requested || payload.biz;
-    const doc = await getBusiness(bizId);
+    doc = await getBusiness(bizId);
     if (!doc) return null;
     // A chain owner may switch stores, but only inside their own email.
     if (payload.email && doc.owner?.email !== payload.email) return null;
     if (!payload.email && bizId !== payload.biz) return null;
-    return doc;
+  } else {
+    const token = typeof req.query?.token === "string" ? req.query.token : "";
+    if (!token) return null;
+    const id = await dbGetRetry(`owner/${token}`);
+    doc = id ? await getBusiness(id) : null;
   }
-  const token = typeof req.query?.token === "string" ? req.query.token : "";
-  if (!token) return null;
-  const id = await dbGetRetry(`owner/${token}`);
-  return id ? getBusiness(id) : null;
+  if (!doc) return null;
+  return withPlanGrace(doc, await readPlatformSettings());
 }
 
 /**
@@ -538,7 +570,7 @@ async function resolveOwnerBusiness(req) {
  * console. `/login` itself is exempt so the owner can read the message.
  */
 app.use("/api/owner", async (req, res, next) => {
-  if (req.path === "/login") {
+  if (req.path === "/login" || req.path === "/renew-request") {
     next();
     return;
   }
@@ -547,7 +579,8 @@ app.use("/api/owner", async (req, res, next) => {
     res.status(401).json({ error: "Missing or invalid access token." });
     return;
   }
-  const blocked = ownerAccessError(business);
+  const settings = await readPlatformSettings();
+  const blocked = ownerAccessError(business, settings.graceDays);
   if (blocked) {
     res.status(403).json({ error: blocked });
     return;
@@ -839,14 +872,18 @@ async function listPayments(businessId) {
 
 /**
  * Why an owner may not use the console right now, or "" when they may.
- * Disabled stores and expired plans block login *and* every owner API call.
+ * Disabled stores block immediately; expired plans keep working during the
+ * admin-configured grace window so a renewal can be arranged without a lockout.
  */
-function ownerAccessError(business) {
+function ownerAccessError(business, graceDays = 0) {
   if (!business) return "Missing or invalid access token.";
   if (business.status === "disabled") {
     return "This business has been disabled. Please contact Silveri Connect.";
   }
   if (business.subscription?.status === "expired") {
+    const daysLeft =
+      typeof business.subscription.daysLeft === "number" ? business.subscription.daysLeft : null;
+    if (daysLeft !== null && daysLeft >= -Math.max(0, graceDays)) return "";
     return "Your plan has expired, please renew.";
   }
   return "";
@@ -1218,6 +1255,9 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   }
 
   const saved = await saveBusiness(next);
+  if (touchesPlan && saved.subscription?.plan) {
+    await closeRenewalRequests(saved.id, "done");
+  }
   const summary = summarize(await readEvents(restEventPrefix(saved.id)));
   res.json({ restaurant: withAnalytics(saved, summary), payment });
 });
@@ -1275,6 +1315,55 @@ app.put("/api/admin/plans", requireAdmin, async (req, res) => {
   }));
   const doc = await savePlans(items);
   res.json({ plans: doc.items, updatedAt: doc.updatedAt });
+});
+
+/* ------------------------------------------------------------------ */
+/* Platform settings + renewal requests                                */
+/* ------------------------------------------------------------------ */
+
+const platformSettingsSchema = z.object({
+  graceDays: z.number().int().min(0).max(30).optional(),
+  retentionDays: z
+    .number()
+    .int()
+    .refine((value) => RETENTION_CHOICES.includes(value), "Choose a retention window.")
+    .optional(),
+});
+
+app.get("/api/admin/settings", requireAdmin, async (_req, res) => {
+  res.json({ settings: await readPlatformSettings(), retentionChoices: RETENTION_CHOICES });
+});
+
+app.put("/api/admin/settings", requireAdmin, async (req, res) => {
+  const parsed = platformSettingsSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    res.status(400).json({ error: first?.message || "Please check the settings." });
+    return;
+  }
+  const settings = await savePlatformSettings(parsed.data);
+  res.json({ settings, retentionChoices: RETENTION_CHOICES });
+});
+
+app.get("/api/admin/renewals", requireAdmin, async (req, res) => {
+  const all = await listRenewalRequests();
+  const status = typeof req.query.status === "string" ? req.query.status : "open";
+  const requests = status === "all" ? all : all.filter((row) => row.status === status);
+  res.json({ requests, open: all.filter((row) => row.status === "open").length });
+});
+
+app.post("/api/admin/renewals/:id/dismiss", requireAdmin, async (req, res) => {
+  const businessId = typeof req.body?.businessId === "string" ? req.body.businessId : "";
+  if (!businessId) {
+    res.status(400).json({ error: "Missing business." });
+    return;
+  }
+  const request = await dismissRenewalRequest(businessId, req.params.id);
+  if (!request) {
+    res.status(404).json({ error: "Renewal request not found." });
+    return;
+  }
+  res.json({ request });
 });
 
 
@@ -1458,6 +1547,7 @@ app.delete("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   }
 
   for (const key of keys) await dbDel(key);
+  await removeRenewalRequests(business.id);
 
   res.json({ ok: true, removed: keys.length });
 });
@@ -1479,9 +1569,19 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
     res.status(401).json({ error: "Wrong email or password." });
     return;
   }
-  const blocked = ownerAccessError(business);
+  const blocked = ownerAccessError(business, (await readPlatformSettings()).graceDays);
   if (blocked) {
-    res.status(403).json({ error: blocked });
+    res.status(403).json({
+      error: blocked,
+      subscription: business.subscription
+        ? {
+            plan: business.subscription.plan,
+            planLabel: business.subscription.planLabel,
+            endDate: business.subscription.endDate,
+            daysLeft: business.subscription.daysLeft,
+          }
+        : null,
+    });
     return;
   }
   const token = signToken({
@@ -1502,6 +1602,37 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
       modules: doc.modules,
     })),
   });
+});
+
+/**
+ * Renewal requests let a locked-out owner ask the admin for a new plan without
+ * a phone call. The endpoint accepts either a valid owner token or the email +
+ * password already typed on the login form.
+ */
+app.post("/api/owner/renew-request", rateLimit, async (req, res) => {
+  const note = typeof req.body?.note === "string" ? req.body.note : "";
+  let business = await resolveOwnerBusiness(req);
+  if (!business) {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!email || !password) {
+      res.status(400).json({ error: "Enter your email and password to request a renewal." });
+      return;
+    }
+    const stores = await listOwnerBusinesses(email);
+    const candidate = stores[0] || null;
+    if (!candidate || !verifyPassword(password, candidate.owner?.passHash)) {
+      res.status(401).json({ error: "Wrong email or password." });
+      return;
+    }
+    business = candidate;
+  }
+  if (business.status === "disabled") {
+    res.status(403).json({ error: "This business has been disabled. Please contact Silveri Connect." });
+    return;
+  }
+  const { request, created } = await createRenewalRequest(business, note);
+  res.status(created ? 201 : 200).json({ ok: true, request, created });
 });
 
 app.get("/api/owner/stores", async (req, res) => {
@@ -2496,9 +2627,22 @@ function mergeManualCustomers(rows, customers, businesses) {
   return rows;
 }
 
-async function buildVisitorRows({ restaurantId = "", from = "", to = "", business = null } = {}) {
+function daysAgoISO(days) {
+  if (!days) return "";
+  return new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+}
+
+async function buildVisitorRows({
+  restaurantId = "",
+  from = "",
+  to = "",
+  business = null,
+  retentionDays = 0,
+} = {}) {
   const prefix = restaurantId ? restEventPrefix(restaurantId) : undefined;
-  const events = filterEventsByDate(await readEvents(prefix), from, to);
+  // Retention is the read window: older events stay on disk but are never shown.
+  const since = from || daysAgoISO(retentionDays);
+  const events = filterEventsByDate(await readEvents(prefix), since, to);
   const hydrated = await readEventEntries(events, VISITOR_EVENT_CAP);
   const businesses = business
     ? [business]
@@ -2521,7 +2665,7 @@ const visitorCache = new Map();
 const VISITOR_CACHE_MS = 15000;
 
 async function buildVisitorRowsCached(options = {}) {
-  const key = `${options.restaurantId || "*"}|${options.from || ""}|${options.to || ""}`;
+  const key = `${options.restaurantId || "*"}|${options.from || ""}|${options.to || ""}|${options.retentionDays || 0}`;
   const hit = visitorCache.get(key);
   if (hit && Date.now() - hit.at < VISITOR_CACHE_MS) return hit.rows;
   const rows = await buildVisitorRows(options);
@@ -2608,14 +2752,18 @@ const manualUserSchema = z.object({
 
 app.get("/api/admin/users", requireAdmin, async (req, res) => {
   const scope = visitorScopeFromQuery(req);
-  const rows = await buildVisitorRowsCached(scope);
+  const settings = await readPlatformSettings();
+  const rows = await buildVisitorRowsCached({
+    ...scope,
+    retentionDays: settings.effectiveRetentionDays,
+  });
   const filtered = filterVisitors(rows, scope);
   const sorted = sortVisitors(filtered, scope.sort);
   const { rows: paged, ...meta } = pageVisitors(sorted, req);
   res.json({
     ...meta,
     summary: visitorSummary(filtered),
-    retentionDays: VISITOR_RETENTION_DAYS,
+    retentionDays: settings.effectiveRetentionDays,
     queueLinkDays: QUEUE_LINK_DAYS,
     eventCap: VISITOR_EVENT_CAP,
     users: paged.map(({ timeline, ...row }) => row),
@@ -2624,7 +2772,11 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
 
 app.get("/api/admin/users/:id", requireAdmin, async (req, res) => {
   const restaurantId = providedRestaurantId(req.query.businessId) || "";
-  const rows = await buildVisitorRowsCached({ restaurantId });
+  const settings = await readPlatformSettings();
+  const rows = await buildVisitorRowsCached({
+    restaurantId,
+    retentionDays: settings.effectiveRetentionDays,
+  });
   const user = rows.find((row) => row.id === req.params.id);
   if (!user) {
     res.status(404).json({ error: "Customer not found in this period." });
@@ -2634,7 +2786,7 @@ app.get("/api/admin/users/:id", requireAdmin, async (req, res) => {
   res.json({
     user,
     business: business ? publicBusinessView(business) : null,
-    retentionDays: VISITOR_RETENTION_DAYS,
+    retentionDays: settings.effectiveRetentionDays,
   });
 });
 
@@ -2712,7 +2864,12 @@ app.get("/api/owner/users", async (req, res) => {
     return;
   }
   const scope = visitorScopeFromQuery(req);
-  const rows = await buildVisitorRowsCached({ restaurantId: business.id, business });
+  const settings = await readPlatformSettings();
+  const rows = await buildVisitorRowsCached({
+    restaurantId: business.id,
+    business,
+    retentionDays: settings.effectiveRetentionDays,
+  });
   const filtered = filterVisitors(rows, scope);
   const sorted = sortVisitors(filtered, scope.sort);
   const { rows: paged, ...meta } = pageVisitors(sorted, req);

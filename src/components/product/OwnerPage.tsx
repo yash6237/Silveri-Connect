@@ -24,6 +24,7 @@ import {
   menuLink,
   publicLink,
   queueLink,
+  requestRenewal,
   switchOwnerStore,
   type OwnerStore,
   type Restaurant,
@@ -101,6 +102,8 @@ export function OwnerPage({ token }: { token: string }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [filters, setFilters] = useState({ from: "", to: "" });
   const [applied, setApplied] = useState({ from: "", to: "" });
+  const [renewBusy, setRenewBusy] = useState(false);
+  const [renewNotice, setRenewNotice] = useState("");
 
   useEffect(() => {
     if (token) setCredential(token);
@@ -207,6 +210,23 @@ export function OwnerPage({ token }: { token: string }) {
     window.location.assign("/owner/login");
   };
 
+  const errorExpired = error.toLowerCase().includes("plan has expired");
+
+  const askForRenewal = async () => {
+    setRenewBusy(true);
+    setRenewNotice("");
+    try {
+      await requestRenewal({ token: credential });
+      setRenewNotice(
+        "Renewal request sent. Our team will activate your plan shortly and the console will unlock automatically."
+      );
+    } catch (err) {
+      setRenewNotice(err instanceof Error ? err.message : "Could not send the request.");
+    } finally {
+      setRenewBusy(false);
+    }
+  };
+
   if (busy) {
     return (
       <ProductShell maxWidth="max-w-md" label="Dashboard">
@@ -240,6 +260,32 @@ export function OwnerPage({ token }: { token: string }) {
               Back to site
             </a>
           </div>
+          {errorExpired ? (
+            <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/[0.08] p-3 text-left">
+              <p className="text-[11.5px] leading-relaxed text-amber-100">
+                Your plan has ended. Send a renewal request and the team will unlock the console as
+                soon as the plan is activated.
+              </p>
+              <button
+                type="button"
+                onClick={() => void askForRenewal()}
+                disabled={renewBusy}
+                className="mt-2 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+              >
+                {renewBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Subscribe now and unlock
+              </button>
+              {renewNotice ? (
+                <p role="status" className="mt-2 text-[11px] leading-relaxed text-emerald-200">
+                  {renewNotice}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </ProductShell>
     );
@@ -367,6 +413,40 @@ export function OwnerPage({ token }: { token: string }) {
             </a>
           ) : null}
         </div>
+
+      {restaurant.subscription?.inGrace ? (
+        <div className="mt-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11.5px] leading-relaxed text-amber-100">
+              <span className="font-semibold">Your plan has expired.</span>{" "}
+              {restaurant.subscription.endDate
+                ? `It ended on ${restaurant.subscription.endDate}. `
+                : ""}
+              Grace access ends in {restaurant.subscription.graceDaysLeft ?? 0} day
+              {(restaurant.subscription.graceDaysLeft ?? 0) === 1 ? "" : "s"} — request a renewal to
+              keep the console open.
+            </p>
+            <button
+              type="button"
+              onClick={() => void askForRenewal()}
+              disabled={renewBusy}
+              className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+            >
+              {renewBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              Request renewal
+            </button>
+          </div>
+          {renewNotice ? (
+            <p role="status" className="mt-2 text-[11px] leading-relaxed text-emerald-200">
+              {renewNotice}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {tab === "overview" ? (
         <>
