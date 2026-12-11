@@ -650,6 +650,7 @@ export type ReviewSummary = {
   scanned: number;
   withText: number;
   categories: number;
+  businesses: number;
 };
 
 export type ReviewParams = {

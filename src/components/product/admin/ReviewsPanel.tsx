@@ -152,7 +152,7 @@ export function ReviewsPanel({
           { label: "Rated", value: summary?.rated ?? 0 },
           {
             label: "Businesses",
-            value: new Set(rows.map((row) => row.businessId)).size,
+            value: summary?.businesses ?? new Set(rows.map((row) => row.businessId)).size,
           },
         ].map((card) => (
           <div key={card.label} className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">

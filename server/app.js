@@ -2853,6 +2853,7 @@ function reviewSummary(rows) {
     scanned: rows.filter((row) => row.scanned).length,
     withText: rows.filter((row) => row.review).length,
     categories: new Set(rows.map((row) => row.category).filter((item) => item !== ALL_CATEGORY)).size,
+    businesses: new Set(rows.map((row) => row.businessId).filter(Boolean)).size,
   };
 }
 
