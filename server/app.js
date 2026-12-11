@@ -19,6 +19,16 @@ import {
 import { buildReviewPool, fallbackPool } from "./reviews.js";
 import { buildSitemap } from "./sitemap.js";
 import {
+  QUEUE_LINK_DAYS,
+  VISITOR_EVENT_CAP,
+  VISITOR_RETENTION_DAYS,
+  buildVisitorProfiles,
+  filterVisitors,
+  readQueueCustomers,
+  sanitizeVisitorForOwner,
+  visitorPageParams,
+} from "./visitors.js";
+import {
   deliverOtp,
   notifyQueueTurn,
   otpRequired,
@@ -383,6 +393,12 @@ function toRecent(event) {
     clicked: Boolean(event.clicked),
     sessionId: event.sessionId || null,
   };
+}
+
+/** Owner payloads keep the action and text, never device/IP/user-agent data. */
+function toRecentForOwner(event) {
+  const { ip, ipHash, deviceId, userAgent, sessionId, ...safe } = event;
+  return safe;
 }
 
 function mergeRecent(fresh, legacy, limit = 60) {
@@ -1460,9 +1476,12 @@ app.get("/api/owner", async (req, res) => {
   res.json({
     restaurant: {
       ...safe,
-      recent: mergeRecent(hydrated.map(toRecent), business.recent),
-      entries: entries.map(toRecent),
-      feedback,
+      recent: mergeRecent(
+        hydrated.map(toRecentForOwner),
+        (Array.isArray(business.recent) ? business.recent : []).map(toRecentForOwner)
+      ),
+      entries: entries.map(toRecentForOwner),
+      feedback: feedback.map(toRecentForOwner),
     },
   });
 });
@@ -2193,6 +2212,337 @@ app.get("/api/admin/entries", requireAdmin, async (req, res) => {
   res.json({ entries: entries.map(toRecent) });
 });
 
+/* ------------------------------------------------------------------ */
+/* Users (visitors) — admin, owner and manual entries                  */
+/* ------------------------------------------------------------------ */
+
+const CUSTOMER_PREFIX = "customer/";
+
+function customerKey(businessId, ts, id) {
+  return `${CUSTOMER_PREFIX}${businessId}/${String(ts).padStart(15, "0")}~${id}`;
+}
+
+function phoneDigits(value) {
+  const digits = String(value || "").replace(/[^\d]/g, "");
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+async function listManualCustomers(businessId = "") {
+  const prefix = businessId ? `${CUSTOMER_PREFIX}${businessId}/` : CUSTOMER_PREFIX;
+  const keys = (await dbList(prefix)).sort().slice(-500);
+  const customers = [];
+  for (const key of keys) {
+    // eslint-disable-next-line no-await-in-loop
+    const value = await dbGet(key);
+    if (!value) continue;
+    customers.push({ key, ...value });
+  }
+  return customers;
+}
+
+function manualCustomerRow(customer, business) {
+  const ts = Number(customer.createdAtMs) || Date.parse(customer.createdAt) || 0;
+  const place = [business?.area, business?.city].filter(Boolean).join(", ");
+  return {
+    id: customer.id,
+    businessId: customer.businessId,
+    businessName: business?.name || "Business",
+    businessSlug: business?.storeCode || business?.slug || "",
+    location: place,
+    name: customer.name || "",
+    phone: customer.phone || "",
+    email: customer.email || "",
+    note: customer.note || "",
+    deviceId: "",
+    ip: "",
+    browser: "",
+    platform: "",
+    firstSeen: new Date(ts).toISOString(),
+    lastSeen: new Date(ts).toISOString(),
+    lastSeenMs: ts,
+    scans: 0,
+    selects: 0,
+    reviews: 0,
+    posted: 0,
+    privateCount: 0,
+    clicks: 0,
+    sources: { qr: 0, direct: 0 },
+    ratings: {},
+    rating: null,
+    reviewText: "",
+    sessions: 0,
+    orders: 0,
+    known: true,
+    manual: true,
+    timeline: [],
+  };
+}
+
+/**
+ * Manual rows are people the counter added by hand. When the same phone already
+ * has QR activity, the manual name/email/note is filled into that row instead of
+ * creating a duplicate.
+ */
+function mergeManualCustomers(rows, customers, businesses) {
+  const byId = new Map((businesses || []).map((business) => [business.id, business]));
+  const byPhone = new Map();
+  for (const row of rows) {
+    const digits = phoneDigits(row.phone);
+    if (digits) byPhone.set(`${row.businessId}|${digits}`, row);
+  }
+
+  for (const customer of customers) {
+    const business = byId.get(customer.businessId) || null;
+    if (!business) continue;
+    const digits = phoneDigits(customer.phone);
+    const match = digits ? byPhone.get(`${customer.businessId}|${digits}`) : null;
+    if (match) {
+      match.manualId = customer.id;
+      match.manual = true;
+      match.name = match.name || customer.name || "";
+      match.phone = match.phone || customer.phone || "";
+      match.email = match.email || customer.email || "";
+      match.note = match.note || customer.note || "";
+      match.known = Boolean(match.name || match.phone);
+      continue;
+    }
+    const row = manualCustomerRow(customer, business);
+    rows.push(row);
+    if (digits) byPhone.set(`${row.businessId}|${digits}`, row);
+  }
+
+  return rows;
+}
+
+async function buildVisitorRows({ restaurantId = "", from = "", to = "", business = null } = {}) {
+  const prefix = restaurantId ? restEventPrefix(restaurantId) : undefined;
+  const events = filterEventsByDate(await readEvents(prefix), from, to);
+  const hydrated = await readEventEntries(events, VISITOR_EVENT_CAP);
+  const businesses = business
+    ? [business]
+    : restaurantId
+      ? [await getBusiness(restaurantId)].filter(Boolean)
+      : await listBusinesses();
+  const queueByDevice = await readQueueCustomers(businesses.map((item) => item.id));
+  const rows = buildVisitorProfiles(hydrated, { businesses, queueByDevice });
+  const customers = await listManualCustomers(restaurantId);
+  return mergeManualCustomers(rows, customers, businesses);
+}
+
+/**
+ * Filters and pagination all run on the same computed rows, so one short-lived
+ * cache keeps a 1,200-event rebuild from repeating on every keystroke. It is
+ * process-local, so a cold function simply recomputes.
+ */
+const visitorCache = new Map();
+const VISITOR_CACHE_MS = 15000;
+
+async function buildVisitorRowsCached(options = {}) {
+  const key = `${options.restaurantId || "*"}|${options.from || ""}|${options.to || ""}`;
+  const hit = visitorCache.get(key);
+  if (hit && Date.now() - hit.at < VISITOR_CACHE_MS) return hit.rows;
+  const rows = await buildVisitorRows(options);
+  visitorCache.set(key, { at: Date.now(), rows });
+  if (visitorCache.size > 24) {
+    const oldest = [...visitorCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+    if (oldest) visitorCache.delete(oldest[0]);
+  }
+  return rows;
+}
+
+function visitorSummary(rows) {
+  const summary = {
+    visitors: rows.length,
+    known: 0,
+    scanned: 0,
+    reviewed: 0,
+    posted: 0,
+    qr: 0,
+    direct: 0,
+    manual: 0,
+    orders: 0,
+  };
+  for (const row of rows) {
+    if (row.known) summary.known += 1;
+    if (row.scans > 0) summary.scanned += 1;
+    if (row.reviews > 0) summary.reviewed += 1;
+    if (row.posted > 0) summary.posted += 1;
+    if (row.sources?.qr > 0) summary.qr += 1;
+    if (row.sources?.direct > 0) summary.direct += 1;
+    if (row.manual) summary.manual += 1;
+    summary.orders += row.orders || 0;
+  }
+  return summary;
+}
+
+function sortVisitors(rows, sort) {
+  const sorted = rows.slice();
+  if (sort === "oldest") sorted.sort((a, b) => a.lastSeenMs - b.lastSeenMs);
+  else if (sort === "name") {
+    sorted.sort((a, b) => (a.name || "~").localeCompare(b.name || "~"));
+  } else if (sort === "scans") sorted.sort((a, b) => b.scans - a.scans || b.lastSeenMs - a.lastSeenMs);
+  else if (sort === "rating") {
+    sorted.sort((a, b) => (b.rating || 0) - (a.rating || 0) || b.lastSeenMs - a.lastSeenMs);
+  } else {
+    sorted.sort((a, b) => b.lastSeenMs - a.lastSeenMs);
+  }
+  return sorted;
+}
+
+function visitorScopeFromQuery(req) {
+  const restaurantId = providedRestaurantId(req.query.businessId || req.query.restaurantId) || "";
+  return {
+    restaurantId,
+    from: typeof req.query.from === "string" ? req.query.from : "",
+    to: typeof req.query.to === "string" ? req.query.to : "",
+    search: typeof req.query.search === "string" ? req.query.search : "",
+    source: typeof req.query.source === "string" ? req.query.source : "all",
+    reviewed: typeof req.query.reviewed === "string" ? req.query.reviewed : "all",
+    posted: typeof req.query.posted === "string" ? req.query.posted : "all",
+    sort: typeof req.query.sort === "string" ? req.query.sort : "newest",
+  };
+}
+
+function pageVisitors(rows, req) {
+  const { page, pageSize } = visitorPageParams(req.query);
+  const start = (page - 1) * pageSize;
+  return {
+    page,
+    pageSize,
+    total: rows.length,
+    pages: Math.max(1, Math.ceil(rows.length / pageSize)),
+    rows: rows.slice(start, start + pageSize),
+  };
+}
+
+const manualUserSchema = z.object({
+  businessId: z.string().trim().min(1, "Pick a business."),
+  name: z.string().trim().min(1, "Enter a name.").max(80),
+  phone: z.string().trim().max(24).optional().default(""),
+  email: z.string().trim().max(160).optional().default(""),
+  note: z.string().trim().max(300).optional().default(""),
+});
+
+app.get("/api/admin/users", requireAdmin, async (req, res) => {
+  const scope = visitorScopeFromQuery(req);
+  const rows = await buildVisitorRowsCached(scope);
+  const filtered = filterVisitors(rows, scope);
+  const sorted = sortVisitors(filtered, scope.sort);
+  const { rows: paged, ...meta } = pageVisitors(sorted, req);
+  res.json({
+    ...meta,
+    summary: visitorSummary(filtered),
+    retentionDays: VISITOR_RETENTION_DAYS,
+    queueLinkDays: QUEUE_LINK_DAYS,
+    eventCap: VISITOR_EVENT_CAP,
+    users: paged.map(({ timeline, ...row }) => row),
+  });
+});
+
+app.get("/api/admin/users/:id", requireAdmin, async (req, res) => {
+  const restaurantId = providedRestaurantId(req.query.businessId) || "";
+  const rows = await buildVisitorRowsCached({ restaurantId });
+  const user = rows.find((row) => row.id === req.params.id);
+  if (!user) {
+    res.status(404).json({ error: "Customer not found in this period." });
+    return;
+  }
+  const business = (await getBusiness(user.businessId)) ?? null;
+  res.json({
+    user,
+    business: business ? publicBusinessView(business) : null,
+    retentionDays: VISITOR_RETENTION_DAYS,
+  });
+});
+
+app.post("/api/admin/users", requireAdmin, async (req, res) => {
+  const parsed = manualUserSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Check the details." });
+    return;
+  }
+  const business = await getBusiness(parsed.data.businessId);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  const ts = Date.now();
+  const id = `man_${randomBytes(6).toString("hex")}`;
+  const record = {
+    id,
+    businessId: business.id,
+    name: parsed.data.name,
+    phone: phoneDigits(parsed.data.phone),
+    email: parsed.data.email,
+    note: parsed.data.note,
+    createdAt: new Date(ts).toISOString(),
+    createdAtMs: ts,
+  };
+  await dbSet(customerKey(business.id, ts, id), record);
+  visitorCache.clear();
+  res.status(201).json({ user: manualCustomerRow(record, business) });
+});
+
+async function findManualCustomer(businessId, id) {
+  if (!businessId || !id) return null;
+  const keys = await dbList(`${CUSTOMER_PREFIX}${businessId}/`);
+  const key = keys.find((item) => item.endsWith(`~${id}`));
+  if (!key) return null;
+  return { key, value: await dbGet(key) };
+}
+
+app.patch("/api/admin/users/:id", requireAdmin, async (req, res) => {
+  const businessId = typeof req.body?.businessId === "string" ? req.body.businessId.trim() : "";
+  const found = await findManualCustomer(businessId, req.params.id);
+  if (!found?.value) {
+    res.status(404).json({ error: "Only manually added customers can be edited." });
+    return;
+  }
+  const next = { ...found.value };
+  for (const field of ["name", "email", "note"]) {
+    if (typeof req.body?.[field] === "string") next[field] = req.body[field].trim().slice(0, 300);
+  }
+  if (typeof req.body?.phone === "string") next.phone = phoneDigits(req.body.phone);
+  await dbSet(found.key, next);
+  visitorCache.clear();
+  const business = await getBusiness(businessId);
+  res.json({ user: manualCustomerRow(next, business) });
+});
+
+app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
+  const businessId = providedRestaurantId(req.query.businessId) || "";
+  const found = await findManualCustomer(businessId, req.params.id);
+  if (!found?.key) {
+    res.status(404).json({ error: "Only manually added customers can be deleted." });
+    return;
+  }
+  await dbDel(found.key);
+  visitorCache.clear();
+  res.json({ ok: true });
+});
+
+/* Owner-safe customer list: their own business only, no device/IP/browser. */
+app.get("/api/owner/users", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const scope = visitorScopeFromQuery(req);
+  const rows = await buildVisitorRowsCached({ restaurantId: business.id, business });
+  const filtered = filterVisitors(rows, scope);
+  const sorted = sortVisitors(filtered, scope.sort);
+  const { rows: paged, ...meta } = pageVisitors(sorted, req);
+  res.json({
+    ...meta,
+    summary: visitorSummary(filtered),
+    users: paged.map((row) => {
+      const safe = sanitizeVisitorForOwner({ ...row, timeline: [] });
+      return { ...safe, manual: Boolean(row.manual) };
+    }),
+  });
+});
+
 app.post("/api/admin/migrate", requireAdmin, async (_req, res) => {
   const result = await migrateAllBusinesses();
   res.json({ ok: true, ...result, schemaVersion: 3 });
@@ -2776,6 +3126,7 @@ const queueJoinSchema = z.object({
     .regex(/^[0-9+\-\s()]+$/, "Please enter a valid mobile number."),
   code: z.string().trim().max(10).optional().default(""),
   customerId: z.string().trim().max(60).optional().default(""),
+  deviceId: z.string().trim().max(80).optional().default(""),
 });
 
 app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
@@ -2876,6 +3227,7 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     joinedAtMs: now,
     calledAt: null,
     day: queueToday(),
+    deviceId: parsed.data.deviceId || "",
   };
   await saveQueueEntry(business.id, entry);
 
@@ -2956,6 +3308,14 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
 /* Owner: queue controls                                               */
 /* ------------------------------------------------------------------ */
 
+/* Queue entries may carry the guest's device id for visit linking. The owner
+ * console gets name/phone only, never that identifier. */
+function queueEntryForOwner(entry) {
+  if (!entry) return null;
+  const { deviceId, ...safe } = entry;
+  return safe;
+}
+
 app.get("/api/owner/queue", async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
@@ -2972,9 +3332,9 @@ app.get("/api/owner/queue", async (req, res) => {
     restaurant: publicBusinessView(business),
     day: queueToday(),
     open: business.queue?.open !== false,
-    current: entries.find((entry) => entry.status === "serving") ?? null,
-    waiting: waitingList,
-    done: doneList,
+    current: queueEntryForOwner(entries.find((entry) => entry.status === "serving") ?? null),
+    waiting: waitingList.map(queueEntryForOwner),
+    done: doneList.map(queueEntryForOwner),
     stats: {
       waiting: waitingList.length,
       served: doneList.filter((entry) => entry.status === "done").length,
@@ -3029,9 +3389,9 @@ app.post("/api/owner/queue/add", async (req, res) => {
   await saveQueueEntry(business.id, entry);
   const after = await readQueueEntries(business.id);
   res.status(201).json({
-    entry,
-    current: after.find((item) => item.status === "serving") ?? null,
-    waiting: after.filter((item) => item.status === "waiting"),
+    entry: queueEntryForOwner(entry),
+    current: queueEntryForOwner(after.find((item) => item.status === "serving") ?? null),
+    waiting: after.filter((item) => item.status === "waiting").map(queueEntryForOwner),
   });
 });
 
@@ -3057,8 +3417,8 @@ app.post("/api/owner/queue/next", async (req, res) => {
   const after = await readQueueEntries(business.id);
   await notifyQueueTurn(business, after);
   res.json({
-    current: nextEntry ?? null,
-    waiting: after.filter((entry) => entry.status === "waiting"),
+    current: queueEntryForOwner(nextEntry ?? null),
+    waiting: after.filter((entry) => entry.status === "waiting").map(queueEntryForOwner),
   });
 });
 
@@ -3093,9 +3453,9 @@ app.post("/api/owner/queue/:entryId/:action", async (req, res) => {
   const after = await readQueueEntries(business.id);
   res.json({
     ok: true,
-    entry,
-    current: after.find((item) => item.status === "serving") ?? null,
-    waiting: after.filter((item) => item.status === "waiting"),
+    entry: queueEntryForOwner(entry),
+    current: queueEntryForOwner(after.find((item) => item.status === "serving") ?? null),
+    waiting: after.filter((item) => item.status === "waiting").map(queueEntryForOwner),
   });
 });
 

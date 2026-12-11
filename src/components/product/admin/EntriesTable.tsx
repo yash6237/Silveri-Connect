@@ -39,10 +39,12 @@ export function EntriesTable({
   entries,
   businesses,
   showBusiness = true,
+  showTracking = true,
 }: {
   entries: RecentEvent[];
   businesses: Restaurant[];
   showBusiness?: boolean;
+  showTracking?: boolean;
 }) {
   const stores = useMemo(() => {
     const map = new Map<string, { name: string; meta: string }>();
@@ -75,9 +77,9 @@ export function EntriesTable({
             <th className="px-2 py-1">Rating</th>
             <th className="px-2 py-1">Picked text</th>
             <th className="px-2 py-1">Clicked</th>
-            <th className="px-2 py-1">IP</th>
-            <th className="px-2 py-1">Device</th>
-            <th className="px-2 py-1">User agent</th>
+            {showTracking ? <th className="px-2 py-1">IP</th> : null}
+            {showTracking ? <th className="px-2 py-1">Device</th> : null}
+            {showTracking ? <th className="px-2 py-1">User agent</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -133,15 +135,24 @@ export function EntriesTable({
                   "—"
                 )}
               </td>
-              <td className="whitespace-nowrap px-2 py-1.5 font-mono text-[10px] text-silver-400">
-                {event.ip || "—"}
-              </td>
-              <td className="whitespace-nowrap px-2 py-1.5 font-mono text-[10px] text-silver-400">
-                {shortDevice(event)}
-              </td>
-              <td className="max-w-[180px] truncate rounded-r-lg px-2 py-1.5 text-[10px] text-silver-500" title={event.userAgent ?? ""}>
-                {event.userAgent || "—"}
-              </td>
+              {showTracking ? (
+                <td className="whitespace-nowrap px-2 py-1.5 font-mono text-[10px] text-silver-400">
+                  {event.ip || "—"}
+                </td>
+              ) : null}
+              {showTracking ? (
+                <td className="whitespace-nowrap px-2 py-1.5 font-mono text-[10px] text-silver-400">
+                  {shortDevice(event)}
+                </td>
+              ) : null}
+              {showTracking ? (
+                <td
+                  className="max-w-[180px] truncate rounded-r-lg px-2 py-1.5 text-[10px] text-silver-500"
+                  title={event.userAgent ?? ""}
+                >
+                  {event.userAgent || "—"}
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>

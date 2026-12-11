@@ -450,6 +450,187 @@ export async function getBusinessPayments(
   );
 }
 
+/* ------------------------------- Users ------------------------------- */
+
+export type VisitorTimelineItem = {
+  ts: string;
+  type: string;
+  rating: number | null;
+  review: string | null;
+  qrId?: string | null;
+  deviceId?: string | null;
+  ip?: string | null;
+  clicked: boolean;
+};
+
+export type VisitorUser = {
+  id: string;
+  businessId: string;
+  businessName: string;
+  businessSlug: string;
+  location: string;
+  name: string;
+  phone: string;
+  email: string;
+  note?: string;
+  deviceId: string;
+  ip: string;
+  browser: string;
+  platform: string;
+  firstSeen: string;
+  lastSeen: string;
+  lastSeenMs: number;
+  scans: number;
+  selects: number;
+  reviews: number;
+  posted: number;
+  privateCount: number;
+  clicks: number;
+  sources: { qr: number; direct: number };
+  ratings: Record<string, number>;
+  rating: number | null;
+  reviewText: string;
+  sessions: number;
+  orders: number;
+  known: boolean;
+  manual?: boolean;
+  manualId?: string;
+  timeline?: VisitorTimelineItem[];
+};
+
+export type VisitorSummary = {
+  visitors: number;
+  known: number;
+  scanned: number;
+  reviewed: number;
+  posted: number;
+  qr: number;
+  direct: number;
+  manual: number;
+  orders: number;
+};
+
+export type VisitorParams = {
+  search?: string;
+  businessId?: string;
+  source?: "all" | "qr" | "direct";
+  reviewed?: "all" | "yes" | "no";
+  posted?: "all" | "yes" | "no";
+  sort?: "newest" | "oldest" | "name" | "scans" | "rating";
+  page?: number;
+  pageSize?: number;
+  from?: string;
+  to?: string;
+};
+
+export type VisitorList = {
+  users: VisitorUser[];
+  page: number;
+  pageSize: number;
+  total: number;
+  pages: number;
+  summary: VisitorSummary;
+  retentionDays: number;
+  queueLinkDays?: number;
+  eventCap?: number;
+};
+
+function visitorQuery(params: VisitorParams = {}): string {
+  const query = new URLSearchParams();
+  for (const key of [
+    "search",
+    "businessId",
+    "source",
+    "reviewed",
+    "posted",
+    "sort",
+    "from",
+    "to",
+  ] as const) {
+    const value = params[key];
+    if (value) query.set(key, String(value));
+  }
+  if (params.page) query.set("page", String(params.page));
+  if (params.pageSize) query.set("pageSize", String(params.pageSize));
+  const body = query.toString();
+  return body ? `?${body}` : "";
+}
+
+export async function listAdminUsers(
+  token: string,
+  params: VisitorParams = {}
+): Promise<VisitorList> {
+  return api<VisitorList>(`/admin/users${visitorQuery(params)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function getAdminUser(
+  token: string,
+  id: string,
+  businessId?: string
+): Promise<{ user: VisitorUser; business: Restaurant | null; retentionDays: number }> {
+  const query = businessId ? `?businessId=${encodeURIComponent(businessId)}` : "";
+  return api<{ user: VisitorUser; business: Restaurant | null; retentionDays: number }>(
+    `/admin/users/${encodeURIComponent(id)}${query}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+}
+
+export async function createAdminUser(
+  token: string,
+  input: { businessId: string; name: string; phone?: string; email?: string; note?: string }
+): Promise<VisitorUser> {
+  const data = await api<{ user: VisitorUser }>("/admin/users", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  });
+  return data.user;
+}
+
+export async function updateAdminUser(
+  token: string,
+  id: string,
+  input: { businessId: string; name?: string; phone?: string; email?: string; note?: string }
+): Promise<VisitorUser> {
+  const data = await api<{ user: VisitorUser }>(`/admin/users/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  });
+  return data.user;
+}
+
+export async function deleteAdminUser(
+  token: string,
+  id: string,
+  businessId: string
+): Promise<void> {
+  await api(
+    `/admin/users/${encodeURIComponent(id)}?businessId=${encodeURIComponent(businessId)}`,
+    { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
+  );
+}
+
+export async function listOwnerUsers(
+  credential: string,
+  params: VisitorParams = {}
+): Promise<VisitorList> {
+  const query = new URLSearchParams();
+  if (!credential.includes(".")) query.set("token", credential);
+  for (const key of ["search", "source", "reviewed", "posted", "sort"] as const) {
+    const value = params[key];
+    if (value) query.set(key, String(value));
+  }
+  if (params.page) query.set("page", String(params.page));
+  if (params.pageSize) query.set("pageSize", String(params.pageSize));
+  const body = query.toString();
+  return api<VisitorList>(`/owner/users${body ? `?${body}` : ""}`, {
+    headers: ownerHeaders(credential),
+  });
+}
+
 export async function addQr(
   token: string,
   id: string,
@@ -701,7 +882,7 @@ export async function joinQueue(
 ): Promise<{ entry: QueueEntry }> {
   return api<{ entry: QueueEntry }>(`/public/queue/${encodeURIComponent(slug)}/join`, {
     method: "POST",
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, deviceId: getDeviceId() }),
   });
 }
 

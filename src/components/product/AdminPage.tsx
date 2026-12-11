@@ -55,6 +55,7 @@ import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { EntriesTable } from "./admin/EntriesTable";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { StoreDetailsForm } from "./admin/StoreDetailsForm";
+import { AddUserPanel, UsersPanel } from "./admin/UsersPanel";
 
 const TOKEN_KEY = "silveri_admin_token";
 
@@ -2481,35 +2482,26 @@ export function AdminPage() {
         </div>
       ) : null}
 
-      {view === "users-all" || view === "users-add" || view === "reviews" ? (
+      {view === "users-all" ? <UsersPanel token={token} restaurants={restaurants} /> : null}
+
+      {view === "users-add" ? (
+        <AddUserPanel
+          token={token}
+          restaurants={restaurants}
+          onCreated={() => setView("users-all")}
+        />
+      ) : null}
+
+      {view === "reviews" ? (
         <ComingSoon
-          title={
-            view === "reviews"
-              ? "Reviews across every business"
-              : view === "users-add"
-                ? "Add a customer by hand"
-                : "End customers across businesses"
-          }
-          description={
-            view === "reviews"
-              ? "A single review table with rating, category, business type, scan source and whether the review was posted to Google. The star-rating and low-rating feedback flow is frozen until you confirm it."
-              : "This needs the visit-tracking layer first: one row per customer with business, device ID, IP, first/last visit, scans, review given, posted on Google, rating and orders."
-          }
-          points={
-            view === "reviews"
-              ? [
-                  "Filters: business, rating, category, date, posted / not posted",
-                  "Scan → review → Google funnel per business",
-                  "Admin CRUD for review categories per business type",
-                  "Place the category selector before the profile box",
-                ]
-              : [
-                  "Search, filter, sort and pagination on every column",
-                  "Detail page with the customer's full visit history",
-                  "Orders linked to the same device ID",
-                  "IP and device hidden from owners, visible to admin only",
-                ]
-          }
+          title="Reviews across every business"
+          description="A single review table with rating, category, business type, scan source and whether the review was posted to Google. The star-rating and low-rating feedback flow is frozen until you confirm it."
+          points={[
+            "Filters: business, rating, category, date, posted / not posted",
+            "Scan → review → Google funnel per business",
+            "Admin CRUD for review categories per business type",
+            "Place the category selector before the profile box",
+          ]}
         />
       ) : null}
 

@@ -19,7 +19,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | P1 | Shared admin/owner console shell: black & white layout, left sidebar, responsive drawer, same cards/buttons. | **done** (deploy `6b1b93d1`) |
 | P2 | Business module: add-business fields (owner name, phone, category, plan, amount, dates), all-business table with search/filter/sort/pagination/actions, detail page. | **done** (edit modal + payments + detail panel; services multi-select deferred) |
 | P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | **partial** — per-client plan/amount/dates editable, payment history, expiry + disable lock live; admin-editable plan catalogue pending |
-| P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | pending |
+| P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | **done** 2026-12-11 — see below |
 | P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | pending — blocked on star-flow decision |
 | P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | pending |
 | P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | pending |
@@ -45,7 +45,7 @@ The admin sidebar now mirrors the client's requested information architecture, w
 |---|---|---|
 | Main | Dashboard | live |
 | Business | All Business, Add Business, Waiting Queue, QR Review, Digital Menu | live |
-| Users | All Users, Add User | next phase |
+| Users | All Users, Add User | live (P4) |
 | Feedback | Reviews | next phase (star flow frozen) |
 | Billing | Plans & Subscriptions | live summary (plan usage, expiring in 7 days, renew shortcut) |
 | Account | Client Profile, My Profile, Settings | profile + account live; settings partial |
@@ -58,6 +58,18 @@ The admin sidebar now mirrors the client's requested information architecture, w
 - Users and Reviews are honest "next phase" pages that list exactly what will ship; the frozen star-rating flow is not touched.
 
 Remaining after this restructure: per-business services multi-select, Users/visits tracking (P4), review categories (P5), full client-profile QR bundle page (P6), menu orders (P7), permissions/privacy finalisation (P8).
+
+## P4 Users + visits (2026-12-11)
+
+One row per (business, visitor), recomputed from the append-only event log on read — no new writes for tracking and no denial-of-wallet listing.
+
+- **Identity:** browser device ID (`silveri_device_id` in localStorage) is the primary key. If a browser blocks storage or an old event has no device ID, IP + user-agent hash + session is used instead. The waiting queue now stores the same device ID when a guest joins, so a queue name/phone is automatically attached to that person's QR scans.
+- **Funnel per visitor:** scans, ratings/reviews, posted-to-Google clicks, private feedback, and QR vs direct source. First/last seen, sessions, rating and latest review text.
+- **Admin → All Users:** summary cards (visitors, named, scanned, review given, posted, QR, direct, orders), search (name, phone, device, IP, business), business / source / review / Google filters, sort (newest, oldest, name, scans, rating), page size + pagination. Row actions open a full detail modal with contact, device ID, IP, browser/platform, funnel, and the visit timeline.
+- **Admin → Add User:** manual walk-in/phone customer (business, name, phone, email, note) stored under `customer/<businessId>/<id>`. If the same phone later scans on a device, the manual name is merged into that visitor row instead of duplicating. Manual rows can be edited or deleted; tracked rows cannot be deleted.
+- **Owner → Customers:** same funnel summary and table scoped to the owner's own business. Owners see name, phone, scans, review status and Google-posted status only. Device ID, IP, browser and user-agent are stripped from the API response (not just hidden in the UI). Queue entries and tracked-entry tables also no longer expose device/IP to owners.
+- **Retention:** computed profile window is capped at 1,200 hydrated events per request (newest first) and 250 queue-entry reads for name linking; results are cached for 15 seconds per scope. `VISITOR_RETENTION_DAYS` (default **90**) is the documented retention window and is shown in the admin UI. Nothing is auto-deleted yet — confirm the retention job/policy before real client data.
+- **Not yet built:** orders are shown as `0` until the menu order flow (P7) lands; review text/category columns arrive with P5; the per-visitor profile page has no public URL by design.
 
 
 

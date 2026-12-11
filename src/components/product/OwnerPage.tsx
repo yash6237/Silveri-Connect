@@ -13,6 +13,7 @@ import {
   Scissors,
   Star,
   UtensilsCrossed,
+  Users,
 } from "lucide-react";
 import clsx from "clsx";
 import {
@@ -32,6 +33,7 @@ import { EntriesTable } from "./admin/EntriesTable";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { MenuManager } from "./owner/MenuManager";
 import { QueueConsole } from "./owner/QueueConsole";
+import { CustomersPanel } from "./owner/CustomersPanel";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -41,13 +43,14 @@ const EVENT_LABEL: Record<string, string> = {
   private: "Feedback submitted",
 };
 
-type Tab = "overview" | "texts" | "menu" | "queue";
+type Tab = "overview" | "texts" | "menu" | "queue" | "customers";
 
 const SECTION_LABEL: Record<Tab, string> = {
   overview: "Dashboard",
   texts: "Reviews",
   menu: "Digital Menu",
   queue: "Waiting Queue",
+  customers: "Customers",
 };
 
 function timeAgo(iso: string): string {
@@ -259,6 +262,7 @@ export function OwnerPage({ token }: { token: string }) {
           : []),
         ...(modules.menu ? [{ id: "menu", label: "Digital Menu", icon: UtensilsCrossed }] : []),
         ...(modules.queue ? [{ id: "queue", label: "Waiting Queue", icon: Scissors }] : []),
+        { id: "customers", label: "Customers", icon: Users },
       ],
     },
   ];
@@ -522,7 +526,12 @@ export function OwnerPage({ token }: { token: string }) {
               <span className="text-[10.5px] text-silver-600">{entries.length} rows</span>
             </div>
             <div className="mt-3">
-              <EntriesTable entries={entries} businesses={[restaurant]} showBusiness={false} />
+              <EntriesTable
+                entries={entries}
+                businesses={[restaurant]}
+                showBusiness={false}
+                showTracking={false}
+              />
             </div>
           </section>
 
@@ -540,7 +549,7 @@ export function OwnerPage({ token }: { token: string }) {
                     </div>
                     <p className="mt-1.5 text-[12px] leading-relaxed text-silver-300">{item.message}</p>
                     <p className="mt-1 text-[9.5px] text-silver-600">
-                      {item.ip || "IP hidden"} · {item.deviceId ? item.deviceId.slice(0, 10) : "device n/a"}
+                      Left privately · no public review
                     </p>
                   </li>
                 ))}
@@ -548,6 +557,8 @@ export function OwnerPage({ token }: { token: string }) {
             </section>
           ) : null}
         </>
+      ) : tab === "customers" ? (
+        <CustomersPanel credential={credential} />
       ) : tab === "texts" ? (
         <div className="mt-4">
           <div className="mb-3 flex justify-end">
