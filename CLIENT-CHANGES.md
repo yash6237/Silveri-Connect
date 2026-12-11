@@ -33,6 +33,11 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 - `src/components/product/AdminPage.tsx` — create form adds owner name, phone, category, location, plan, amount, start/end date. Business list becomes a table with search, status/plan filters, sort, page size + pagination, View / Edit / Disable / Enable / Delete actions. Edit modal adjusts owner info, status and the whole subscription (saving a plan records a payment). Expanded row shows plan summary and payment history.
 - Deferred for later phases: services multi-select per business (needs a `services` field + per-type catalogue), business detail tabs for Users/Reviews (need P4/P5 data), admin-editable plan catalogue (P3).
 
+### Known platform quirk
+
+Netlify Blobs is eventually consistent: a business created through the admin API can take ~5–10 seconds before its owner email index is visible to the owner login request. The login page now tells the owner to wait ~10 seconds in that case. Owner lookups also fall back to scanning businesses when the index is missing.
+
+
 
 ## Conflicts / decisions needed
 

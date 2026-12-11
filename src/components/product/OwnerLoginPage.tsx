@@ -25,7 +25,14 @@ export function OwnerLoginPage() {
       }
       window.location.assign(`/owner/${encodeURIComponent(data.token)}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not sign in.");
+      const message = err instanceof Error ? err.message : "Could not sign in.";
+      // A freshly added business can take a few seconds to reach every storage
+      // node, so a first login may look like a wrong password. Say so plainly.
+      setError(
+        message.toLowerCase().includes("wrong email")
+          ? `${message} If the business was just added, wait about 10 seconds and try again.`
+          : message
+      );
     } finally {
       setBusy(false);
     }
