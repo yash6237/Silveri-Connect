@@ -3187,6 +3187,10 @@ app.post("/api/orders", async (req, res) => {
   }
   const body = parsed.data;
   const ref = (body.slug || "").toLowerCase();
+  if (ref === DEMO_SLUG || body.restaurantId === DEMO_BUSINESS.id) {
+    res.status(400).json({ error: "This is a demo menu. Orders are not saved here." });
+    return;
+  }
   const fallbackId = body.restaurantId;
   const refId = ref ? (await dbGetRetry(`storecode/${ref}`)) || (await dbGetRetry(`slug/${ref}`)) : null;
   const business =

@@ -236,6 +236,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
   }
 
   const menuSections = sections.all;
+  const isDemo = data.restaurant.id === "demo_business" || slug === "silveri-demo";
 
   return (
     <ProductShell maxWidth="max-w-lg" label="Digital Menu">
@@ -291,7 +292,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
 
           {slug === "silveri-demo" ? (
             <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">
-              Demo menu · sample items. Nothing here is saved.
+              Demo menu · sample items. Ordering is off; nothing here is saved.
             </p>
           ) : null}
 
@@ -355,7 +356,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                               ) : null}
                             </div>
 
-                            {inCart > 0 ? (
+                            {isDemo ? null : inCart > 0 ? (
                               <div className="flex shrink-0 flex-col items-center gap-1">
                                 <button
                                   type="button"
@@ -409,7 +410,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
         </div>
       </div>
 
-      {cartCount > 0 ? (
+      {!isDemo && cartCount > 0 ? (
         <div className="fixed inset-x-0 bottom-3 z-40 mx-auto w-[calc(100%-1.5rem)] max-w-lg">
           <button
             type="button"

@@ -133,6 +133,38 @@ The star-rating/feedback flow is still untouched.
 - **API:** `GET /api/admin/plans`, `PUT /api/admin/plans` (admin only); `services` is accepted by business create and update. `PATCH` still records a payment entry whenever the plan changes.
 - **Not yet built:** grace period after expiry (still instant lock), plan price history/audit log, bulk renewal.
 
+## Deliverables
+
+### Storage (Netlify Blobs keys)
+
+| Key | Holds |
+|---|---|
+| `rest/<id>` | business document (now includes `services[]` and full subscription) |
+| `event/<businessId>/<id>` | scan / rating / review-pick / Google-post / private-feedback / order events |
+| `review_categories/<type>` | per-type review category list (`items[]`) |
+| `plans/catalogue` | admin-editable plan catalogue (`items[]`) |
+| `payment/<businessId>/<id>` | append-only payment history |
+| `order/<businessId>/<id>` | menu orders (items, total, status, contact, device/session/IP) |
+| `queue/<businessId>/...` | waiting queue entries |
+| `media/<id>` | uploaded logos and menu photos |
+| `slug/`, `storecode/`, `owner/`, `owneremail/` | lookup indexes |
+
+No SQL migration. `normalizeBusiness()` lazily adds `services: []` to older businesses on first read.
+
+### Environment variables
+
+- No new required variables for P5–P8. Existing ones continue to work: `ADMIN_PASSWORD`, `AUTH_SECRET`, `VISITOR_RETENTION_DAYS` (default 90), queue/OTP/Telegram settings.
+- Deployment only: `NETLIFY_AUTH_TOKEN` (from `NETLIFY_API_TOKEN`) used by `scripts/deploy.mjs`; never committed.
+
+### Feature test steps
+
+1. **Plan catalogue** — Admin → Plans & Subscriptions. Add a plan (name "6 months", months 6, price 24999), Save; reload and confirm it persists. Create a client with that plan and a blank amount → amount and end date come from the catalogue. Hide a plan → it disappears from new selections but stays on existing clients.
+2. **Services** — Admin → Add Business: tap presets, type a custom service, save. Admin → Client Profile shows chips; owner My Profile shows the same chips read-only. Duplicates are removed server-side.
+3. **Veg / non-veg + orders** — Owner → Digital Menu: tag items Veg/Non-veg. Open the public menu (`/menu/<slug>` or `/m/<code>`), Add items, set quantities, add name/phone/note, Place order. Owner → Orders shows it as New; Mark served / Cancel / Reopen. Admin → Users counts the order against the device.
+4. **Profiles + QR bundle** — Admin → Client Profile: edit contact, upload logo, download each QR. Owner → My Profile: edit own details, upload logo, download the same QR bundle.
+5. **Permissions / privacy** — an owner token must get 401 on `/api/admin/*`; owner responses must not contain `deviceId`, `ip`, `browser`, `platform`, `sessionId`; public review/menu payloads must contain no customer PII. Settings shows the role matrix, retention and storage notes.
+6. **Regression** — `npx tsc --noEmit`, `npm run build`, `npm run test:smoke`, plus the API scripts `p3-api-test.mjs`, `p7-api-test.mjs`, `p8-api-test.mjs`.
+
 
 
 
@@ -148,10 +180,12 @@ The star-rating/feedback flow is still untouched.
 
 ## Google review R&D (item 11)
 
-- A Google account can post **one review per business/location**. Editing is allowed; a second review from the same account replaces/edits the existing one, it does not add a second.
-- **One device with 2 Gmail accounts can leave 2 reviews** (one per account) — Google identifies by account, not device. But Google's spam systems link device/IP/behaviour and may filter or remove reviews that look coordinated (same device, same IP, same day).
-- Limits: no public numeric cap; practical limits are anti-spam (device, IP, account age, review velocity) plus per-account-per-location uniqueness. Reviews can be removed for policy violations (incentivised, fake, conflict of interest).
-- Product implication: never promise "2 reviews per device". Our tracking should record *posted* clicks, not guarantee a review exists.
+- **One review per Google account per business/location.** Posting again from the same account edits/replaces that review; it does not add a second one. Different locations of a chain are separate listings, so one account can review each location once.
+- **One device with multiple Gmail accounts can leave one review each** (e.g. 2 accounts → up to 2 reviews). Google identifies reviewers by account, not by device. However Google's spam systems also look at device, IP, timing, account age and review velocity, so same-device/same-IP batches are the classic pattern that gets filtered or removed.
+- **There is no public numeric cap** on reviews per person or per restaurant. The real ceiling is anti-spam enforcement: per-account-per-location uniqueness, velocity limits and manual/automated spam detection.
+- **Google policy (prohibited):** incentivised reviews (discounts, gifts, entries), review gating (asking only happy customers, filtering out unhappy ones), bulk/fake reviews, reviews from employees or competitors, and offering anything in exchange for a review. Soliciting reviews from all customers neutrally is allowed; selective solicitation is not.
+- **Consequences:** filtered reviews (not shown), removed reviews, and in serious cases profile suspension. Reviews can disappear later even after being posted.
+- **Product implication:** never promise "2 reviews per device" or guaranteed posting. Our tracking records *posted clicks* and the review funnel honestly; it does not verify that a review survived Google's filters.
 
 ## Files (P1)
 
