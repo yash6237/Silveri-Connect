@@ -111,6 +111,7 @@ export type Restaurant = {
   phone?: string;
   whatsapp?: string;
   hours?: string;
+  logo?: string;
   avgServiceMin?: number;
   ownerName?: string;
   category?: string;
@@ -159,6 +160,7 @@ export type StoreInfo = {
   phone?: string;
   whatsapp?: string;
   hours?: string;
+  logo?: string;
   avgServiceMin?: number;
   geo?: { lat: number | null; lng: number | null };
   modules?: BusinessModules;
@@ -421,6 +423,7 @@ export async function updateRestaurant(
     phone?: string;
     whatsapp?: string;
     hours?: string;
+    logo?: string;
     avgServiceMin?: number;
     ownerName?: string;
     category?: string;
@@ -1163,6 +1166,53 @@ export async function uploadMenuImage(
   return api(`/owner/menu/image${ownerQuery(credential)}`, {
     method: "POST",
     headers: ownerHeaders(credential),
+    body: JSON.stringify({ dataUrl }),
+  });
+}
+
+export type OwnerProfileInput = {
+  name?: string;
+  address?: string;
+  phone?: string;
+  whatsapp?: string;
+  hours?: string;
+  area?: string;
+  city?: string;
+  logo?: string;
+};
+
+/** Owners may edit their own business profile; plans/modules stay admin-only. */
+export async function updateOwnerProfile(
+  credential: string,
+  input: OwnerProfileInput
+): Promise<Restaurant> {
+  const data = await api<{ restaurant: Restaurant }>(`/owner/profile${ownerQuery(credential)}`, {
+    method: "PATCH",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify(input),
+  });
+  return data.restaurant;
+}
+
+export async function uploadOwnerLogo(
+  credential: string,
+  dataUrl: string
+): Promise<{ url: string }> {
+  return api(`/owner/profile/logo${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ dataUrl }),
+  });
+}
+
+export async function uploadBusinessLogo(
+  token: string,
+  businessId: string,
+  dataUrl: string
+): Promise<{ url: string }> {
+  return api(`/admin/restaurants/${encodeURIComponent(businessId)}/logo`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ dataUrl }),
   });
 }

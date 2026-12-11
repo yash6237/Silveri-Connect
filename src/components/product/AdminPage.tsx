@@ -57,6 +57,7 @@ import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 import { AddUserPanel, UsersPanel } from "./admin/UsersPanel";
 import { ReviewsPanel } from "./admin/ReviewsPanel";
+import { ClientProfilePanel } from "./admin/ClientProfilePanel";
 
 const TOKEN_KEY = "silveri_admin_token";
 
@@ -2258,132 +2259,27 @@ export function AdminPage() {
       ) : null}
 
       {view === "client-profile" ? (
-        <div className="mt-5 space-y-4">
-          <section className="panel p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Client profile
-              </h2>
-              <select
-                aria-label="Choose client"
-                value={profileId}
-                onChange={(event) => setProfileId(event.target.value)}
-                className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-white/30 focus:outline-none"
-              >
-                {restaurants.map((rest) => (
-                  <option key={rest.id} value={rest.id}>
-                    {rest.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {profileBusiness ? (
-              <>
-                <div className="mt-4 flex items-start gap-3">
-                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-[13px] font-bold uppercase text-silver-200">
-                    {profileBusiness.name.slice(0, 2)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate font-display text-base font-semibold text-white">
-                      {profileBusiness.name}
-                    </p>
-                    <p className="text-[11.5px] text-silver-500">
-                      {[profileBusiness.category, profileBusiness.area, profileBusiness.city]
-                        .filter(Boolean)
-                        .join(" · ") || "No category or location yet"}
-                    </p>
-                  </div>
-                </div>
-
-                <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
-                    <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Owner</dt>
-                    <dd className="mt-0.5 text-[12px] text-white">
-                      {profileBusiness.ownerName || "—"}
-                    </dd>
-                    <dd className="truncate text-[10.5px] text-silver-500">
-                      {profileBusiness.owner?.email || "No login email"}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
-                    <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Contact</dt>
-                    <dd className="mt-0.5 text-[12px] text-white">{profileBusiness.phone || "—"}</dd>
-                    <dd className="text-[10.5px] text-silver-500">
-                      {profileBusiness.hours || "Hours not set"}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
-                    <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Plan</dt>
-                    <dd className="mt-0.5 text-[12px] text-white">
-                      {profileBusiness.subscription?.plan
-                        ? PLAN_LABEL[profileBusiness.subscription.plan]
-                        : "No plan"}
-                    </dd>
-                    <dd className="text-[10.5px] text-silver-500">
-                      {profileBusiness.subscription?.endDate
-                        ? `ends ${profileBusiness.subscription.endDate}`
-                        : "—"}
-                    </dd>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
-                    <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">QR codes</dt>
-                    <dd className="mt-0.5 text-[12px] text-white">
-                      {profileBusiness.qrs?.length ?? 0}
-                    </dd>
-                    <dd className="text-[10.5px] text-silver-500">
-                      {profileBusiness.stats?.scans ?? 0} scans
-                    </dd>
-                  </div>
-                </dl>
-
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {[
-                    { label: "Review", on: profileBusiness.modules?.review },
-                    { label: "Menu", on: profileBusiness.modules?.menu },
-                    { label: "Queue", on: profileBusiness.modules?.queue },
-                  ].map((mod) => (
-                    <span
-                      key={mod.label}
-                      className={clsx(
-                        "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold",
-                        mod.on
-                          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
-                          : "border-white/10 bg-white/[0.02] text-silver-600"
-                      )}
-                    >
-                      {mod.label} {mod.on ? "on" : "off"}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedId(profileBusiness.id);
-                      setView("business-all");
-                    }}
-                    className="inline-flex min-h-[36px] items-center rounded-lg bg-white px-3.5 text-[11.5px] font-bold text-black transition hover:bg-neutral-200"
-                  >
-                    Open full profile & QRs
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEdit(profileBusiness)}
-                    className="inline-flex min-h-[36px] items-center rounded-lg border border-white/15 px-3.5 text-[11.5px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
-                  >
-                    Edit business
-                  </button>
-                </div>
-              </>
-            ) : (
-              <p className="mt-3 text-[12px] text-silver-500">
-                No businesses yet. Add one from Add Business.
-              </p>
-            )}
-          </section>
-        </div>
+        <ClientProfilePanel
+          token={token}
+          restaurants={restaurants}
+          profileId={profileId}
+          business={profileBusiness}
+          onSelect={setProfileId}
+          onUpdated={(next) =>
+            setRestaurants((prev) =>
+              prev.map((item) =>
+                item.id === next.id
+                  ? { ...item, ...next, qrs: next.qrs ?? item.qrs, stats: item.stats }
+                  : item
+              )
+            )
+          }
+          onOpenFull={(business) => {
+            setSelectedId(business.id);
+            setView("business-all");
+          }}
+          onEditPlan={openEdit}
+        />
       ) : null}
 
       {view === "my-profile" ? (

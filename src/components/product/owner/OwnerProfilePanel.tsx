@@ -1,0 +1,365 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import clsx from "clsx";
+import { Check, ImagePlus, Loader2, MapPin, Phone, Save, Store } from "lucide-react";
+import {
+  updateOwnerProfile,
+  uploadOwnerLogo,
+  type OwnerProfileInput,
+  type Restaurant,
+} from "../../../lib/app-api";
+import { compressImage } from "../../../lib/image";
+import { QrBundle } from "../QrBundle";
+
+const PLAN_LABEL: Record<string, string> = {
+  "1m": "1 month",
+  "2m": "2 months",
+  "3m": "3 months",
+  "12m": "1 year",
+};
+
+/**
+ * Owner profile: their own business information, plan state and every QR card.
+ * Plan, modules and status stay read-only here; only the admin can change them.
+ */
+export function OwnerProfilePanel({
+  credential,
+  restaurant,
+  onSaved,
+}: {
+  credential: string;
+  restaurant: Restaurant;
+  onSaved: (next: Restaurant) => void;
+}) {
+  const [form, setForm] = useState<OwnerProfileInput>(() => toForm(restaurant));
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setForm(toForm(restaurant));
+  }, [restaurant]);
+
+  const plan = restaurant.subscription;
+  const planText = plan?.plan ? PLAN_LABEL[plan.plan] || plan.planLabel || plan.plan : "No plan";
+  const place = [restaurant.area, restaurant.city].filter(Boolean).join(", ") || "Location not set";
+
+  const dirty = useMemo(
+    () => JSON.stringify(form) !== JSON.stringify(toForm(restaurant)),
+    [form, restaurant]
+  );
+
+  const patch = (key: keyof OwnerProfileInput, value: string) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    setNotice("");
+  };
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = await updateOwnerProfile(credential, form);
+      onSaved({ ...restaurant, ...next });
+      setNotice("Profile saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the profile.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const uploadLogo = async (file: File | undefined) => {
+    if (!file) return;
+    setUploading(true);
+    setError("");
+    setNotice("");
+    try {
+      const dataUrl = await compressImage(file, 500, 0.8);
+      const { url } = await uploadOwnerLogo(credential, dataUrl);
+      const next = await updateOwnerProfile(credential, { logo: url });
+      onSaved({ ...restaurant, ...next });
+      setForm(toForm(next));
+      setNotice("Logo updated.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload that image.");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  return (
+    <div className="mt-4 space-y-4">
+      <section className="panel p-4">
+        <div className="flex flex-wrap items-start gap-4">
+          <div className="relative">
+            {restaurant.logo ? (
+              <img
+                src={restaurant.logo}
+                alt={`${restaurant.name} logo`}
+                className="h-20 w-20 rounded-2xl border border-white/10 object-cover"
+              />
+            ) : (
+              <span className="grid h-20 w-20 place-items-center rounded-2xl border border-white/10 bg-white/[0.04] text-[18px] font-bold uppercase text-silver-300">
+                {restaurant.name.slice(0, 2)}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={uploading}
+              className="absolute -bottom-1 -right-1 inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-ink-900 text-silver-300 shadow transition hover:text-white disabled:opacity-50"
+              aria-label="Upload logo"
+            >
+              {uploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(event) => void uploadLogo(event.target.files?.[0])}
+            />
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-lg font-semibold text-white">{restaurant.name}</h2>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-silver-400">
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="h-3 w-3" aria-hidden="true" /> {place}
+              </span>
+              {restaurant.phone ? (
+                <span className="inline-flex items-center gap-1">
+                  <Phone className="h-3 w-3" aria-hidden="true" /> {restaurant.phone}
+                </span>
+              ) : null}
+              <span className="inline-flex items-center gap-1">
+                <Store className="h-3 w-3" aria-hidden="true" /> {restaurant.category || restaurant.type}
+              </span>
+            </p>
+
+            <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-lg border border-white/10 bg-ink-950/50 p-2">
+                <dt className="text-[9px] uppercase tracking-[0.12em] text-silver-600">Plan</dt>
+                <dd className="mt-0.5 text-[11.5px] font-semibold text-white">{planText}</dd>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-ink-950/50 p-2">
+                <dt className="text-[9px] uppercase tracking-[0.12em] text-silver-600">Amount</dt>
+                <dd className="mt-0.5 text-[11.5px] font-semibold text-white">
+                  {plan?.amount ? `₹${plan.amount.toLocaleString("en-IN")}` : "—"}
+                </dd>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-ink-950/50 p-2">
+                <dt className="text-[9px] uppercase tracking-[0.12em] text-silver-600">Ends</dt>
+                <dd className="mt-0.5 text-[11.5px] font-semibold text-white">
+                  {plan?.endDate || "—"}
+                </dd>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-ink-950/50 p-2">
+                <dt className="text-[9px] uppercase tracking-[0.12em] text-silver-600">Days left</dt>
+                <dd
+                  className={clsx(
+                    "mt-0.5 text-[11.5px] font-semibold",
+                    plan?.daysLeft !== null && plan?.daysLeft !== undefined && plan.daysLeft < 0
+                      ? "text-red-300"
+                      : "text-white"
+                  )}
+                >
+                  {plan?.daysLeft === null || plan?.daysLeft === undefined
+                    ? "—"
+                    : plan.daysLeft < 0
+                      ? "Expired"
+                      : `${plan.daysLeft} days`}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[
+                { label: "Reviews", on: restaurant.modules?.review },
+                { label: "Menu", on: restaurant.modules?.menu },
+                { label: "Queue", on: restaurant.modules?.queue },
+              ].map((mod) => (
+                <span
+                  key={mod.label}
+                  className={clsx(
+                    "rounded-md border px-2 py-0.5 text-[9.5px] font-semibold",
+                    mod.on
+                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+                      : "border-white/10 bg-white/[0.02] text-silver-600"
+                  )}
+                >
+                  {mod.label} {mod.on ? "on" : "off"}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-[15px] font-semibold text-white">Business details</h2>
+            <p className="text-[10.5px] text-silver-500">
+              Shown on your public review, menu and queue pages.
+            </p>
+          </div>
+          {notice ? (
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300">
+              <Check className="h-3 w-3" aria-hidden="true" /> {notice}
+            </span>
+          ) : null}
+        </div>
+
+        <form onSubmit={save} className="mt-3 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Business name">
+              <input
+                value={form.name ?? ""}
+                onChange={(event) => patch("name", event.target.value)}
+                required
+                minLength={2}
+                maxLength={120}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Category">
+              <input
+                value={restaurant.category || restaurant.type || ""}
+                readOnly
+                className={`${inputClass} text-silver-400`}
+              />
+            </Field>
+            <Field label="Phone">
+              <input
+                value={form.phone ?? ""}
+                onChange={(event) => patch("phone", event.target.value)}
+                maxLength={20}
+                className={inputClass}
+                placeholder="+91 98765 43210"
+              />
+            </Field>
+            <Field label="WhatsApp">
+              <input
+                value={form.whatsapp ?? ""}
+                onChange={(event) => patch("whatsapp", event.target.value)}
+                maxLength={20}
+                className={inputClass}
+                placeholder="Optional"
+              />
+            </Field>
+            <Field label="Area">
+              <input
+                value={form.area ?? ""}
+                onChange={(event) => patch("area", event.target.value)}
+                maxLength={100}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="City">
+              <input
+                value={form.city ?? ""}
+                onChange={(event) => patch("city", event.target.value)}
+                maxLength={80}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Hours">
+              <input
+                value={form.hours ?? ""}
+                onChange={(event) => patch("hours", event.target.value)}
+                maxLength={120}
+                className={inputClass}
+                placeholder="11am – 11pm"
+              />
+            </Field>
+            <Field label="Logo URL">
+              <input
+                value={form.logo ?? ""}
+                onChange={(event) => patch("logo", event.target.value)}
+                maxLength={500}
+                className={inputClass}
+                placeholder="Upload above or paste a https link"
+              />
+            </Field>
+          </div>
+          <Field label="Address">
+            <textarea
+              value={form.address ?? ""}
+              onChange={(event) => patch("address", event.target.value)}
+              maxLength={200}
+              rows={2}
+              className={`${inputClass} min-h-[60px] py-2`}
+            />
+          </Field>
+
+          {error ? <p className="text-[11px] text-red-300">{error}</p> : null}
+
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] text-silver-600">
+              Plan, modules and status are managed by Silveri Connect.
+            </p>
+            <button
+              type="submit"
+              disabled={saving || !form.name?.trim()}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {dirty ? "Save changes" : "Saved"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="panel p-4">
+        <h2 className="font-display text-[15px] font-semibold text-white">QR cards</h2>
+        <p className="text-[10.5px] text-silver-500">
+          Download or copy any code. Every scan is tracked against your business.
+        </p>
+        <div className="mt-3">
+          <QrBundle business={restaurant} />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+const inputClass =
+  "min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none";
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function toForm(restaurant: Restaurant): OwnerProfileInput {
+  return {
+    name: restaurant.name || "",
+    address: restaurant.address || "",
+    phone: restaurant.phone || "",
+    whatsapp: restaurant.whatsapp || "",
+    hours: restaurant.hours || "",
+    area: restaurant.area || "",
+    city: restaurant.city || "",
+    logo: restaurant.logo || "",
+  };
+}

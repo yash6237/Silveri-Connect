@@ -34,6 +34,7 @@ import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { MenuManager } from "./owner/MenuManager";
 import { QueueConsole } from "./owner/QueueConsole";
 import { CustomersPanel } from "./owner/CustomersPanel";
+import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -43,7 +44,7 @@ const EVENT_LABEL: Record<string, string> = {
   private: "Feedback submitted",
 };
 
-type Tab = "overview" | "texts" | "menu" | "queue" | "customers";
+type Tab = "overview" | "texts" | "menu" | "queue" | "customers" | "profile";
 
 const SECTION_LABEL: Record<Tab, string> = {
   overview: "Dashboard",
@@ -51,6 +52,7 @@ const SECTION_LABEL: Record<Tab, string> = {
   menu: "Digital Menu",
   queue: "Waiting Queue",
   customers: "Customers",
+  profile: "My Profile",
 };
 
 function timeAgo(iso: string): string {
@@ -263,6 +265,7 @@ export function OwnerPage({ token }: { token: string }) {
         ...(modules.menu ? [{ id: "menu", label: "Digital Menu", icon: UtensilsCrossed }] : []),
         ...(modules.queue ? [{ id: "queue", label: "Waiting Queue", icon: Scissors }] : []),
         { id: "customers", label: "Customers", icon: Users },
+        { id: "profile", label: "My Profile", icon: Building2 },
       ],
     },
   ];
@@ -560,6 +563,12 @@ export function OwnerPage({ token }: { token: string }) {
         </>
       ) : tab === "customers" ? (
         <CustomersPanel credential={credential} />
+      ) : tab === "profile" ? (
+        <OwnerProfilePanel
+          credential={credential}
+          restaurant={restaurant}
+          onSaved={(next) => setRestaurant(next)}
+        />
       ) : tab === "texts" ? (
         <div className="mt-4">
           <div className="mb-3 flex justify-end">

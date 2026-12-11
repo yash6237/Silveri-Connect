@@ -1,0 +1,508 @@
+import { useEffect, useState } from "react";
+import clsx from "clsx";
+import {
+  Check,
+  ImagePlus,
+  Loader2,
+  Pencil,
+  Save,
+  ShieldCheck,
+  Store,
+} from "lucide-react";
+import {
+  updateRestaurant,
+  uploadBusinessLogo,
+  type Restaurant,
+} from "../../../lib/app-api";
+import { compressImage } from "../../../lib/image";
+import { QrBundle } from "../QrBundle";
+
+const PLAN_LABEL: Record<string, string> = {
+  "1m": "1 month",
+  "2m": "2 months",
+  "3m": "3 months",
+  "12m": "1 year",
+};
+
+const BUSINESS_TYPES = [
+  { id: "restaurant", label: "Restaurant" },
+  { id: "salon", label: "Salon" },
+  { id: "shop", label: "Shop" },
+] as const;
+
+type ProfileForm = {
+  name: string;
+  ownerName: string;
+  phone: string;
+  whatsapp: string;
+  address: string;
+  area: string;
+  city: string;
+  hours: string;
+  category: string;
+  logo: string;
+};
+
+function toForm(business: Restaurant): ProfileForm {
+  return {
+    name: business.name || "",
+    ownerName: business.ownerName || "",
+    phone: business.phone || "",
+    whatsapp: business.whatsapp || "",
+    address: business.address || "",
+    area: business.area || "",
+    city: business.city || "",
+    hours: business.hours || "",
+    category: business.category || business.type || "restaurant",
+    logo: business.logo || "",
+  };
+}
+
+/**
+ * Admin view of one client: everything the owner sees about their own business,
+ * plus admin-only contact editing, logo upload and every QR card.
+ */
+export function ClientProfilePanel({
+  token,
+  restaurants,
+  profileId,
+  onSelect,
+  business,
+  onUpdated,
+  onOpenFull,
+  onEditPlan,
+}: {
+  token: string;
+  restaurants: Restaurant[];
+  profileId: string;
+  onSelect: (id: string) => void;
+  business: Restaurant | null;
+  onUpdated: (next: Restaurant) => void;
+  onOpenFull: (business: Restaurant) => void;
+  onEditPlan: (business: Restaurant) => void;
+}) {
+  const [form, setForm] = useState<ProfileForm>(() =>
+    business ? toForm(business) : toForm({} as Restaurant)
+  );
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (business) setForm(toForm(business));
+    setError("");
+    setNotice("");
+  }, [business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const patch = (key: keyof ProfileForm, value: string) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    setNotice("");
+  };
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!business || saving) return;
+    if (form.name.trim().length < 2) {
+      setError("Business name is too short.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await updateRestaurant(token, business.id, {
+        name: form.name.trim(),
+        ownerName: form.ownerName.trim(),
+        phone: form.phone.trim(),
+        whatsapp: form.whatsapp.trim(),
+        address: form.address.trim(),
+        area: form.area.trim(),
+        city: form.city.trim(),
+        hours: form.hours.trim(),
+        category: form.category.trim(),
+        logo: form.logo.trim(),
+      });
+      onUpdated({ ...business, ...updated });
+      setNotice("Client profile saved.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the profile.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const uploadLogo = async (file: File | undefined) => {
+    if (!file || !business) return;
+    setUploading(true);
+    setError("");
+    setNotice("");
+    try {
+      const dataUrl = await compressImage(file, 500, 0.8);
+      const { url } = await uploadBusinessLogo(token, business.id, dataUrl);
+      const updated = await updateRestaurant(token, business.id, { logo: url });
+      onUpdated({ ...business, ...updated });
+      setForm((current) => ({ ...current, logo: url }));
+      setNotice("Logo updated.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload that logo.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const subscription = business?.subscription;
+
+  return (
+    <div className="mt-5 space-y-4">
+      <section className="panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-[15px] font-semibold text-white">Client profile</h2>
+            <p className="text-[10.5px] text-silver-500">
+              Pick a client, then edit their contact, logo, location and QR bundle.
+            </p>
+          </div>
+          <select
+            aria-label="Choose client"
+            value={profileId}
+            onChange={(event) => onSelect(event.target.value)}
+            className="min-h-[38px] max-w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-white/30 focus:outline-none"
+          >
+            {restaurants.map((rest) => (
+              <option key={rest.id} value={rest.id}>
+                {rest.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {business ? (
+          <>
+            <div className="mt-4 flex flex-wrap items-start gap-4">
+              <div className="relative">
+                {business.logo ? (
+                  <img
+                    src={business.logo}
+                    alt={`${business.name} logo`}
+                    className="h-16 w-16 rounded-2xl border border-white/10 object-cover"
+                  />
+                ) : (
+                  <span className="grid h-16 w-16 place-items-center rounded-2xl border border-white/10 bg-white/[0.04] text-[15px] font-bold uppercase text-silver-200">
+                    {business.name.slice(0, 2)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => document.getElementById("admin-logo-input")?.click()}
+                  disabled={uploading}
+                  className="absolute -bottom-1 -right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-ink-900 text-silver-300 shadow transition hover:text-white disabled:opacity-50"
+                  aria-label="Upload client logo"
+                >
+                  {uploading ? (
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ImagePlus className="h-3 w-3" aria-hidden="true" />
+                  )}
+                </button>
+                <input
+                  id="admin-logo-input"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(event) => void uploadLogo(event.target.files?.[0])}
+                />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-display text-base font-semibold text-white">
+                  {business.name}
+                </p>
+                <p className="mt-0.5 text-[11.5px] text-silver-400">
+                  {[business.category, business.area, business.city].filter(Boolean).join(" · ") ||
+                    "No category or location yet"}
+                </p>
+                <p className="mt-1 text-[10.5px] text-silver-500">
+                  Owner {business.ownerName || "—"} · {business.owner?.email || "No login email"}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {[
+                    { label: "Review", on: business.modules?.review },
+                    { label: "Menu", on: business.modules?.menu },
+                    { label: "Queue", on: business.modules?.queue },
+                  ].map((mod) => (
+                    <span
+                      key={mod.label}
+                      className={clsx(
+                        "rounded-md border px-2 py-0.5 text-[9.5px] font-semibold",
+                        mod.on
+                          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+                          : "border-white/10 bg-white/[0.02] text-silver-600"
+                      )}
+                    >
+                      {mod.label} {mod.on ? "on" : "off"}
+                    </span>
+                  ))}
+                  <span
+                    className={clsx(
+                      "rounded-md border px-2 py-0.5 text-[9.5px] font-semibold",
+                      business.status === "disabled"
+                        ? "border-red-500/25 bg-red-500/10 text-red-300"
+                        : "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+                    )}
+                  >
+                    {business.status === "disabled" ? "Disabled" : "Active"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Plan</dt>
+                <dd className="mt-0.5 text-[12px] font-semibold text-white">
+                  {subscription?.plan ? PLAN_LABEL[subscription.plan] || subscription.plan : "No plan"}
+                </dd>
+                <dd className="text-[10.5px] text-silver-500">
+                  {subscription?.amount
+                    ? `₹${subscription.amount.toLocaleString("en-IN")}`
+                    : "No amount"}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Days left</dt>
+                <dd
+                  className={clsx(
+                    "mt-0.5 text-[12px] font-semibold",
+                    typeof subscription?.daysLeft === "number" && subscription.daysLeft < 0
+                      ? "text-red-300"
+                      : "text-white"
+                  )}
+                >
+                  {typeof subscription?.daysLeft !== "number"
+                    ? "—"
+                    : subscription.daysLeft < 0
+                      ? "Expired"
+                      : `${subscription.daysLeft} days`}
+                </dd>
+                <dd className="text-[10.5px] text-silver-500">
+                  {subscription?.endDate ? `ends ${subscription.endDate}` : "—"}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">QR codes</dt>
+                <dd className="mt-0.5 text-[12px] font-semibold text-white">
+                  {business.qrs?.length ?? 0}
+                </dd>
+                <dd className="text-[10.5px] text-silver-500">
+                  {business.stats?.scans ?? 0} scans
+                </dd>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+                <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Reviews</dt>
+                <dd className="mt-0.5 text-[12px] font-semibold text-white">
+                  {business.stats?.selects ?? 0}
+                </dd>
+                <dd className="text-[10.5px] text-silver-500">
+                  {business.stats?.pushes ?? 0} posted to Google
+                </dd>
+              </div>
+            </dl>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onEditPlan(business)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-white px-3 text-[11px] font-bold text-black transition hover:bg-neutral-200"
+              >
+                <Pencil className="h-3 w-3" aria-hidden="true" /> Plan &amp; access
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFull(business)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 px-3 text-[11px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
+              >
+                <Store className="h-3 w-3" aria-hidden="true" /> Open in All Business
+              </button>
+              <span className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-3 text-[10.5px] text-silver-500">
+                <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Admin-only device &amp; IP data
+              </span>
+            </div>
+          </>
+        ) : (
+          <p className="mt-3 text-[12px] text-silver-500">
+            No businesses yet. Add one from Add Business.
+          </p>
+        )}
+      </section>
+
+      {business ? (
+        <>
+          <section className="panel p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-[15px] font-semibold text-white">
+                  Business information
+                </h2>
+                <p className="text-[10.5px] text-silver-500">
+                  These details show on the public review, menu and queue pages.
+                </p>
+              </div>
+              {notice ? (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300">
+                  <Check className="h-3 w-3" aria-hidden="true" /> {notice}
+                </span>
+              ) : null}
+            </div>
+
+            <form onSubmit={save} className="mt-3 space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Business name">
+                  <input
+                    value={form.name}
+                    onChange={(event) => patch("name", event.target.value)}
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Owner name">
+                  <input
+                    value={form.ownerName}
+                    onChange={(event) => patch("ownerName", event.target.value)}
+                    maxLength={120}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Business type">
+                  <select
+                    value={form.category}
+                    onChange={(event) => patch("category", event.target.value)}
+                    className={inputClass}
+                  >
+                    {BUSINESS_TYPES.map((type) => (
+                      <option key={type.id} value={type.id} className="bg-ink-900">
+                        {type.label}
+                      </option>
+                    ))}
+                    {BUSINESS_TYPES.some((type) => type.id === form.category) ? null : (
+                      <option value={form.category} className="bg-ink-900">
+                        {form.category}
+                      </option>
+                    )}
+                  </select>
+                </Field>
+                <Field label="Phone">
+                  <input
+                    value={form.phone}
+                    onChange={(event) => patch("phone", event.target.value)}
+                    maxLength={20}
+                    className={inputClass}
+                    placeholder="+91 98765 43210"
+                  />
+                </Field>
+                <Field label="WhatsApp">
+                  <input
+                    value={form.whatsapp}
+                    onChange={(event) => patch("whatsapp", event.target.value)}
+                    maxLength={20}
+                    className={inputClass}
+                    placeholder="Optional"
+                  />
+                </Field>
+                <Field label="Hours">
+                  <input
+                    value={form.hours}
+                    onChange={(event) => patch("hours", event.target.value)}
+                    maxLength={120}
+                    className={inputClass}
+                    placeholder="11am – 11pm"
+                  />
+                </Field>
+                <Field label="Area">
+                  <input
+                    value={form.area}
+                    onChange={(event) => patch("area", event.target.value)}
+                    maxLength={100}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="City">
+                  <input
+                    value={form.city}
+                    onChange={(event) => patch("city", event.target.value)}
+                    maxLength={80}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Logo URL">
+                  <input
+                    value={form.logo}
+                    onChange={(event) => patch("logo", event.target.value)}
+                    maxLength={500}
+                    className={inputClass}
+                    placeholder="Upload above or paste a https link"
+                  />
+                </Field>
+              </div>
+              <Field label="Address">
+                <textarea
+                  value={form.address}
+                  onChange={(event) => patch("address", event.target.value)}
+                  maxLength={200}
+                  rows={2}
+                  className={`${inputClass} min-h-[60px] py-2`}
+                />
+              </Field>
+
+              {error ? <p className="text-[11px] text-red-300">{error}</p> : null}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[10px] text-silver-600">
+                  Plan, amount, dates, modules and access are managed from Plan &amp; access.
+                </p>
+                <button
+                  type="submit"
+                  disabled={saving || form.name.trim().length < 2}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {saving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  Save profile
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="panel p-4">
+            <h2 className="font-display text-[15px] font-semibold text-white">All QR cards</h2>
+            <p className="text-[10.5px] text-silver-500">
+              Every review, menu and queue code for this client. Download PNG or copy the link.
+            </p>
+            <div className="mt-3">
+              <QrBundle business={business} />
+            </div>
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+const inputClass =
+  "min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none";
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}

@@ -146,6 +146,11 @@ export function normalizeBusiness(raw, pool = null) {
     phone: cleanText(doc.phone, 20),
     whatsapp: cleanText(doc.whatsapp, 20),
     hours: cleanText(doc.hours, 120),
+    logo:
+      typeof doc.logo === "string" &&
+      (/^\/api\/media\/[A-Za-z0-9_]+$/.test(doc.logo) || /^https:\/\//i.test(doc.logo))
+        ? doc.logo.slice(0, 500)
+        : "",
     avgServiceMin: cleanNumber(doc.avgServiceMin, 120),
     ownerName: cleanText(doc.ownerName, 120),
     category: cleanText(doc.category, 40) || type,
@@ -332,6 +337,7 @@ export function publicStore(doc) {
     phone: doc.phone,
     whatsapp: doc.whatsapp,
     hours: doc.hours,
+    logo: doc.logo,
     avgServiceMin: doc.avgServiceMin,
     geo: doc.geo,
     modules: doc.modules,

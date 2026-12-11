@@ -21,7 +21,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | **partial** — per-client plan/amount/dates editable, payment history, expiry + disable lock live; admin-editable plan catalogue pending |
 | P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | **done** 2026-12-11 — see below |
 | P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | **done** 2026-12-11 — see below |
-| P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | pending |
+| P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | **done** 2026-12-11 — shared QR bundle, admin + owner profile editors, logo upload |
 | P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | pending |
 | P8 | Permissions matrix enforcement + privacy notice/policy updates. | pending |
 
@@ -83,6 +83,16 @@ The star-rating flow, the 1–2★ popup and the private-feedback form are untou
 - **Events:** `category` is stored in the event value (not the key, so counters are unchanged) and hydrated by `readEventEntries`. Owner `recent` activity shows the category label but the existing device/IP/UA stripping still applies.
 - **API:** `GET /api/admin/reviews`, `GET|POST /api/admin/review-categories`, `PATCH|DELETE /api/admin/review-categories/:id` (all admin-only), and `reviewCategories` inside the public restaurant payload.
 - **Not yet built:** category-aware review text generation (the text pool is still per rating); owner-side category filtering (owner sees the label only); date-range filters on the Reviews table.
+
+## P6 Client profile, owner profile + QR bundle (2026-12-11)
+
+- **Shared QR bundle** (`src/components/product/QrBundle.tsx`): every review, menu and queue card for one outlet in one grid. Each card has a real PNG download (512px canvas), copy-link, the purpose tag and the live URL. If a module is on but has no custom QR yet, a default card for it is added automatically.
+- **Admin → Client Profile:** pick any client from the dropdown, then see logo, owner, contact, location, plan + days left, modules, status, QR/review/scans metrics and the full QR bundle. The admin can edit every profile field (business name, owner name, phone, WhatsApp, address, area, city, hours, category, logo URL) and upload a logo directly. Plan, amount, dates, modules and access stay in the "Plan & access" modal.
+- **Owner → My Profile:** new sidebar entry. Owners can edit their own business details and upload a logo, and download or copy every QR card. Plan, amount, dates, modules and status are read-only for owners — "Managed by Silveri Connect".
+- **Logo storage:** logos are compressed in the browser, uploaded to the same media store as menu photos, saved on the business record and served from `/api/media/:id`. Only `/api/media/...` or `https://` URLs are accepted; anything else is dropped.
+- **API:** `PATCH /api/owner/profile`, `POST /api/owner/profile/logo`, `POST /api/admin/restaurants/:id/logo`; `logo` is now part of the admin business create/patch schema and appears in the public payload.
+- **Simple user profile:** the P4 Users detail already shows the customer's name, phone, device, IP, scan/review/posted funnel and full timeline; no separate public profile URL by design.
+- **Not yet built:** owner login email/password self-service (still admin-managed), logo cropping controls, QR card print sheets.
 
 
 

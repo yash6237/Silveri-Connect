@@ -742,6 +742,7 @@ const createRestaurantSchema = z.object({
   phone: z.string().trim().max(20).optional().default(""),
   whatsapp: z.string().trim().max(20).optional().default(""),
   hours: z.string().trim().max(120).optional().default(""),
+  logo: z.string().trim().max(500).optional().default(""),
   avgServiceMin: z.number().int().min(0).max(120).optional().default(0),
   // Sample score for a demo store. Labelled as demo in every public surface and
   // dropped the moment a real rating exists.
@@ -1060,6 +1061,7 @@ const updateRestaurantSchema = z
     }),
     ownerName: z.string().trim().max(120),
     category: z.string().trim().max(40),
+    logo: z.string().trim().max(500),
     plan: z.enum(["1m", "2m", "3m", "12m"]),
     amount: z.number().min(0).max(10000000),
     startDate: z.string().trim().max(10),
@@ -1104,6 +1106,7 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   if (typeof patch.phone === "string") next.phone = patch.phone;
   if (typeof patch.whatsapp === "string") next.whatsapp = patch.whatsapp;
   if (typeof patch.hours === "string") next.hours = patch.hours;
+  if (typeof patch.logo === "string") next.logo = patch.logo;
   if (typeof patch.avgServiceMin === "number") next.avgServiceMin = patch.avgServiceMin;
   if (typeof patch.ownerName === "string") next.ownerName = patch.ownerName;
   if (typeof patch.category === "string") next.category = patch.category;
@@ -1463,6 +1466,80 @@ app.post("/api/owner/switch", rateLimit, async (req, res) => {
   });
   res.json({ token, restaurantId: target.id });
 });
+
+/* ------------------------------------------------------------------ */
+/* Owner + admin: business profile (contact, location, logo)           */
+/* ------------------------------------------------------------------ */
+
+const ownerProfileSchema = z.object({
+  name: z.string().trim().min(2, "Business name is too short.").max(120).optional(),
+  address: z.string().trim().max(200).optional(),
+  phone: z.string().trim().max(20).optional(),
+  whatsapp: z.string().trim().max(20).optional(),
+  hours: z.string().trim().max(120).optional(),
+  area: z.string().trim().max(100).optional(),
+  city: z.string().trim().max(80).optional(),
+  logo: z.string().trim().max(500).optional(),
+});
+
+app.patch("/api/owner/profile", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const parsed = ownerProfileSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Please check the details." });
+    return;
+  }
+  const next = { ...business };
+  for (const key of ["name", "address", "phone", "whatsapp", "hours", "area", "city", "logo"]) {
+    if (typeof parsed.data[key] === "string") next[key] = parsed.data[key];
+  }
+  const updated = await saveBusiness(next);
+  res.json({ restaurant: publicBusinessView(updated) });
+});
+
+async function saveLogoUpload(req, res, business) {
+  const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
+  const match = MEDIA_DATA_RE.exec(dataUrl);
+  if (!match) {
+    res.status(400).json({ error: "Upload a PNG, JPG or WebP image." });
+    return;
+  }
+  const [, type, data] = match;
+  if (data.length > 900_000) {
+    res.status(413).json({ error: "Image is still too large. Try a smaller photo." });
+    return;
+  }
+  const id = `img_${randomBytes(6).toString("hex")}`;
+  await dbSet(`media/${id}`, { type, data, businessId: business.id, usage: "logo", ts: Date.now() });
+  res.status(201).json({ url: `/api/media/${id}` });
+}
+
+app.post("/api/owner/profile/logo", express.json({ limit: "3mb" }), async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  await saveLogoUpload(req, res, business);
+});
+
+app.post(
+  "/api/admin/restaurants/:id/logo",
+  requireAdmin,
+  express.json({ limit: "3mb" }),
+  async (req, res) => {
+    const business = await getBusiness(req.params.id);
+    if (!business) {
+      res.status(404).json({ error: "Business not found." });
+      return;
+    }
+    await saveLogoUpload(req, res, business);
+  }
+);
 
 app.get("/api/owner", async (req, res) => {
   const business = await resolveOwnerBusiness(req);
