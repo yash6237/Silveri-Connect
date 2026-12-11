@@ -7,6 +7,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   Trash2,
 } from "lucide-react";
 import {
@@ -29,6 +30,7 @@ export function MenuManager({ credential }: { credential: string }) {
   const [error, setError] = useState("");
   const [openSection, setOpenSection] = useState("");
   const [uploading, setUploading] = useState("");
+  const [search, setSearch] = useState("");
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -151,6 +153,25 @@ export function MenuManager({ credential }: { credential: string }) {
     );
   }
 
+  const query = search.trim().toLowerCase();
+  const visibleSections = query
+    ? sections
+        .map((section) => ({
+          ...section,
+          items: section.items.filter((item) =>
+            [item.name, item.price, item.description]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase()
+              .includes(query)
+          ),
+        }))
+        .filter(
+          (section) =>
+            section.items.length > 0 || section.name.toLowerCase().includes(query)
+        )
+    : sections;
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -159,6 +180,19 @@ export function MenuManager({ credential }: { credential: string }) {
           deleting it.
         </p>
         <div className="flex gap-1.5">
+          <label className="relative">
+            <Search
+              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
+              aria-hidden="true"
+            />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Find an item"
+              aria-label="Search menu items"
+              className="min-h-[34px] w-[180px] rounded-lg border border-white/10 bg-ink-950/70 pl-7 pr-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/40 focus:outline-none"
+            />
+          </label>
           <button
             type="button"
             onClick={() => void load()}
@@ -182,8 +216,14 @@ export function MenuManager({ credential }: { credential: string }) {
         </p>
       ) : null}
 
-      {sections.map((section) => {
-        const open = openSection === section.id;
+      {search.trim() && visibleSections.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[12px] text-silver-500">
+          No menu items match “{search.trim()}”.
+        </p>
+      ) : null}
+
+      {visibleSections.map((section) => {
+        const open = search.trim() ? true : openSection === section.id;
         return (
           <section key={section.id} className="rounded-2xl border border-white/10 bg-ink-900/60">
             <div className="flex items-center gap-2 p-2.5">

@@ -4,15 +4,23 @@ import {
   Check,
   ImagePlus,
   Loader2,
+  MessageSquare,
   Pencil,
   Save,
   ShieldCheck,
+  Star,
   Store,
+  Users,
+  UtensilsCrossed,
 } from "lucide-react";
 import {
+  listAdminReviews,
+  listAdminUsers,
   updateRestaurant,
   uploadBusinessLogo,
+  type AdminReviewList,
   type Restaurant,
+  type VisitorList,
 } from "../../../lib/app-api";
 import { compressImage } from "../../../lib/image";
 import { QrBundle } from "../QrBundle";
@@ -88,12 +96,44 @@ export function ClientProfilePanel({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [activity, setActivity] = useState<{
+    users: VisitorList | null;
+    reviews: AdminReviewList | null;
+  }>({ users: null, reviews: null });
+  const [activityLoading, setActivityLoading] = useState(false);
 
   useEffect(() => {
     if (business) setForm(toForm(business));
     setError("");
     setNotice("");
   }, [business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The detail page is the single place an operator checks a client: recent
+  // customers, reviews, menu and queue come from the same scoped APIs the
+  // Users and Reviews pages use, so nothing is duplicated or stale.
+  useEffect(() => {
+    if (!business?.id) {
+      setActivity({ users: null, reviews: null });
+      return;
+    }
+    let alive = true;
+    setActivityLoading(true);
+    (async () => {
+      const [users, reviews] = await Promise.allSettled([
+        listAdminUsers(token, { businessId: business.id, pageSize: 5 }),
+        listAdminReviews(token, { businessId: business.id, pageSize: 5 }),
+      ]);
+      if (!alive) return;
+      setActivity({
+        users: users.status === "fulfilled" ? users.value : null,
+        reviews: reviews.status === "fulfilled" ? reviews.value : null,
+      });
+      setActivityLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [business?.id, token]);
 
   const patch = (key: keyof ProfileForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -152,6 +192,12 @@ export function ClientProfilePanel({
   };
 
   const subscription = business?.subscription;
+  const menuSections = business?.menu?.sections ?? [];
+  const menuItems = menuSections.flatMap((section) => section.items ?? []);
+  const visitors = activity.users;
+  const recentReviews = activity.reviews?.rows ?? [];
+  const recentCustomers = visitors?.users ?? [];
+  const queue = business?.queue;
 
   return (
     <div className="mt-5 space-y-4">
@@ -354,6 +400,243 @@ export function ClientProfilePanel({
 
       {business ? (
         <>
+          <section className="panel p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-[15px] font-semibold text-white">
+                  Activity snapshot
+                </h2>
+                <p className="text-[10.5px] text-silver-500">
+                  Live scans, customers, reviews, menu and queue for this client. Device and IP stay
+                  admin-only.
+                </p>
+              </div>
+              {activityLoading ? (
+                <span className="inline-flex items-center gap-1.5 text-[10.5px] text-silver-500">
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Loading
+                </span>
+              ) : null}
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {[
+                { icon: Users, label: "Customers", value: visitors?.summary.visitors ?? 0 },
+                { icon: ShieldCheck, label: "Scans", value: business.stats?.scans ?? 0 },
+                { icon: MessageSquare, label: "Reviews", value: business.stats?.selects ?? 0 },
+                { icon: Star, label: "Posted", value: visitors?.summary.posted ?? 0 },
+                { icon: UtensilsCrossed, label: "Orders", value: visitors?.summary.orders ?? 0 },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5"
+                >
+                  <card.icon className="h-3.5 w-3.5 text-silver-500" aria-hidden="true" />
+                  <p className="mt-1.5 font-display text-lg font-semibold text-white">
+                    {card.value}
+                  </p>
+                  <p className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">
+                    {card.label}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-3 grid gap-3 lg:grid-cols-2">
+              <div className="rounded-xl border border-white/10 bg-ink-950/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                    Recent reviews
+                  </h3>
+                  <span className="text-[10px] text-silver-600">
+                    {activity.reviews?.total ?? 0} total
+                  </span>
+                </div>
+                {recentReviews.length === 0 ? (
+                  <p className="mt-2 text-[11px] text-silver-500">
+                    No reviews yet. They appear here as customers rate and post.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {recentReviews.slice(0, 5).map((row) => (
+                      <li
+                        key={row.id}
+                        className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2 py-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-white">
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                            {row.rating ? `${row.rating}★` : "—"}
+                            <span className="font-normal text-silver-500">
+                              · {row.category || "All"}
+                            </span>
+                          </span>
+                          <span
+                            className={clsx(
+                              "rounded-md border px-1.5 py-0.5 text-[9px] font-semibold",
+                              row.posted
+                                ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+                                : "border-white/10 text-silver-500"
+                            )}
+                          >
+                            {row.posted ? "Posted" : "Not posted"}
+                          </span>
+                        </div>
+                        {row.review ? (
+                          <p className="mt-0.5 truncate text-[10.5px] text-silver-400">
+                            “{row.review}”
+                          </p>
+                        ) : null}
+                        <p className="mt-0.5 text-[9.5px] text-silver-600">
+                          {row.customerName || row.customerPhone || "Anonymous"} ·{" "}
+                          {new Date(row.ts).toLocaleString()}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-ink-950/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                    Recent customers
+                  </h3>
+                  <span className="text-[10px] text-silver-600">
+                    {visitors?.total ?? 0} total
+                  </span>
+                </div>
+                {recentCustomers.length === 0 ? (
+                  <p className="mt-2 text-[11px] text-silver-500">
+                    No customer activity in the retention window yet.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {recentCustomers.slice(0, 5).map((row) => (
+                      <li
+                        key={row.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-white/[0.02] px-2 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[11px] font-medium text-silver-200">
+                            {row.name || row.phone || "Anonymous"}
+                          </p>
+                          <p className="truncate text-[9.5px] text-silver-600">
+                            {row.deviceId ? "Device tracked" : "Manual entry"} ·{" "}
+                            {new Date(row.lastSeen).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right text-[9.5px] text-silver-500">
+                          <p>{row.scans} scans</p>
+                          <p>
+                            {row.reviews} reviews · {row.posted} posted
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-3 lg:grid-cols-2">
+              <div className="rounded-xl border border-white/10 bg-ink-950/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                    Digital menu
+                  </h3>
+                  <span className="text-[10px] text-silver-600">
+                    {business.modules?.menu ? "Module on" : "Module off"}
+                  </span>
+                </div>
+                {!business.modules?.menu ? (
+                  <p className="mt-2 text-[11px] text-silver-500">This client does not use the menu.</p>
+                ) : menuItems.length === 0 ? (
+                  <p className="mt-2 text-[11px] text-silver-500">
+                    No menu items yet. The owner adds them from Digital Menu.
+                  </p>
+                ) : (
+                  <>
+                    <p className="mt-1.5 text-[10.5px] text-silver-500">
+                      {menuSections.length} sections · {menuItems.length} items ·{" "}
+                      {menuItems.filter((item) => item.active).length} available
+                    </p>
+                    <ul className="mt-1.5 space-y-1">
+                      {menuItems.slice(0, 5).map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              className={clsx(
+                                "h-1.5 w-1.5 shrink-0 rounded-full",
+                                item.diet === "veg"
+                                  ? "bg-emerald-400"
+                                  : item.diet === "nonveg"
+                                    ? "bg-red-400"
+                                    : "bg-silver-600"
+                              )}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate text-silver-200">{item.name}</span>
+                            {!item.active ? (
+                              <span className="shrink-0 text-[9px] text-silver-600">hidden</span>
+                            ) : null}
+                          </span>
+                          <span className="shrink-0 text-silver-400">₹{item.price || "0"}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-ink-950/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                    Waiting queue
+                  </h3>
+                  <span className="text-[10px] text-silver-600">
+                    {business.modules?.queue ? "Module on" : "Module off"}
+                  </span>
+                </div>
+                {!business.modules?.queue ? (
+                  <p className="mt-2 text-[11px] text-silver-500">This client does not use the queue.</p>
+                ) : (
+                  <dl className="mt-2 grid grid-cols-3 gap-2">
+                    <div>
+                      <dt className="text-[9px] uppercase tracking-[0.12em] text-silver-600">
+                        Status
+                      </dt>
+                      <dd
+                        className={clsx(
+                          "text-[11.5px] font-semibold",
+                          queue?.open ? "text-emerald-300" : "text-silver-400"
+                        )}
+                      >
+                        {queue?.open ? "Open" : "Closed"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[9px] uppercase tracking-[0.12em] text-silver-600">
+                        Now serving
+                      </dt>
+                      <dd className="text-[11.5px] font-semibold text-white">
+                        {queue?.counter ? `#${queue.counter}` : "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[9px] uppercase tracking-[0.12em] text-silver-600">Day</dt>
+                      <dd className="text-[11.5px] font-semibold text-white">
+                        {queue?.day || "—"}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+              </div>
+            </div>
+          </section>
+
           <section className="panel p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>

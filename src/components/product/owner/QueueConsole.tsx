@@ -8,6 +8,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Search,
   Undo2,
   Users,
   X,
@@ -38,6 +39,7 @@ export function QueueConsole({ credential }: { credential: string }) {
   const [walkName, setWalkName] = useState("");
   const [walkPhone, setWalkPhone] = useState("");
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState("");
 
   const load = useCallback(
     async (quiet = false) => {
@@ -135,6 +137,17 @@ export function QueueConsole({ credential }: { credential: string }) {
     </button>
   );
 
+  const query = search.trim().toLowerCase();
+  const matches = (entry: QueueEntry) =>
+    !query ||
+    [entry.token, entry.name, entry.phone]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  const waiting = data.waiting.filter(matches);
+  const done = data.done.filter(matches);
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -154,7 +167,20 @@ export function QueueConsole({ credential }: { credential: string }) {
             {data.stats.waiting} waiting · {data.stats.served} served · {data.stats.total} today
           </span>
         </div>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
+          <label className="relative">
+            <Search
+              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
+              aria-hidden="true"
+            />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Find token, name, phone"
+              aria-label="Search queue"
+              className="min-h-[32px] w-[190px] rounded-lg border border-white/10 bg-ink-950/70 pl-7 pr-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/40 focus:outline-none"
+            />
+          </label>
           <button
             type="button"
             onClick={() => void load()}
@@ -260,13 +286,16 @@ export function QueueConsole({ credential }: { credential: string }) {
 
         <section className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
           <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-            <Users className="h-3.5 w-3.5" aria-hidden="true" /> Waiting ({data.waiting.length})
+            <Users className="h-3.5 w-3.5" aria-hidden="true" /> Waiting ({waiting.length}
+            {query && waiting.length !== data.waiting.length ? ` of ${data.waiting.length}` : ""})
           </p>
-          {data.waiting.length === 0 ? (
-            <p className="mt-2 text-[11.5px] text-silver-500">No one is waiting right now.</p>
+          {waiting.length === 0 ? (
+            <p className="mt-2 text-[11.5px] text-silver-500">
+              {query ? "No waiting guest matches that search." : "No one is waiting right now."}
+            </p>
           ) : (
             <ul className="mt-2 max-h-[260px] space-y-1.5 overflow-y-auto pr-0.5">
-              {data.waiting.map((entry) => (
+              {waiting.map((entry) => (
                 <li
                   key={entry.id}
                   className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-ink-950/40 px-2.5 py-1.5"
@@ -285,13 +314,13 @@ export function QueueConsole({ credential }: { credential: string }) {
         </section>
       </div>
 
-      {data.done.length > 0 ? (
+      {done.length > 0 ? (
         <section className="rounded-2xl border border-white/[0.08] bg-ink-900/40 p-3.5">
           <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
             Finished today
           </p>
           <ul className="mt-2 flex flex-wrap gap-1.5">
-            {data.done.slice(0, 24).map((entry) => (
+            {done.slice(0, 24).map((entry) => (
               <li
                 key={entry.id}
                 className={clsx(

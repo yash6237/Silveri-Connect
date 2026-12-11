@@ -3016,6 +3016,8 @@ function reviewSummary(rows) {
 
 app.get("/api/admin/reviews", requireAdmin, async (req, res) => {
   const businessId = typeof req.query.businessId === "string" ? req.query.businessId : "";
+  const from = typeof req.query.from === "string" ? req.query.from.slice(0, 10) : "";
+  const to = typeof req.query.to === "string" ? req.query.to.slice(0, 10) : "";
   const category = typeof req.query.category === "string" ? req.query.category : "all";
   const rating = Number(req.query.rating) || 0;
   const posted = typeof req.query.posted === "string" ? req.query.posted : "all";
@@ -3029,6 +3031,9 @@ app.get("/api/admin/reviews", requireAdmin, async (req, res) => {
   const rows = await buildReviewRows();
   const filtered = rows.filter((row) => {
     if (businessId && row.businessId !== businessId) return false;
+    const day = String(row.ts || "").slice(0, 10);
+    if (from && day < from) return false;
+    if (to && day > to) return false;
     if (category !== "all" && row.category !== category) return false;
     if (rating && row.rating !== rating) return false;
     if (posted === "yes" && !row.posted) return false;

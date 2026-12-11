@@ -743,6 +743,8 @@ export type ReviewParams = {
   rating?: number;
   posted?: "all" | "yes" | "no";
   sort?: "newest" | "oldest" | "rating";
+  from?: string;
+  to?: string;
   page?: number;
   pageSize?: number;
 };
@@ -759,7 +761,7 @@ export type AdminReviewList = {
 
 function reviewQuery(params: ReviewParams = {}): string {
   const query = new URLSearchParams();
-  for (const key of ["search", "businessId", "category", "posted", "sort"] as const) {
+  for (const key of ["search", "businessId", "category", "posted", "sort", "from", "to"] as const) {
     const value = params[key];
     if (value) query.set(key, String(value));
   }

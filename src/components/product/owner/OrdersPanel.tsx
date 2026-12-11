@@ -1,6 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { Ban, Check, Loader2, Phone, RefreshCw, ShoppingBag, UtensilsCrossed } from "lucide-react";
+import {
+  Ban,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Phone,
+  RefreshCw,
+  Search,
+  ShoppingBag,
+  UtensilsCrossed,
+} from "lucide-react";
 import {
   getOwnerOrders,
   updateOwnerOrder,
@@ -35,6 +46,9 @@ export function OrdersPanel({ credential }: { credential: string }) {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("new");
   const [saving, setSaving] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -84,9 +98,28 @@ export function OrdersPanel({ credential }: { credential: string }) {
     );
   }
 
-  const orders = (data?.orders ?? []).filter((order) =>
-    filter === "all" ? true : order.status === filter
-  );
+  const orders = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return (data?.orders ?? []).filter((order) => {
+      if (filter !== "all" && order.status !== filter) return false;
+      if (!query) return true;
+      const haystack = [
+        order.name,
+        order.phone,
+        order.id,
+        order.note,
+        ...(order.items ?? []).map((item) => item.name),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [data, filter, search]);
+
+  const pages = Math.max(1, Math.ceil(orders.length / pageSize));
+  const current = Math.min(page, pages);
+  const visible = orders.slice((current - 1) * pageSize, current * pageSize);
 
   return (
     <div className="mt-4 space-y-3">
@@ -116,7 +149,10 @@ export function OrdersPanel({ credential }: { credential: string }) {
             <button
               key={item.id}
               type="button"
-              onClick={() => setFilter(item.id)}
+              onClick={() => {
+                setFilter(item.id);
+                setPage(1);
+              }}
               className={clsx(
                 "min-h-[30px] rounded-lg border px-2.5 text-[10.5px] font-semibold transition",
                 filter === item.id
@@ -128,13 +164,31 @@ export function OrdersPanel({ credential }: { credential: string }) {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:text-amber-300"
-        >
-          <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <label className="relative">
+            <Search
+              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
+              aria-hidden="true"
+            />
+            <input
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search order, customer, item"
+              aria-label="Search orders"
+              className="min-h-[30px] w-[210px] rounded-lg border border-white/10 bg-ink-950/70 pl-7 pr-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/40 focus:outline-none"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:text-amber-300"
+          >
+            <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
+          </button>
+        </div>
       </div>
 
       {error ? (
@@ -147,14 +201,16 @@ export function OrdersPanel({ credential }: { credential: string }) {
         <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-5 text-center">
           <ShoppingBag className="mx-auto h-6 w-6 text-silver-600" aria-hidden="true" />
           <p className="mt-2 text-[12px] text-silver-500">
-            {filter === "new"
-              ? "No new orders right now. Customers order from your public menu page."
-              : "No orders in this filter yet."}
+            {search.trim()
+              ? "No orders match that search."
+              : filter === "new"
+                ? "No new orders right now. Customers order from your public menu page."
+                : "No orders in this filter yet."}
           </p>
         </div>
       ) : (
         <ul className="space-y-2">
-          {orders.map((order) => (
+          {visible.map((order) => (
             <li
               key={order.id}
               className={clsx(
@@ -248,6 +304,36 @@ export function OrdersPanel({ credential }: { credential: string }) {
           ))}
         </ul>
       )}
+
+      {orders.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <p className="text-[10.5px] text-silver-500">
+            Showing {(current - 1) * pageSize + 1}–{Math.min(current * pageSize, orders.length)} of{" "}
+            {orders.length}
+          </p>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={current <= 1}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-3 w-3" aria-hidden="true" /> Prev
+            </button>
+            <span className="text-[10.5px] text-silver-500">
+              Page {current} of {pages}
+            </span>
+            <button
+              type="button"
+              disabled={current >= pages}
+              onClick={() => setPage((value) => Math.min(pages, value + 1))}
+              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 disabled:opacity-40"
+            >
+              Next <ChevronRight className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

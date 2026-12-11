@@ -94,6 +94,8 @@ export function ReviewsPanel({
   const [rating, setRating] = useState(0);
   const [posted, setPosted] = useState<ReviewParams["posted"]>("all");
   const [sort, setSort] = useState<ReviewParams["sort"]>("newest");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
@@ -113,10 +115,12 @@ export function ReviewsPanel({
       rating,
       posted,
       sort,
+      from,
+      to,
       page,
       pageSize,
     }),
-    [query, businessId, category, rating, posted, sort, page, pageSize]
+    [query, businessId, category, rating, posted, sort, from, to, page, pageSize]
   );
 
   const load = useCallback(async () => {
@@ -178,6 +182,49 @@ export function ReviewsPanel({
               className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
             />
           </label>
+          <label className="flex items-center gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
+              From
+            </span>
+            <input
+              type="date"
+              value={from}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                setPage(1);
+              }}
+              aria-label="Reviews from date"
+              className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
+            />
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
+              To
+            </span>
+            <input
+              type="date"
+              value={to}
+              onChange={(event) => {
+                setTo(event.target.value);
+                setPage(1);
+              }}
+              aria-label="Reviews to date"
+              className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
+            />
+          </label>
+          {from || to ? (
+            <button
+              type="button"
+              onClick={() => {
+                setFrom("");
+                setTo("");
+                setPage(1);
+              }}
+              className="min-h-[38px] rounded-lg border border-white/10 px-2.5 text-[11px] font-semibold text-silver-400 transition hover:border-white/30 hover:text-white"
+            >
+              Clear dates
+            </button>
+          ) : null}
           <select
             value={businessId}
             onChange={(event) => {
@@ -185,8 +232,7 @@ export function ReviewsPanel({
               setPage(1);
             }}
             className="min-h-[38px] max-w-[190px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="">All businesses</option>
+          >            <option value="">All businesses</option>
             {restaurants.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}

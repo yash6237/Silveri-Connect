@@ -16,7 +16,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | Phase | Scope | Status |
 |---|---|---|
 | P1 | Shared admin/owner console shell: black & white layout, left sidebar, responsive drawer, same cards/buttons. | **done** (deploy `6b1b93d1`) |
-| P2 | Business module: add-business fields (owner name, phone, category, plan, amount, dates), all-business table with search/filter/sort/pagination/actions, detail page. | **done** (edit modal + payments + detail panel; services multi-select deferred) |
+| P2 | Business module: add-business fields (owner name, phone, category, plan, amount, dates), all-business table with search/filter/sort/pagination/actions, detail page. | **done** (edit modal + payments + activity snapshot + services) |
 | P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | **done** 2026-12-11 — plan catalogue editable, services multi-select added |
 | P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | **done** 2026-12-11 — see below |
 | P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | **done** 2026-12-11 — see below |
@@ -24,6 +24,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | **done** 2026-12-11 — diet tags + customer orders |
 | P8 | Permissions matrix enforcement + privacy notice/policy updates. | **done** 2026-12-11 — owner PII stripped, matrix + guest notices |
 | P9 | Grace period after expiry + "Subscribe now and unlock" renewal requests + configurable visit retention. | **done** 2026-12-11 — see below |
+| P10 | Full checklist audit: business detail now shows every module, admin review date range, and search / sort / pagination on the remaining tables (orders, menu, queue, entries). | **done** 2026-12-11 — see below |
 
 ## P2/P3 shipped (2026-12-11)
 
@@ -78,11 +79,12 @@ The star-rating flow, the 1–2★ popup and the private-feedback form are untou
 - **Public review page:** a "Reviewing" chip row sits under the store identity and before the rating card. `All` is always first, followed by the business type's active categories. The store "Change" switcher is removed from the review page (still available on menu/queue pages). The chosen chip is attached to the rating, text-pick, Google-post and private-feedback events.
 - **Defaults per business type** (`server/categories.js`): Restaurant — Food, Taste, Service, Ambience; Salon — Haircut, Hygiene, Staff Behaviour, Pricing; Shop — Product, Staff, Pricing, Cleanliness.
 - **Storage:** one document per type, `review_categories/<type>` → `{ items: [{ id, label, order, active, custom }] }`. Defaults seed on the first admin read; after that rename / hide / delete / add are normal durable edits. Unknown or `All` categories are stored as `All`, and labels are capped at 40 chars.
-- **Admin → Reviews:** summary cards (reviews, average rating, posted, with text, scanned first, categories used, rated, businesses), search + business / category / rating / posted filters, sort (newest, oldest, rating), page size and pagination. Table columns: when, business + event type, customer (name/phone via device ID), category, rating, review text, **Scanned**, **Posted**, View. Detail modal shows the full text, funnel and device (admin-only).
+- **Admin → Reviews:** summary cards (reviews, average rating, posted, with text, scanned first, categories used, rated, businesses), search + business / category / rating / posted / **date range** filters, sort (newest, oldest, rating), page size and pagination. Table columns: when, business + event type, customer (name/phone via device ID), category, rating, review text, **Scanned**, **Posted**, View. Detail modal shows the full text, funnel and device (admin-only).
+- **Admin → Client Profile activity snapshot:** the selected client's scans, customers, reviews, posted count and orders, plus the latest reviews (rating, category, posted badge) and latest customers, a menu summary (sections / items / available with Veg–Non-veg dots) and the queue status (open / now serving / day). Device and IP remain admin-only.
 - **Admin → Review categories:** type tabs (Restaurant / Salon / Shop), add, inline rename, hide/show and delete. Hidden/deleted categories disappear from the public chips immediately; `All` cannot be removed.
 - **Events:** `category` is stored in the event value (not the key, so counters are unchanged) and hydrated by `readEventEntries`. Owner `recent` activity shows the category label but the existing device/IP/UA stripping still applies.
 - **API:** `GET /api/admin/reviews`, `GET|POST /api/admin/review-categories`, `PATCH|DELETE /api/admin/review-categories/:id` (all admin-only), and `reviewCategories` inside the public restaurant payload.
-- **Not yet built:** category-aware review text generation (the text pool is still per rating); owner-side category filtering (owner sees the label only); date-range filters on the Reviews table.
+- **Not yet built:** category-aware review text generation (the text pool is still per rating); owner-side category filtering (owner sees the label only).
 
 ## P6 Client profile, owner profile + QR bundle (2026-12-11)
 
@@ -144,10 +146,20 @@ The star-rating/feedback flow is still untouched.
 - **Storage:** `settings/platform` (grace + retention) and `renewal/<businessId>/<id>` documents. Deleting a business removes its renewal requests.
 - **Not yet built:** notifying the admin by email/Telegram when a request arrives, automatic deletion of events past the retention window, bulk renewal.
 
+## P10 Checklist audit (2026-12-11)
+
+Ran the client's 11-section list against the live code and fixed the gaps found.
+
+- **Business detail = one page for everything:** Client Profile now opens with an **Activity snapshot** — customers, scans, reviews, posted and orders counts; the latest reviews with rating / category / Posted badge; the latest customers with scan + review + posted counts; a **digital menu** summary (sections, items, available, Veg–Non-veg dots); and **waiting queue** status (open / now serving / day). Device and IP remain admin-only, as before.
+- **Reviews date range:** Admin → Reviews gains **From / To** date inputs (with Clear dates) alongside search, business, category, rating, posted and sort. The API accepts `from` / `to` (`YYYY-MM-DD`, inclusive) on `GET /api/admin/reviews`.
+- **Every table searchable:** Owner → Orders adds a search box (order ID, customer, phone, item, note) and pagination (8 per page); the status filters stay. Owner → Digital Menu adds an item search that filters sections and auto-opens matches. Owner → Queue adds a token / name / phone search over waiting and finished guests. Admin dashboard **Entries** adds search (store, action, text, IP, device, user-agent) plus newest/oldest sort and pagination (20 per page).
+- **Already covered and re-verified:** business table (search / status+plan filter / sort / page size / pagination / View–Edit–Disable–Enable–Delete), admin Users and Reviews tab, owner Customers, review category CRUD, plan catalogue, QR bundle downloads, services chips, owner PII stripping, permissions matrix, black-and-white console shell, responsive drawer.
+- **Test:** `p10-api-test.mjs` checks the review date range (future / past / wide) and that the detail-page data (users + reviews scoped by business, menu + queue present) loads admin-only.
+- **Still open by design:** events older than the retention window stay on disk (read window only); owner-side category filtering; category-aware review text generation; no automatic purge job.
+
 ## Deliverables
 
 ### Storage (Netlify Blobs keys)
-
 | Key | Holds |
 |---|---|
 | `rest/<id>` | business document (now includes `services[]` and full subscription) |
@@ -178,7 +190,9 @@ No SQL migration. `normalizeBusiness()` lazily adds `services: []` to older busi
 5. **Permissions / privacy** — an owner token must get 401 on `/api/admin/*`; owner responses must not contain `deviceId`, `ip`, `browser`, `platform`, `sessionId`; public review/menu payloads must contain no customer PII. Settings shows the role matrix, retention and storage notes.
 6. **Grace + renewal** — Admin → Settings → Subscription & data limits: set grace to 3 days. Open the client's edit modal and set the plan end date to yesterday, save. The owner can still sign in; the console shows an amber grace banner with "Request renewal". Set grace to 0 → the owner is locked, sees "Your plan has expired, please renew." plus **Subscribe now and unlock**. Tap it, then check Admin → Plans & Subscriptions → Renewal requests; press Renew, save a plan, and the owner can sign in again.
 7. **Retention** — Admin → Settings: switch the visit window to 1 week / 1 month / 1 year, save, and confirm Admin → Users (and the owner Customers tab) only reports that window. Old events stay stored; only the read window changes.
-8. **Regression** — `npx tsc --noEmit`, `npm run build`, `npm run test:smoke`, plus the API scripts `p3-api-test.mjs`, `p7-api-test.mjs`, `p8-api-test.mjs`, `p9-api-test.mjs`.
+8. **Regression** — `npx tsc --noEmit`, `npm run build`, `npm run test:smoke`, plus the API scripts `p3-api-test.mjs`, `p7-api-test.mjs`, `p8-api-test.mjs`, `p9-api-test.mjs`, `p10-api-test.mjs`.
+9. **Business detail + date range** — Admin → Client Profile: open a client and confirm the Activity snapshot shows customers, scans, reviews, menu and queue. Admin → Reviews: set From to a future date → zero rows; set a wide range → all rows return; Clear dates resets.
+10. **Owner tables** — Owner → Orders search a name and page with Prev/Next; Owner → Digital Menu search an item and confirm its section opens; Owner → Queue search a token; Admin dashboard → Entries search an action and flip the newest/oldest sort.
 
 
 
