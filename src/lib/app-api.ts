@@ -32,6 +32,7 @@ export type RecentEvent = {
   userAgent?: string | null;
   clicked?: boolean;
   sessionId?: string | null;
+  category?: string | null;
 };
 
 export type FeedbackEntry = {
@@ -213,7 +214,7 @@ export type CustomerVisit = {
 };
 
 export type PublicRestaurant = {
-  restaurant: StoreInfo & { googleUrl: string };
+  restaurant: StoreInfo & { googleUrl: string; reviewCategories?: string[] };
   pool: ReviewTexts;
   poolSource: string;
 };
@@ -534,6 +535,136 @@ export type VisitorList = {
   queueLinkDays?: number;
   eventCap?: number;
 };
+
+export type ReviewCategory = {
+  id: string;
+  label: string;
+  order: number;
+  active: boolean;
+  custom: boolean;
+};
+
+export type ReviewCategoryPayload = {
+  type: "restaurant" | "salon" | "shop";
+  types: string[];
+  all: string;
+  categories: ReviewCategory[];
+};
+
+export type AdminReviewRow = {
+  id: string;
+  ts: string;
+  type: "select" | "push" | "private";
+  businessId: string;
+  businessName: string;
+  category: string;
+  rating: number | null;
+  review: string;
+  posted: boolean;
+  scanned: boolean;
+  scans: number;
+  customerName: string;
+  customerPhone: string;
+  deviceId: string;
+  qrId: string;
+};
+
+export type ReviewSummary = {
+  total: number;
+  rated: number;
+  average: number;
+  posted: number;
+  scanned: number;
+  withText: number;
+  categories: number;
+};
+
+export type ReviewParams = {
+  search?: string;
+  businessId?: string;
+  category?: string;
+  rating?: number;
+  posted?: "all" | "yes" | "no";
+  sort?: "newest" | "oldest" | "rating";
+  page?: number;
+  pageSize?: number;
+};
+
+export type AdminReviewList = {
+  rows: AdminReviewRow[];
+  page: number;
+  pageSize: number;
+  pages: number;
+  total: number;
+  summary: ReviewSummary;
+  categories: string[];
+};
+
+function reviewQuery(params: ReviewParams = {}): string {
+  const query = new URLSearchParams();
+  for (const key of ["search", "businessId", "category", "posted", "sort"] as const) {
+    const value = params[key];
+    if (value) query.set(key, String(value));
+  }
+  if (params.rating) query.set("rating", String(params.rating));
+  if (params.page) query.set("page", String(params.page));
+  if (params.pageSize) query.set("pageSize", String(params.pageSize));
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+export async function listAdminReviews(
+  token: string,
+  params: ReviewParams = {}
+): Promise<AdminReviewList> {
+  return api<AdminReviewList>(`/admin/reviews${reviewQuery(params)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function listReviewCategories(
+  token: string,
+  type: string
+): Promise<ReviewCategoryPayload> {
+  return api<ReviewCategoryPayload>(
+    `/admin/review-categories?type=${encodeURIComponent(type)}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+}
+
+export async function createReviewCategory(
+  token: string,
+  input: { type: string; label: string }
+): Promise<ReviewCategoryPayload> {
+  return api<ReviewCategoryPayload>("/admin/review-categories", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateReviewCategory(
+  token: string,
+  id: string,
+  input: { type: string; label?: string; active?: boolean }
+): Promise<ReviewCategoryPayload> {
+  return api<ReviewCategoryPayload>(`/admin/review-categories/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteReviewCategory(
+  token: string,
+  id: string,
+  type: string
+): Promise<ReviewCategoryPayload> {
+  return api<ReviewCategoryPayload>(
+    `/admin/review-categories/${encodeURIComponent(id)}?type=${encodeURIComponent(type)}`,
+    { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }
+  );
+}
 
 function visitorQuery(params: VisitorParams = {}): string {
   const query = new URLSearchParams();
@@ -914,6 +1045,7 @@ export async function recordEvent(input: {
   rating?: number;
   review?: string;
   clicked?: boolean;
+  category?: string;
 }): Promise<void> {
   try {
     await api("/events", {
@@ -940,6 +1072,7 @@ export async function submitFeedback(input: {
   rating: number;
   message: string;
   consent?: boolean;
+  category?: string;
 }): Promise<void> {
   await api("/feedback", {
     method: "POST",

@@ -59,6 +59,16 @@ import {
   updateReviewTexts,
   verifyPassword,
 } from "./business.js";
+import {
+  ALL_CATEGORY,
+  CATEGORY_TYPES,
+  addCategory,
+  categoryType,
+  deleteCategory,
+  ensureCategories,
+  publicCategoryLabels,
+  updateCategory,
+} from "./categories.js";
 
 export const app = express();
 
@@ -392,6 +402,7 @@ function toRecent(event) {
     userAgent: event.userAgent || null,
     clicked: Boolean(event.clicked),
     sessionId: event.sessionId || null,
+    category: event.category || null,
   };
 }
 
@@ -1617,6 +1628,7 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
       restaurant: {
         ...publicBusinessView(DEMO_BUSINESS),
         googleUrl: DEMO_BUSINESS.googleUrl,
+        reviewCategories: await publicCategoryLabels(DEMO_BUSINESS.type),
       },
       pool: DEMO_BUSINESS.review.texts,
       poolSource: "curated",
@@ -1664,6 +1676,7 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
       ...publicBusinessView(business),
       googleUrl: business.review.googleUrl || business.googleUrl,
       rating: publicRating(ratingFor(ratings, business)),
+      reviewCategories: await publicCategoryLabels(business.type),
     },
     pool: texts,
     poolSource: poolSource || "curated",
@@ -2079,6 +2092,7 @@ const eventSchema = z.object({
   deviceId: z.string().trim().max(80).optional().default(""),
   userAgent: z.string().trim().max(300).optional().default(""),
   clicked: z.boolean().optional().default(false),
+  category: z.string().trim().max(40).optional().default(""),
 });
 
 app.post("/api/events", eventLimit, async (req, res) => {
@@ -2099,6 +2113,7 @@ app.post("/api/events", eventLimit, async (req, res) => {
     deviceId,
     userAgent,
     clicked,
+    category,
   } = parsed.data;
   // Demo scans must not land in a real business's analytics.
   if (isDemoRequest(slug, providedRestaurantId(restaurantId))) {
@@ -2125,6 +2140,7 @@ app.post("/api/events", eventLimit, async (req, res) => {
     ip: clientIp(req),
     userAgent: clientUserAgent(req) || userAgent,
     clicked,
+    category,
   });
 
   // A fresh star must show up in the public rating immediately, not after the
@@ -2148,6 +2164,7 @@ const feedbackSchema = z.object({
   sessionId: z.string().trim().max(80).optional().default(""),
   deviceId: z.string().trim().max(80).optional().default(""),
   userAgent: z.string().trim().max(300).optional().default(""),
+  category: z.string().trim().max(40).optional().default(""),
 });
 
 app.post("/api/feedback", eventLimit, async (req, res) => {
@@ -2156,7 +2173,7 @@ app.post("/api/feedback", eventLimit, async (req, res) => {
     res.status(400).json({ error: "Please write a little more feedback." });
     return;
   }
-  const { slug, restaurantId, qrId, rating, message, consent, sessionId, deviceId, userAgent } =
+  const { slug, restaurantId, qrId, rating, message, consent, sessionId, deviceId, userAgent, category } =
     parsed.data;
   if (isDemoRequest(slug, providedRestaurantId(restaurantId))) {
     // Pretend success so the demo shows the thank-you popup without storing data.
@@ -2182,6 +2199,7 @@ app.post("/api/feedback", eventLimit, async (req, res) => {
     deviceId: deviceId || null,
     userAgent: ua,
     sessionId: sessionId || null,
+    category: category || null,
   };
 
   await recordFeedback(restId, entry);
@@ -2195,6 +2213,7 @@ app.post("/api/feedback", eventLimit, async (req, res) => {
     ip,
     userAgent: ua,
     clicked: true,
+    category,
   });
 
   res.status(201).json({ ok: true, id: entry.id });
@@ -2540,6 +2559,195 @@ app.get("/api/owner/users", async (req, res) => {
       const safe = sanitizeVisitorForOwner({ ...row, timeline: [] });
       return { ...safe, manual: Boolean(row.manual) };
     }),
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: review categories                                            */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/admin/review-categories", requireAdmin, async (req, res) => {
+  const type = categoryType(req.query.type);
+  const doc = await ensureCategories(type);
+  res.json({ type, types: CATEGORY_TYPES, all: ALL_CATEGORY, categories: doc.items });
+});
+
+const categoryCreateSchema = z.object({
+  type: z.string().trim().max(20).optional().default("restaurant"),
+  label: z.string().trim().min(1, "Enter a category name.").max(40),
+});
+
+const categoryUpdateSchema = z.object({
+  type: z.string().trim().max(20).optional().default("restaurant"),
+  label: z.string().trim().min(1).max(40).optional(),
+  active: z.boolean().optional(),
+});
+
+app.post("/api/admin/review-categories", requireAdmin, async (req, res) => {
+  const parsed = categoryCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Check the category name." });
+    return;
+  }
+  try {
+    const doc = await addCategory(parsed.data.type, parsed.data.label);
+    res.status(201).json({ type: doc.type, categories: doc.items });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Could not add the category." });
+  }
+});
+
+app.patch("/api/admin/review-categories/:id", requireAdmin, async (req, res) => {
+  const parsed = categoryUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Check the category." });
+    return;
+  }
+  try {
+    const doc = await updateCategory(parsed.data.type, req.params.id, parsed.data);
+    res.json({ type: doc.type, categories: doc.items });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Could not update the category." });
+  }
+});
+
+app.delete("/api/admin/review-categories/:id", requireAdmin, async (req, res) => {
+  try {
+    const doc = await deleteCategory(req.query.type, req.params.id);
+    res.json({ type: doc.type, categories: doc.items });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Could not delete the category." });
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: reviews across businesses                                    */
+/* ------------------------------------------------------------------ */
+
+const REVIEW_TYPES = new Set(["select", "push", "private"]);
+let reviewCache = { at: 0, rows: [] };
+const REVIEW_CACHE_MS = 15000;
+
+async function buildReviewRows() {
+  if (reviewCache.at && Date.now() - reviewCache.at < REVIEW_CACHE_MS) return reviewCache.rows;
+
+  const events = await readEvents();
+  const hydrated = await readEventEntries(events, VISITOR_EVENT_CAP);
+  const businesses = await listBusinesses();
+  const byBusiness = new Map(businesses.map((item) => [item.id, item]));
+  const visitors = await buildVisitorRowsCached({});
+  const byDevice = new Map();
+  for (const visitor of visitors) {
+    if (visitor.deviceId) byDevice.set(visitor.deviceId, visitor);
+  }
+  const scansByDevice = new Map();
+  for (const event of hydrated) {
+    if (event.type === "scan" && event.deviceId) {
+      scansByDevice.set(event.deviceId, (scansByDevice.get(event.deviceId) || 0) + 1);
+    }
+  }
+
+  const rows = hydrated
+    .filter((event) => REVIEW_TYPES.has(event.type))
+    .map((event) => {
+      const business = byBusiness.get(event.restId);
+      const visitor = event.deviceId ? byDevice.get(event.deviceId) : null;
+      return {
+        id: event.key,
+        ts: new Date(event.ts).toISOString(),
+        type: event.type,
+        businessId: event.restId,
+        businessName: business?.name || "Business",
+        category: event.category || ALL_CATEGORY,
+        rating: event.rating ?? null,
+        review: event.review || "",
+        posted: event.type === "push" && Boolean(event.clicked),
+        scanned: Boolean(event.deviceId && scansByDevice.get(event.deviceId)),
+        scans: event.deviceId ? scansByDevice.get(event.deviceId) || 0 : 0,
+        customerName: visitor?.name || "",
+        customerPhone: visitor?.phone || "",
+        deviceId: event.deviceId || "",
+        qrId: event.qrId || "",
+      };
+    });
+
+  reviewCache = { at: Date.now(), rows };
+  return rows;
+}
+
+function reviewSummary(rows) {
+  const rated = rows.filter((row) => typeof row.rating === "number");
+  const total = rows.length;
+  const average = rated.length
+    ? rated.reduce((sum, row) => sum + row.rating, 0) / rated.length
+    : 0;
+  return {
+    total,
+    rated: rated.length,
+    average,
+    posted: rows.filter((row) => row.posted).length,
+    scanned: rows.filter((row) => row.scanned).length,
+    withText: rows.filter((row) => row.review).length,
+    categories: new Set(rows.map((row) => row.category).filter((item) => item !== ALL_CATEGORY)).size,
+  };
+}
+
+app.get("/api/admin/reviews", requireAdmin, async (req, res) => {
+  const businessId = typeof req.query.businessId === "string" ? req.query.businessId : "";
+  const category = typeof req.query.category === "string" ? req.query.category : "all";
+  const rating = Number(req.query.rating) || 0;
+  const posted = typeof req.query.posted === "string" ? req.query.posted : "all";
+  const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
+  const sort = ["newest", "oldest", "rating"].includes(String(req.query.sort))
+    ? String(req.query.sort)
+    : "newest";
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const pageSize = Math.min(100, Math.max(5, Number(req.query.pageSize) || 20));
+
+  const rows = await buildReviewRows();
+  const filtered = rows.filter((row) => {
+    if (businessId && row.businessId !== businessId) return false;
+    if (category !== "all" && row.category !== category) return false;
+    if (rating && row.rating !== rating) return false;
+    if (posted === "yes" && !row.posted) return false;
+    if (posted === "no" && row.posted) return false;
+    if (search) {
+      const haystack = [
+        row.businessName,
+        row.customerName,
+        row.customerPhone,
+        row.review,
+        row.category,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (sort === "oldest") return a.ts.localeCompare(b.ts);
+    if (sort === "rating") return (b.rating || 0) - (a.rating || 0) || b.ts.localeCompare(a.ts);
+    return b.ts.localeCompare(a.ts);
+  });
+
+  const total = filtered.length;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, pages);
+  const start = (safePage - 1) * pageSize;
+  const categories = [...new Set(rows.map((row) => row.category))]
+    .filter((item) => item !== ALL_CATEGORY)
+    .sort((a, b) => a.localeCompare(b));
+
+  res.json({
+    page: safePage,
+    pageSize,
+    pages,
+    total,
+    summary: reviewSummary(filtered),
+    categories,
+    rows: filtered.slice(start, start + pageSize),
   });
 });
 

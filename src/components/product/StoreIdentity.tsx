@@ -19,6 +19,7 @@ export function StoreIdentity({
   purpose,
   label,
   className,
+  showChange = true,
 }: {
   store: Pick<
     StoreInfo,
@@ -34,6 +35,8 @@ export function StoreIdentity({
   purpose: "review" | "menu" | "queue";
   label?: string;
   className?: string;
+  /** The review page deliberately has no store switcher per the client brief. */
+  showChange?: boolean;
 }) {
   if (!store) return null;
   const brand = store.brandName || store.name;
@@ -77,7 +80,7 @@ export function StoreIdentity({
           ) : null}
         </p>
       </div>
-      {editable ? (
+      {editable && showChange ? (
         <a
           href={brandLink(store.brandId, purpose, store.storeCode)}
           className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300 transition hover:bg-amber-500/20"

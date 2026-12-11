@@ -20,7 +20,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | P2 | Business module: add-business fields (owner name, phone, category, plan, amount, dates), all-business table with search/filter/sort/pagination/actions, detail page. | **done** (edit modal + payments + detail panel; services multi-select deferred) |
 | P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | **partial** — per-client plan/amount/dates editable, payment history, expiry + disable lock live; admin-editable plan catalogue pending |
 | P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | **done** 2026-12-11 — see below |
-| P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | pending — blocked on star-flow decision |
+| P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | **done** 2026-12-11 — see below |
 | P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | pending |
 | P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | pending |
 | P8 | Permissions matrix enforcement + privacy notice/policy updates. | pending |
@@ -46,7 +46,7 @@ The admin sidebar now mirrors the client's requested information architecture, w
 | Main | Dashboard | live |
 | Business | All Business, Add Business, Waiting Queue, QR Review, Digital Menu | live |
 | Users | All Users, Add User | live (P4) |
-| Feedback | Reviews | next phase (star flow frozen) |
+| Feedback | Reviews | live (P5: table + category CRUD) |
 | Billing | Plans & Subscriptions | live summary (plan usage, expiring in 7 days, renew shortcut) |
 | Account | Client Profile, My Profile, Settings | profile + account live; settings partial |
 
@@ -55,9 +55,9 @@ The admin sidebar now mirrors the client's requested information architecture, w
 - **Waiting Queue / QR Review / Digital Menu** each have their own list filtered to clients with that module, plus live summary cards (scans, ratings, QR codes / sections, items, available / queue open, served, avg minutes) and a module-specific metric line per row.
 - **Plans & Subscriptions** summarises usage per plan, recorded amount, and clients expiring within 7 days with a Renew shortcut. Inline plan/amount/date editing stays in All Business → Edit (every save records a payment).
 - **Client Profile** shows one client's contact, plan, modules and activity with shortcuts to the full profile and edit modal. **My Profile** shows the admin session and sign-out. **Settings** states the privacy/retention position.
-- Users and Reviews are honest "next phase" pages that list exactly what will ship; the frozen star-rating flow is not touched.
+- Users and Reviews are now live pages (P4 and P5); the frozen star-rating and low-rating feedback flow is not touched.
 
-Remaining after this restructure: per-business services multi-select, Users/visits tracking (P4), review categories (P5), full client-profile QR bundle page (P6), menu orders (P7), permissions/privacy finalisation (P8).
+Remaining after this restructure: per-business services multi-select, full client-profile QR bundle page (P6), menu orders (P7), permissions/privacy finalisation (P8).
 
 ## P4 Users + visits (2026-12-11)
 
@@ -70,6 +70,19 @@ One row per (business, visitor), recomputed from the append-only event log on re
 - **Owner → Customers:** same funnel summary and table scoped to the owner's own business. Owners see name, phone, scans, review status and Google-posted status only. Device ID, IP, browser and user-agent are stripped from the API response (not just hidden in the UI). Queue entries and tracked-entry tables also no longer expose device/IP to owners.
 - **Retention:** computed profile window is capped at 1,200 hydrated events per request (newest first) and 250 queue-entry reads for name linking; results are cached for 15 seconds per scope. `VISITOR_RETENTION_DAYS` (default **90**) is the documented retention window and is shown in the admin UI. Nothing is auto-deleted yet — confirm the retention job/policy before real client data.
 - **Not yet built:** orders are shown as `0` until the menu order flow (P7) lands; review text/category columns arrive with P5; the per-visitor profile page has no public URL by design.
+
+## P5 Review categories + Reviews console (2026-12-11)
+
+The star-rating flow, the 1–2★ popup and the private-feedback form are untouched. Categories are additive metadata around the existing flow.
+
+- **Public review page:** a "Reviewing" chip row sits under the store identity and before the rating card. `All` is always first, followed by the business type's active categories. The store "Change" switcher is removed from the review page (still available on menu/queue pages). The chosen chip is attached to the rating, text-pick, Google-post and private-feedback events.
+- **Defaults per business type** (`server/categories.js`): Restaurant — Food, Taste, Service, Ambience; Salon — Haircut, Hygiene, Staff Behaviour, Pricing; Shop — Product, Staff, Pricing, Cleanliness.
+- **Storage:** one document per type, `review_categories/<type>` → `{ items: [{ id, label, order, active, custom }] }`. Defaults seed on the first admin read; after that rename / hide / delete / add are normal durable edits. Unknown or `All` categories are stored as `All`, and labels are capped at 40 chars.
+- **Admin → Reviews:** summary cards (reviews, average rating, posted, with text, scanned first, categories used, rated, businesses), search + business / category / rating / posted filters, sort (newest, oldest, rating), page size and pagination. Table columns: when, business + event type, customer (name/phone via device ID), category, rating, review text, **Scanned**, **Posted**, View. Detail modal shows the full text, funnel and device (admin-only).
+- **Admin → Review categories:** type tabs (Restaurant / Salon / Shop), add, inline rename, hide/show and delete. Hidden/deleted categories disappear from the public chips immediately; `All` cannot be removed.
+- **Events:** `category` is stored in the event value (not the key, so counters are unchanged) and hydrated by `readEventEntries`. Owner `recent` activity shows the category label but the existing device/IP/UA stripping still applies.
+- **API:** `GET /api/admin/reviews`, `GET|POST /api/admin/review-categories`, `PATCH|DELETE /api/admin/review-categories/:id` (all admin-only), and `reviewCategories` inside the public restaurant payload.
+- **Not yet built:** category-aware review text generation (the text pool is still per rating); owner-side category filtering (owner sees the label only); date-range filters on the Reviews table.
 
 
 

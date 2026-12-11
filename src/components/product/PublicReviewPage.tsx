@@ -92,6 +92,7 @@ export function PublicReviewPage({
   const [actionError, setActionError] = useState("");
   const [lowOpen, setLowOpen] = useState(false);
   const [customText, setCustomText] = useState("");
+  const [category, setCategory] = useState("All");
 
   const load = useCallback(async () => {
     setStep("loading");
@@ -147,6 +148,9 @@ export function PublicReviewPage({
   }, [business, data]);
   const googleUrl = preview?.google || data?.restaurant.googleUrl || "";
   const lowRating = rating === 1 || rating === 2;
+  const categories = data?.restaurant.reviewCategories?.length
+    ? data.restaurant.reviewCategories
+    : ["All"];
 
   const businessPlace = data ? storePlace(data.restaurant) : "";
   const storePath = data
@@ -199,6 +203,7 @@ export function PublicReviewPage({
       qrId,
       type: "rate",
       rating: value,
+      category,
     });
   };
 
@@ -225,6 +230,7 @@ export function PublicReviewPage({
       type: "select",
       rating,
       review: drafts[index] ?? "",
+      category,
     });
   };
 
@@ -239,6 +245,7 @@ export function PublicReviewPage({
         qrId,
         rating,
         message: selectedText,
+        category,
       });
       setLowOpen(false);
       setThankYou(true);
@@ -263,6 +270,7 @@ export function PublicReviewPage({
       rating,
       review: selectedText,
       clicked: true,
+      category,
     });
     if (copied && googleUrl) {
       window.setTimeout(() => {
@@ -336,21 +344,49 @@ export function PublicReviewPage({
           </span>
         </div>
 
-        <StoreIdentity store={data.restaurant} purpose="review" label={data.restaurant.name} />
+        <StoreIdentity
+          store={data.restaurant}
+          purpose="review"
+          label={data.restaurant.name}
+          showChange={false}
+        />
 
         {preview ? null : (
-          <div className="mt-3">
-            <RatingBreakdown rating={data.restaurant.rating} />
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[10px] leading-relaxed text-silver-600">
-                One link per outlet. Send it to whoever needs to review or find this store.
-              </p>
-              <ShareButton
-                title={`${business}${businessPlace ? ` · ${businessPlace}` : ""}`}
-                text={`Rate your visit, open the menu or join the queue at ${business}.`}
-              />
+          <>
+            <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Review category">
+              <span className="mr-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
+                Reviewing
+              </span>
+              {categories.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={category === item}
+                  onClick={() => setCategory(item)}
+                  className={clsx(
+                    "min-h-[30px] rounded-full border px-2.5 text-[10.5px] font-semibold transition",
+                    category === item
+                      ? "border-amber-500/50 bg-amber-500/15 text-amber-200"
+                      : "border-white/10 bg-white/[0.03] text-silver-400 hover:border-white/25 hover:text-white"
+                  )}
+                >
+                  {item}
+                </button>
+              ))}
             </div>
-          </div>
+            <div className="mt-3">
+              <RatingBreakdown rating={data.restaurant.rating} />
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[10px] leading-relaxed text-silver-600">
+                  One link per outlet. Send it to whoever needs to review or find this store.
+                </p>
+                <ShareButton
+                  title={`${business}${businessPlace ? ` · ${businessPlace}` : ""}`}
+                  text={`Rate your visit, open the menu or join the queue at ${business}.`}
+                />
+              </div>
+            </div>
+          </>
         )}
 
         <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">

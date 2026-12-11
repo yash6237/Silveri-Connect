@@ -56,6 +56,7 @@ import { EntriesTable } from "./admin/EntriesTable";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 import { AddUserPanel, UsersPanel } from "./admin/UsersPanel";
+import { ReviewsPanel } from "./admin/ReviewsPanel";
 
 const TOKEN_KEY = "silveri_admin_token";
 
@@ -203,41 +204,6 @@ function moduleMetric(rest: Restaurant, scope: ModuleScope): string {
     ? `Queue open · ${rest.queue?.counter ?? 0} served${day}`
     : `Queue closed · ${rest.queue?.counter ?? 0} served${day}`;
 }
-
-function ComingSoon({
-  title,
-  description,
-  points,
-}: {
-  title: string;
-  description: string;
-  points: string[];
-}) {
-  return (
-    <div className="mt-5 space-y-4">
-      <section className="panel p-6">
-        <span className="inline-flex items-center rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-silver-400">
-          Next phase
-        </span>
-        <h2 className="mt-3 font-display text-lg font-semibold text-white">{title}</h2>
-        <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-silver-400">{description}</p>
-        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-          {points.map((point) => (
-            <li
-              key={point}
-              className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5 text-[12px] text-silver-300"
-            >
-              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
-              {point}
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-
 
 function downloadQr(canvasId: string, name: string) {
   const canvas = document.getElementById(canvasId) as HTMLCanvasElement | null;
@@ -2492,18 +2458,7 @@ export function AdminPage() {
         />
       ) : null}
 
-      {view === "reviews" ? (
-        <ComingSoon
-          title="Reviews across every business"
-          description="A single review table with rating, category, business type, scan source and whether the review was posted to Google. The star-rating and low-rating feedback flow is frozen until you confirm it."
-          points={[
-            "Filters: business, rating, category, date, posted / not posted",
-            "Scan → review → Google funnel per business",
-            "Admin CRUD for review categories per business type",
-            "Place the category selector before the profile box",
-          ]}
-        />
-      ) : null}
+      {view === "reviews" ? <ReviewsPanel token={token} restaurants={restaurants} /> : null}
 
       {selected ? (
         <p className="mt-4 text-center text-[11px] text-silver-600">

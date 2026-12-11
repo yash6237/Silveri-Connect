@@ -90,6 +90,7 @@ export async function recordEvent(
     userAgent = "",
     clicked = false,
     brandId = "",
+    category = "",
     ts = Date.now(),
   }
 ) {
@@ -105,6 +106,7 @@ export async function recordEvent(
     userAgent,
     clicked: Boolean(clicked),
     brandId: brandId || "",
+    category: category || "",
   };
   await dbSet(key, value);
   return key;
@@ -252,6 +254,7 @@ export async function readEventEntries(events, limit = 300) {
       ipHash: value?.ipHash ?? null,
       userAgent: value?.userAgent ?? null,
       clicked: Boolean(value?.clicked),
+      category: value?.category ?? "",
     };
   });
 }

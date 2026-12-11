@@ -509,6 +509,7 @@ export function OwnerPage({ token }: { token: string }) {
                       <span className="min-w-0 flex-1 truncate text-[11.5px] text-silver-300">
                         {EVENT_LABEL[event.type] ?? event.type}
                         {event.rating ? ` · ${event.rating}★` : ""}
+                        {event.category && event.category !== "All" ? ` · ${event.category}` : ""}
                       </span>
                       <span className="shrink-0 text-[10px] text-silver-600">{timeAgo(event.ts)}</span>
                     </li>
