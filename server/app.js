@@ -504,6 +504,30 @@ async function resolveOwnerBusiness(req) {
   return id ? getBusiness(id) : null;
 }
 
+/**
+ * Gate every owner API call behind the same rules as owner login: disabled
+ * businesses and expired plans get a clear 403 instead of a half-working
+ * console. `/login` itself is exempt so the owner can read the message.
+ */
+app.use("/api/owner", async (req, res, next) => {
+  if (req.path === "/login") {
+    next();
+    return;
+  }
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const blocked = ownerAccessError(business);
+  if (blocked) {
+    res.status(403).json({ error: blocked });
+    return;
+  }
+  req.ownerBusiness = business;
+  next();
+});
+
 function safeEqual(a, b) {
   const bufA = Buffer.from(a);
   const bufB = Buffer.from(b);
@@ -681,6 +705,8 @@ const createRestaurantSchema = z.object({
   address: z.string().trim().max(200).optional().default(""),
   googleUrl: z.string().trim().max(600).optional().default(""),
   type: z.enum(["restaurant", "salon", "shop"]).optional().default("restaurant"),
+  ownerName: z.string().trim().max(120).optional().default(""),
+  category: z.string().trim().max(40).optional().default(""),
   brandName: z.string().trim().max(120).optional().default(""),
   storeCode: z.string().trim().max(48).optional().default(""),
   storeNumber: z.string().trim().max(24).optional().default(""),
@@ -714,7 +740,77 @@ const createRestaurantSchema = z.object({
     .optional(),
   ownerEmail: z.string().trim().max(160).optional().default(""),
   ownerPassword: z.string().max(120).optional().default(""),
+  plan: z.enum(["1m", "2m", "3m", "12m"]).optional(),
+  amount: z.number().min(0).max(10000000).optional(),
+  startDate: z.string().trim().max(10).optional().default(""),
+  endDate: z.string().trim().max(10).optional().default(""),
+  status: z.enum(["active", "disabled"]).optional().default("active"),
 });
+
+const PLAN_MONTHS = { "1m": 1, "2m": 2, "3m": 3, "12m": 12 };
+
+/** Add whole months to a YYYY-MM-DD date, clamped to the month end. */
+function addPlanMonths(startISO, plan) {
+  const months = PLAN_MONTHS[plan] || 0;
+  const base = startISO ? new Date(`${startISO}T00:00:00Z`) : new Date();
+  if (Number.isNaN(base.getTime()) || months <= 0) return "";
+  const day = base.getUTCDate();
+  const end = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + months, 1));
+  const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
+  end.setUTCDate(Math.min(day, lastDay));
+  return end.toISOString().slice(0, 10);
+}
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Payments are append-only keys (`payment/<businessId>/<id>`) so Netlify Blobs'
+ * eventual consistency can never lose or overwrite an old receipt.
+ */
+async function recordPayment(businessId, { plan, amount, startDate, endDate, note }) {
+  const entry = {
+    id: `pay_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`,
+    businessId,
+    plan: PLAN_MONTHS[plan] ? plan : "",
+    amount: Number.isFinite(Number(amount)) && Number(amount) >= 0 ? Math.round(Number(amount)) : 0,
+    startDate: startDate || "",
+    endDate: endDate || "",
+    note: typeof note === "string" ? note.trim().slice(0, 200) : "",
+    paidAt: new Date().toISOString(),
+  };
+  await dbSet(`payment/${businessId}/${entry.id}`, entry);
+  return entry;
+}
+
+async function listPayments(businessId) {
+  const keys = await dbList(`payment/${businessId}/`);
+  const out = [];
+  for (const key of keys) {
+    // eslint-disable-next-line no-await-in-loop
+    const row = await dbGet(key);
+    if (row) out.push(row);
+  }
+  out.sort((a, b) => String(b.paidAt).localeCompare(String(a.paidAt)));
+  return out;
+}
+
+/**
+ * Why an owner may not use the console right now, or "" when they may.
+ * Disabled stores and expired plans block login *and* every owner API call.
+ */
+function ownerAccessError(business) {
+  if (!business) return "Missing or invalid access token.";
+  if (business.status === "disabled") {
+    return "This business has been disabled. Please contact Silveri Connect.";
+  }
+  if (business.subscription?.status === "expired") {
+    return "Your plan has expired, please renew.";
+  }
+  return "";
+}
+
 
 const SHORT_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -815,6 +911,10 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     res.status(409).json({ error: "That store code is already used by another store." });
     return;
   }
+  const plan = parsed.data.plan || "";
+  const planStart = parsed.data.startDate || (plan ? todayISO() : "");
+  const planEnd =
+    parsed.data.endDate || (plan ? addPlanMonths(planStart || todayISO(), plan) : "");
   const brand = await ensureBrand(slugify(brandName), brandName);
   const id = `rest_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   const ownerToken = randomBytes(18).toString("base64url");
@@ -838,6 +938,16 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     whatsapp: parsed.data.whatsapp || parsed.data.phone,
     hours: parsed.data.hours,
     avgServiceMin: parsed.data.avgServiceMin,
+    ownerName: parsed.data.ownerName,
+    category: parsed.data.category || type,
+    status: parsed.data.status || "active",
+    subscription: {
+      plan,
+      planLabel: plan ? plan : "",
+      amount: parsed.data.amount ?? 0,
+      startDate: planStart,
+      endDate: planEnd,
+    },
     demoRating: parsed.data.demoRating ?? null,
     geo: {
       lat: parsed.data.geo?.lat ?? null,
@@ -876,6 +986,15 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     if (!existingOwner) await dbSet(`owneremail/${business.owner.email}`, id);
     await addOwnerStore(business.owner.email, id);
   }
+  if (plan) {
+    await recordPayment(id, {
+      plan,
+      amount: parsed.data.amount ?? 0,
+      startDate: planStart,
+      endDate: planEnd,
+      note: "Plan started",
+    });
+  }
 
   res.status(201).json({
     restaurant: {
@@ -912,6 +1031,13 @@ const updateRestaurantSchema = z
       lat: z.number().min(-90).max(90).nullable(),
       lng: z.number().min(-180).max(180).nullable(),
     }),
+    ownerName: z.string().trim().max(120),
+    category: z.string().trim().max(40),
+    plan: z.enum(["1m", "2m", "3m", "12m"]),
+    amount: z.number().min(0).max(10000000),
+    startDate: z.string().trim().max(10),
+    endDate: z.string().trim().max(10),
+    status: z.enum(["active", "disabled"]),
     modules: z.object({
       review: z.boolean().optional(),
       menu: z.boolean().optional(),
@@ -952,6 +1078,9 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   if (typeof patch.whatsapp === "string") next.whatsapp = patch.whatsapp;
   if (typeof patch.hours === "string") next.hours = patch.hours;
   if (typeof patch.avgServiceMin === "number") next.avgServiceMin = patch.avgServiceMin;
+  if (typeof patch.ownerName === "string") next.ownerName = patch.ownerName;
+  if (typeof patch.category === "string") next.category = patch.category;
+  if (patch.status) next.status = patch.status;
   if (patch.demoRating !== undefined) next.demoRating = patch.demoRating;
   if (patch.geo) next.geo = { lat: patch.geo.lat ?? null, lng: patch.geo.lng ?? null };
   if (patch.modules) next.modules = { ...next.modules, ...patch.modules };
@@ -969,10 +1098,69 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
     }
   }
 
+  // Plan edits: a new plan (or a new start date) recomputes the end date. The
+  // old subscription is kept intact until something actually changes, so stores
+  // without a plan never get a fake one.
+  const currentSub = next.subscription && typeof next.subscription === "object" ? next.subscription : {};
+  let payment = null;
+  const touchesPlan =
+    patch.plan !== undefined ||
+    patch.amount !== undefined ||
+    patch.startDate !== undefined ||
+    patch.endDate !== undefined;
+  if (touchesPlan) {
+    const plan =
+      patch.plan !== undefined
+        ? patch.plan
+        : PLAN_MONTHS[currentSub.plan]
+          ? currentSub.plan
+          : "";
+    const startDate =
+      patch.startDate !== undefined
+        ? patch.startDate
+        : currentSub.startDate || (plan ? todayISO() : "");
+    let endDate = patch.endDate !== undefined ? patch.endDate : currentSub.endDate || "";
+    if (plan && (patch.plan !== undefined || patch.startDate !== undefined) && patch.endDate === undefined) {
+      endDate = addPlanMonths(startDate || todayISO(), plan) || endDate;
+    }
+    const amount =
+      patch.amount !== undefined ? patch.amount : Number(currentSub.amount) || 0;
+    next.subscription = {
+      plan,
+      planLabel: plan ? currentSub.planLabel || plan : "",
+      amount,
+      startDate: plan ? startDate : "",
+      endDate: plan ? endDate : "",
+    };
+    if (plan && (patch.plan !== undefined || patch.amount !== undefined)) {
+      payment = await recordPayment(business.id, {
+        plan,
+        amount,
+        startDate: next.subscription.startDate,
+        endDate: next.subscription.endDate,
+        note: patch.plan !== undefined ? "Plan renewed" : "Amount updated",
+      });
+    }
+  }
+
   const saved = await saveBusiness(next);
   const summary = summarize(await readEvents(restEventPrefix(saved.id)));
-  res.json({ restaurant: withAnalytics(saved, summary) });
+  res.json({ restaurant: withAnalytics(saved, summary), payment });
 });
+
+app.get("/api/admin/restaurants/:id/payments", requireAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  res.json({
+    business: { id: business.id, name: business.name },
+    subscription: business.subscription,
+    payments: await listPayments(business.id),
+  });
+});
+
 
 app.get("/api/admin/brands", requireAdmin, async (_req, res) => {
   const businesses = await listBusinesses();
@@ -1173,6 +1361,11 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
   const business = stores[0] || (await getBusinessByOwnerEmail(email));
   if (!business || !verifyPassword(password, business.owner?.passHash)) {
     res.status(401).json({ error: "Wrong email or password." });
+    return;
+  }
+  const blocked = ownerAccessError(business);
+  if (blocked) {
+    res.status(403).json({ error: blocked });
     return;
   }
   const token = signToken({

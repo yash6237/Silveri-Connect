@@ -57,6 +57,14 @@ function optionalNumber(value) {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Whole days left on a `YYYY-MM-DD` plan end date (negative once past). */
+function planDaysLeft(endDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return null;
+  const end = Date.parse(`${endDate}T23:59:59Z`);
+  if (!Number.isFinite(end)) return null;
+  return Math.ceil((end - Date.now()) / 86400000);
+}
+
 /**
  * Sample score for a demo store: `{ avg: 1..5, count: 1..999 }`.
  * Anything malformed becomes null, so a bad patch can never invent a score.
@@ -113,11 +121,19 @@ export function normalizeBusiness(raw, pool = null) {
   const brandName = cleanText(doc.brandName, 120) || cleanText(doc.name, 120);
   const brandId = cleanText(doc.brandId, 64) || slugify(brandName);
   const slug = cleanText(doc.slug, 64) || slugify(doc.name);
+  const type = BUSINESS_TYPES.includes(doc.type) ? doc.type : "restaurant";
+  const plan = ["1m", "2m", "3m", "12m"].includes(doc.subscription?.plan)
+    ? doc.subscription.plan
+    : "";
+  const amount = Number(doc.subscription?.amount);
+  const startDate = cleanText(doc.subscription?.startDate, 10);
+  const endDate = cleanText(doc.subscription?.endDate, 10);
+  const daysLeft = planDaysLeft(endDate);
 
   return {
     ...doc,
     schemaVersion: SCHEMA_VERSION,
-    type: BUSINESS_TYPES.includes(doc.type) ? doc.type : "restaurant",
+    type,
     slug,
     // Brand → store layer. A single-store business is simply a brand with one
     // store, so nothing breaks for existing records.
@@ -131,6 +147,23 @@ export function normalizeBusiness(raw, pool = null) {
     whatsapp: cleanText(doc.whatsapp, 20),
     hours: cleanText(doc.hours, 120),
     avgServiceMin: cleanNumber(doc.avgServiceMin, 120),
+    ownerName: cleanText(doc.ownerName, 120),
+    category: cleanText(doc.category, 40) || type,
+    // Admin can switch a store off without deleting it. Disabled stores keep
+    // their data and QRs, but owner login is refused and the public pages show
+    // the store as unavailable.
+    status: doc.status === "disabled" ? "disabled" : "active",
+    subscription: {
+      plan,
+      planLabel: cleanText(doc.subscription?.planLabel, 40),
+      amount: Number.isFinite(amount) && amount >= 0 ? Math.round(amount) : 0,
+      startDate,
+      endDate,
+      // Derived on every read, so a plan locks itself the day after it ends
+      // without needing a cron job.
+      daysLeft,
+      status: plan ? (daysLeft !== null && daysLeft < 0 ? "expired" : "active") : "none",
+    },
     // A sample score that is only ever shown when the store has no real stars
     // yet, and always with a Demo tag. Nothing here is presented as guest
     // opinion; it exists so a demo chain can show what a ranked list looks like.

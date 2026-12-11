@@ -16,14 +16,23 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 
 | Phase | Scope | Status |
 |---|---|---|
-| P1 | Shared admin/owner console shell: black & white layout, left sidebar, responsive drawer, same cards/buttons. | **in progress** |
-| P2 | Business module: add-business fields (owner name, phone, category, plan, amount, dates), all-business table with search/filter/sort/pagination/actions, detail page. | pending |
-| P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | pending |
+| P1 | Shared admin/owner console shell: black & white layout, left sidebar, responsive drawer, same cards/buttons. | **done** (deploy `6b1b93d1`) |
+| P2 | Business module: add-business fields (owner name, phone, category, plan, amount, dates), all-business table with search/filter/sort/pagination/actions, detail page. | **done** (edit modal + payments + detail panel; services multi-select deferred) |
+| P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | **partial** — per-client plan/amount/dates editable, payment history, expiry + disable lock live; admin-editable plan catalogue pending |
 | P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | pending |
 | P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | pending — blocked on star-flow decision |
 | P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | pending |
 | P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | pending |
 | P8 | Permissions matrix enforcement + privacy notice/policy updates. | pending |
+
+## P2/P3 shipped (2026-12-11)
+
+- `server/business.js` — business doc gains `ownerName`, `category`, `status`, and a computed `subscription` block (`plan`, `amount`, `startDate`, `endDate`, `daysLeft`, `status`). Days left and expired status recompute on every read, so no cron is needed.
+- `server/app.js` — create/patch accept plan + amount + dates + status; end date is computed from the plan when not supplied; every plan/amount save writes an append-only `payment/<businessId>/<id>` receipt; `GET /api/admin/restaurants/:id/payments` returns subscription + history. Owner login and **every** `/api/owner/*` call are blocked with 403 `"Your plan has expired, please renew."` or the disabled message.
+- `src/lib/app-api.ts` — `Subscription`, `Payment` types; create/update payloads and `getBusinessPayments()`.
+- `src/components/product/AdminPage.tsx` — create form adds owner name, phone, category, location, plan, amount, start/end date. Business list becomes a table with search, status/plan filters, sort, page size + pagination, View / Edit / Disable / Enable / Delete actions. Edit modal adjusts owner info, status and the whole subscription (saving a plan records a payment). Expanded row shows plan summary and payment history.
+- Deferred for later phases: services multi-select per business (needs a `services` field + per-type catalogue), business detail tabs for Users/Reviews (need P4/P5 data), admin-editable plan catalogue (P3).
+
 
 ## Conflicts / decisions needed
 

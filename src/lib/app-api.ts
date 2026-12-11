@@ -71,7 +71,30 @@ export type MenuSection = {
   items: MenuItem[];
 };
 
+export type Subscription = {
+  plan: "" | "1m" | "2m" | "3m" | "12m";
+  planLabel: string;
+  amount: number;
+  startDate: string;
+  endDate: string;
+  /** Whole days left; negative after expiry, null when no plan is set. */
+  daysLeft: number | null;
+  status: "none" | "active" | "expired";
+};
+
+export type Payment = {
+  id: string;
+  businessId: string;
+  plan: string;
+  amount: number;
+  startDate: string;
+  endDate: string;
+  note: string;
+  paidAt: string;
+};
+
 export type Restaurant = {
+
   id: string;
   slug: string;
   name: string;
@@ -88,6 +111,10 @@ export type Restaurant = {
   whatsapp?: string;
   hours?: string;
   avgServiceMin?: number;
+  ownerName?: string;
+  category?: string;
+  status?: "active" | "disabled";
+  subscription?: Subscription;
   geo?: { lat: number | null; lng: number | null };
   modules?: BusinessModules;
   ownerToken?: string;
@@ -357,6 +384,13 @@ export async function createRestaurant(
     whatsapp?: string;
     hours?: string;
     avgServiceMin?: number;
+    ownerName?: string;
+    category?: string;
+    plan?: "" | "1m" | "2m" | "3m" | "12m";
+    amount?: number;
+    startDate?: string;
+    endDate?: string;
+    status?: "active" | "disabled";
     geo?: { lat: number | null; lng: number | null };
     modules?: Partial<BusinessModules>;
     ownerEmail?: string;
@@ -387,6 +421,13 @@ export async function updateRestaurant(
     whatsapp?: string;
     hours?: string;
     avgServiceMin?: number;
+    ownerName?: string;
+    category?: string;
+    plan?: "" | "1m" | "2m" | "3m" | "12m";
+    amount?: number;
+    startDate?: string;
+    endDate?: string;
+    status?: "active" | "disabled";
     geo?: { lat: number | null; lng: number | null };
     modules?: Partial<BusinessModules>;
   }
@@ -397,6 +438,16 @@ export async function updateRestaurant(
     body: JSON.stringify(patch),
   });
   return data.restaurant;
+}
+
+export async function getBusinessPayments(
+  token: string,
+  id: string
+): Promise<{ subscription?: Subscription; payments: Payment[] }> {
+  return api<{ subscription?: Subscription; payments: Payment[] }>(
+    `/admin/restaurants/${id}/payments`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
 }
 
 export async function addQr(
