@@ -1,0 +1,49 @@
+# Client Change Register — Silveri Connect
+
+Source: client change list received 2026-12-11.
+Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smoke pass.
+
+## Current architecture (as-is, 2026-12-11)
+
+- **Frontend:** React 18 + Vite + Tailwind, single SPA, routes in `src/lib/routes.ts`.
+- **Roles:** `admin` (password → `silveri_admin_token`), `owner` (email+password or access link → 12h signed token in URL/localStorage), guest (public pages, no auth).
+- **Backend:** Express app in `server/app.js`, run as a Netlify Function (`netlify/functions/api.js`), rate limiting, zod validation.
+- **Storage:** Netlify Blobs via `server/store.js` (key-value, not SQL). Namespaces per entity: businesses, events, queue, menu, review texts, feedback, leads, short links.
+- **Live modules:** QR Review, QR Menu, Waiting Queue.
+- **Not in codebase yet:** plans/subscriptions, payments, user registry, per-visit device/IP funnel table, review categories, menu orders, admin↔owner UI parity.
+
+## Phase plan
+
+| Phase | Scope | Status |
+|---|---|---|
+| P1 | Shared admin/owner console shell: black & white layout, left sidebar, responsive drawer, same cards/buttons. | **in progress** |
+| P2 | Business module: add-business fields (owner name, phone, category, plan, amount, dates), all-business table with search/filter/sort/pagination/actions, detail page. | pending |
+| P3 | Plans + payments + expiry lock: plan CRUD, payment history, auto-disable owner login on expiry, renew screen. | pending |
+| P4 | Users module (clients' end users) + `visits` tracking: device ID, IP, QR vs direct, funnel (scanned / reviewed / posted), filters, user detail. | pending |
+| P5 | Review page: category selector + "All", per-business-type categories (admin CRUD), personalised suggestions. | pending — blocked on star-flow decision |
+| P6 | Profiles: client profile w/ all QR cards + downloads, admin edit any profile, simple user profile. | pending |
+| P7 | Digital Menu: veg/non-veg, availability, admin+owner manage, per-user order tracking. | pending |
+| P8 | Permissions matrix enforcement + privacy notice/policy updates. | pending |
+
+## Conflicts / decisions needed
+
+1. **"REMOVE the current change option from the review page"** — the review page's rating/private-feedback flow is under an existing freeze (no changes to 1–2★ popup / low-rating private feedback). Need explicit confirmation before touching it.
+2. **"Black & White theme"** — current product uses black + gold. P1 introduces the monochrome console chrome; inner components get the same treatment only after approval so public pages stay consistent.
+3. **Plans & prices** — no prices exist in the code. Need: 4 plan durations (1/2/3/12 months), price each, and whether expired = instant lock or grace period.
+4. **"Add proper DB tables/collections"** — storage is Netlify Blobs (KV). We will add namespaced collections (`plans`, `payments`, `users`, `visits`, `review_categories`, `orders`, ...) rather than SQL. Same contract, no database migration.
+5. **IP + device fingerprint** — legal/privacy: needs consent note + retention policy (suggest 90 days) before storing on every visit.
+6. **Users module** — "users of each client" are currently anonymous public guests. A real registry needs identity (phone/OTP) on review and menu; queue already has optional phone. Need to confirm guests must identify.
+7. **Orders** — menu has no cart/order flow today. "Track orders per user" implies building ordering. Confirm scope (order capture vs full ordering + payments).
+
+## Google review R&D (item 11)
+
+- A Google account can post **one review per business/location**. Editing is allowed; a second review from the same account replaces/edits the existing one, it does not add a second.
+- **One device with 2 Gmail accounts can leave 2 reviews** (one per account) — Google identifies by account, not device. But Google's spam systems link device/IP/behaviour and may filter or remove reviews that look coordinated (same device, same IP, same day).
+- Limits: no public numeric cap; practical limits are anti-spam (device, IP, account age, review velocity) plus per-account-per-location uniqueness. Reviews can be removed for policy violations (incentivised, fake, conflict of interest).
+- Product implication: never promise "2 reviews per device". Our tracking should record *posted* clicks, not guarantee a review exists.
+
+## Files (P1)
+
+- `src/components/product/ConsoleShell.tsx` — new shared shell.
+- `src/components/product/AdminPage.tsx` — uses shell, sidebar nav.
+- `src/components/product/OwnerPage.tsx` — uses shell, sidebar nav, sign out.

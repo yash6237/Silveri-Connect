@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  LogOut,
   MessageSquare,
   QrCode,
   RefreshCw,
@@ -26,6 +27,7 @@ import {
   type Restaurant,
 } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
+import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { EntriesTable } from "./admin/EntriesTable";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { MenuManager } from "./owner/MenuManager";
@@ -40,6 +42,13 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 type Tab = "overview" | "texts" | "menu" | "queue";
+
+const SECTION_LABEL: Record<Tab, string> = {
+  overview: "Dashboard",
+  texts: "Reviews",
+  menu: "Digital Menu",
+  queue: "Waiting Queue",
+};
 
 function timeAgo(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
@@ -179,6 +188,16 @@ export function OwnerPage({ token }: { token: string }) {
     }
   };
 
+  const signOut = () => {
+    try {
+      localStorage.removeItem("silveri_owner_session");
+      sessionStorage.removeItem("silveri_owner_session");
+    } catch {
+      /* ignore */
+    }
+    window.location.assign("/owner/login");
+  };
+
   if (busy) {
     return (
       <ProductShell maxWidth="max-w-md" label="Dashboard">
@@ -225,25 +244,50 @@ export function OwnerPage({ token }: { token: string }) {
     ? Object.values(restaurant.review.texts).reduce((n, list) => n + list.length, 0)
     : 0;
 
+  // Sidebar mirror of the module tabs. Only modules the outlet actually has are
+  // shown, so an owner never sees a link that would 404 for them.
+  const ownerNav: ConsoleNavGroup[] = [
+    {
+      label: "Overview",
+      items: [{ id: "overview", label: "Dashboard", icon: BarChart3 }],
+    },
+    {
+      label: "My business",
+      items: [
+        ...(modules.review
+          ? [{ id: "texts", label: `Reviews (${textsCount})`, icon: MessageSquare }]
+          : []),
+        ...(modules.menu ? [{ id: "menu", label: "Digital Menu", icon: UtensilsCrossed }] : []),
+        ...(modules.queue ? [{ id: "queue", label: "Waiting Queue", icon: Scissors }] : []),
+      ],
+    },
+  ];
+
   return (
-    <ProductShell maxWidth="max-w-5xl" label="Dashboard">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber-400/90">
-            Owner dashboard
-          </p>
-          <h1 className="mt-1 font-display text-2xl font-semibold text-white sm:text-3xl">
-            {restaurant.name}
-          </h1>
-          <p className="mt-1 text-[12px] text-silver-500">
-            {restaurant.brandName ? `${restaurant.brandName} · ` : ""}
-            {[restaurant.area, restaurant.city].filter(Boolean).join(" · ") ||
-              restaurant.address ||
-              "Add an address in the admin console"}{" "}
-            · /{restaurant.storeCode || restaurant.slug}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+    <ConsoleShell
+      role="owner"
+      title={SECTION_LABEL[tab]}
+      subtitle={[
+        restaurant.name,
+        [restaurant.area, restaurant.city].filter(Boolean).join(", "),
+        `/${restaurant.storeCode || restaurant.slug}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      nav={ownerNav}
+      active={tab}
+      onNavigate={(id) => setTab(id as Tab)}
+      actions={
+        <button
+          type="button"
+          onClick={signOut}
+          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-red-400/40 hover:text-red-300"
+        >
+          <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Sign out
+        </button>
+      }
+    >
+      <div className="flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
           {stores.length > 1 ? (
             <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] pl-2.5 pr-1.5 text-[11px] font-semibold text-silver-300">
               {switching ? (
@@ -311,41 +355,6 @@ export function OwnerPage({ token }: { token: string }) {
             </a>
           ) : null}
         </div>
-      </div>
-
-      <div className="mt-4 flex gap-1 overflow-x-auto rounded-xl border border-white/10 bg-ink-900/60 p-1">
-        {[
-          { id: "overview" as const, label: "Overview", icon: BarChart3, show: true },
-          {
-            id: "texts" as const,
-            label: `Review texts (${textsCount})`,
-            icon: MessageSquare,
-            show: modules.review,
-          },
-          { id: "menu" as const, label: "Menu", icon: UtensilsCrossed, show: modules.menu },
-          { id: "queue" as const, label: "Queue", icon: Scissors, show: modules.queue },
-        ]
-          .filter((item) => item.show)
-          .map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                aria-pressed={tab === item.id}
-                className={clsx(
-                  "inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[11.5px] font-semibold transition",
-                  tab === item.id
-                    ? "bg-amber-500 text-ink-950"
-                    : "text-silver-400 hover:bg-white/[0.04] hover:text-silver-200"
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {item.label}
-              </button>
-            );
-          })}
-      </div>
 
       {tab === "overview" ? (
         <>
@@ -565,6 +574,6 @@ export function OwnerPage({ token }: { token: string }) {
           <QueueConsole credential={credential} />
         </div>
       )}
-    </ProductShell>
+    </ConsoleShell>
   );
 }

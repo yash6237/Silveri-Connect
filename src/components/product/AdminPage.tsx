@@ -39,6 +39,7 @@ import {
 } from "../../lib/app-api";
 import { slugify } from "../../lib/review";
 import { ProductShell } from "./ProductShell";
+import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { EntriesTable } from "./admin/EntriesTable";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { StoreDetailsForm } from "./admin/StoreDetailsForm";
@@ -108,7 +109,7 @@ export function AdminPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("businesses");
+  const [tab, setTab] = useState<Tab>("analytics");
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -417,19 +418,26 @@ export function AdminPage() {
     );
   }
 
+  const adminNav: ConsoleNavGroup[] = [
+    {
+      items: [
+        { id: "analytics", label: "Dashboard", icon: BarChart3 },
+        { id: "businesses", label: "Businesses", icon: Store },
+      ],
+    },
+  ];
+
   /* ------------------------------ Dashboard ------------------------------ */
   return (
-    <ProductShell maxWidth="max-w-6xl" label="Console">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-semibold text-white sm:text-3xl">
-            Super admin
-          </h1>
-          <p className="mt-1 text-[12.5px] text-silver-500">
-            All businesses, products, QR codes, review texts and tracked actions.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+    <ConsoleShell
+      role="admin"
+      title={tab === "businesses" ? "Businesses" : "Dashboard"}
+      subtitle="All businesses, products, QR codes, review texts and tracked actions."
+      nav={adminNav}
+      active={tab}
+      onNavigate={(id) => setTab(id as Tab)}
+      actions={
+        <>
           <button
             type="button"
             onClick={() =>
@@ -437,54 +445,27 @@ export function AdminPage() {
                 setError(err instanceof Error ? err.message : "Refresh failed.")
               )
             }
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
           </button>
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-300 transition hover:border-red-500/30 hover:text-red-300"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-red-400/40 hover:text-red-300"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Sign out
           </button>
-        </div>
-      </div>
-
+        </>
+      }
+    >
       {error ? (
-        <p role="alert" className="mt-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[12px] text-red-300">
+        <p role="alert" className="mb-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[12px] text-red-300">
           {error}
         </p>
       ) : null}
 
-      <div className="mt-4 flex gap-1 rounded-xl border border-white/10 bg-ink-900/60 p-1">
-        {(
-          [
-            { id: "businesses", label: "Businesses", icon: Store },
-            { id: "analytics", label: "Analytics & entries", icon: BarChart3 },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              aria-pressed={tab === item.id}
-              className={clsx(
-                "inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-[11.5px] font-semibold transition",
-                tab === item.id
-                  ? "bg-amber-500 text-ink-950"
-                  : "text-silver-400 hover:bg-white/[0.04] hover:text-silver-200"
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {item.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         <Stat label="Businesses" value={overview?.restaurants ?? restaurants.length} icon={Store} />
         <Stat label="QR codes" value={overview?.qrCodes ?? 0} icon={QrCode} />
         <Stat label="QR scans" value={overview?.totals.scans ?? 0} icon={Users} />
@@ -1195,6 +1176,6 @@ export function AdminPage() {
           click is tracked with IP and device.
         </p>
       ) : null}
-    </ProductShell>
+    </ConsoleShell>
   );
 }
