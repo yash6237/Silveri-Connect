@@ -1358,7 +1358,7 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
     return;
   }
   const stores = await listOwnerBusinesses(email);
-  const business = stores[0] || (await getBusinessByOwnerEmail(email));
+  const business = stores[0] || null;
   if (!business || !verifyPassword(password, business.owner?.passHash)) {
     res.status(401).json({ error: "Wrong email or password." });
     return;

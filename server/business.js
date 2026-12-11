@@ -266,15 +266,21 @@ export async function getBusinessBySlug(slug, fallbackId = "") {
 export async function getBusinessByOwnerToken(token) {
   if (!token) return null;
   const id = await dbGet(`owner/${token}`);
-  if (!id) return null;
-  return getBusiness(id);
+  if (id) return getBusiness(id);
+  // Newly created stores may not be indexed yet (eventual consistency on
+  // Netlify Blobs), so fall back to a scan before saying the link is invalid.
+  const all = await listBusinesses();
+  return all.find((doc) => doc.owner?.token === token || doc.ownerToken === token) || null;
 }
 
 export async function getBusinessByOwnerEmail(email) {
   if (!email) return null;
   const id = await dbGet(`owneremail/${email}`);
-  if (!id) return null;
-  return getBusiness(id);
+  if (id) return getBusiness(id);
+  // A business created seconds ago may not be indexed yet; scan so the owner
+  // can log in immediately after the admin adds them.
+  const all = await listBusinesses();
+  return all.find((doc) => doc.owner?.email === email) || null;
 }
 
 /** Every business an owner email can manage (chain stores share one login). */
@@ -284,6 +290,12 @@ export async function listOwnerBusinesses(email) {
   const ids = Array.isArray(extra) ? extra.slice(0, 200) : [];
   const primary = await dbGet(`owneremail/${email}`);
   if (primary && !ids.includes(primary)) ids.unshift(primary);
+  if (ids.length === 0) {
+    // Index not visible yet (fresh store) — scan instead of returning "wrong
+    // password" to a legitimate owner.
+    const all = await listBusinesses();
+    return all.filter((doc) => doc.owner?.email === email);
+  }
   const out = [];
   for (const id of ids) {
     // eslint-disable-next-line no-await-in-loop
