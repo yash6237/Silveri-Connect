@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { ArrowLeft, Menu, X } from "lucide-react";
+import { ArrowLeft, Menu, Moon, Sun, X } from "lucide-react";
 import clsx from "clsx";
 
 /**
@@ -9,6 +9,10 @@ import clsx from "clsx";
  * page header on top, content in the middle — so the only difference is the
  * data and the navigation items passed in. Keeping this in one component is
  * what stops the two consoles drifting apart again.
+ *
+ * The console has two themes (dark default, light) stored on this wrapper as
+ * `data-theme`. The palette override lives in `index.css` under
+ * `.console-shell[data-theme="light"]`, so public pages stay untouched.
  */
 export type ConsoleNavItem = {
   id: string;
@@ -20,6 +24,16 @@ export type ConsoleNavGroup = {
   label?: string;
   items: ConsoleNavItem[];
 };
+
+const THEME_KEY = "silveri_console_theme";
+
+function readTheme(): "dark" | "light" {
+  try {
+    return window.localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
 
 export function ConsoleShell({
   role,
@@ -41,6 +55,17 @@ export function ConsoleShell({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">(readTheme);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Storage can be blocked; the toggle still works for this visit.
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((value) => (value === "light" ? "dark" : "light"));
 
   // A navigation tap should always close the mobile drawer.
   useEffect(() => {
@@ -124,7 +149,13 @@ export function ConsoleShell({
   );
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] text-neutral-100">
+    <div
+      className={clsx(
+        "console-shell min-h-screen",
+        theme === "light" ? "bg-[#f5f5f2] text-neutral-900" : "bg-[#0a0a0a] text-neutral-100"
+      )}
+      data-theme={theme}
+    >
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-white/10 bg-black lg:block">
         {sidebar}
@@ -177,6 +208,19 @@ export function ConsoleShell({
                 {actions}
               </div>
             ) : null}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+              title={theme === "light" ? "Dark theme" : "Light theme"}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-white/10 text-neutral-300 transition hover:border-white/25 hover:text-white"
+            >
+              {theme === "light" ? (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Sun className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
           </div>
         </header>
 

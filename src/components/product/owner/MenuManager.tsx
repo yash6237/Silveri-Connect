@@ -156,20 +156,20 @@ export function MenuManager({ credential }: { credential: string }) {
   const query = search.trim().toLowerCase();
   const visibleSections = query
     ? sections
-        .map((section) => ({
-          ...section,
-          items: section.items.filter((item) =>
-            [item.name, item.price, item.description]
-              .filter(Boolean)
-              .join(" ")
-              .toLowerCase()
-              .includes(query)
-          ),
-        }))
-        .filter(
-          (section) =>
-            section.items.length > 0 || section.name.toLowerCase().includes(query)
-        )
+        .map((section) => {
+          const sectionMatch = section.name.toLowerCase().includes(query);
+          const items = sectionMatch
+            ? section.items
+            : section.items.filter((item) =>
+                [item.name, item.price, item.description]
+                  .filter(Boolean)
+                  .join(" ")
+                  .toLowerCase()
+                  .includes(query)
+              );
+          return { ...section, items };
+        })
+        .filter((section) => section.items.length > 0)
     : sections;
 
   return (

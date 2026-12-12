@@ -154,6 +154,8 @@ Ran the client's 11-section list against the live code and fixed the gaps found.
 - **Reviews date range:** Admin → Reviews gains **From / To** date inputs (with Clear dates) alongside search, business, category, rating, posted and sort. The API accepts `from` / `to` (`YYYY-MM-DD`, inclusive) on `GET /api/admin/reviews`.
 - **Every table searchable:** Owner → Orders adds a search box (order ID, customer, phone, item, note) and pagination (8 per page); the status filters stay. Owner → Digital Menu adds an item search that filters sections and auto-opens matches. Owner → Queue adds a token / name / phone search over waiting and finished guests. Admin dashboard **Entries** adds search (store, action, text, IP, device, user-agent) plus newest/oldest sort and pagination (20 per page).
 - **Already covered and re-verified:** business table (search / status+plan filter / sort / page size / pagination / View–Edit–Disable–Enable–Delete), admin Users and Reviews tab, owner Customers, review category CRUD, plan catalogue, QR bundle downloads, services chips, owner PII stripping, permissions matrix, black-and-white console shell, responsive drawer.
+- **Theme toggle:** the shared console header now has a **sun/moon** switch. Both admin and owner can flip between the black console (default) and a bright/white palette; the choice is saved in `localStorage` (`silveri_console_theme`) and applies to the whole console only — public pages stay unchanged. Everything in the console (tables, cards, sidebars, badges, inputs, date pickers) follows the palette.
+- **Small fixes from the review:** menu search now shows the whole section when the section name matches (not an empty section), and the dark date inputs get a readable native picker.
 - **Test:** `p10-api-test.mjs` checks the review date range (future / past / wide) and that the detail-page data (users + reviews scoped by business, menu + queue present) loads admin-only.
 - **Still open by design:** events older than the retention window stay on disk (read window only); owner-side category filtering; category-aware review text generation; no automatic purge job.
 
@@ -193,6 +195,7 @@ No SQL migration. `normalizeBusiness()` lazily adds `services: []` to older busi
 8. **Regression** — `npx tsc --noEmit`, `npm run build`, `npm run test:smoke`, plus the API scripts `p3-api-test.mjs`, `p7-api-test.mjs`, `p8-api-test.mjs`, `p9-api-test.mjs`, `p10-api-test.mjs`.
 9. **Business detail + date range** — Admin → Client Profile: open a client and confirm the Activity snapshot shows customers, scans, reviews, menu and queue. Admin → Reviews: set From to a future date → zero rows; set a wide range → all rows return; Clear dates resets.
 10. **Owner tables** — Owner → Orders search a name and page with Prev/Next; Owner → Digital Menu search an item and confirm its section opens; Owner → Queue search a token; Admin dashboard → Entries search an action and flip the newest/oldest sort.
+11. **Theme** — in either console tap the sun icon in the header: the whole console turns white/bright; tap the moon to return to black. Reload — the choice is remembered, and the public site looks the same in both.
 
 
 

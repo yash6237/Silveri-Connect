@@ -232,7 +232,8 @@ export function ReviewsPanel({
               setPage(1);
             }}
             className="min-h-[38px] max-w-[190px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >            <option value="">All businesses</option>
+          >
+            <option value="">All businesses</option>
             {restaurants.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}

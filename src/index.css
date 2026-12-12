@@ -304,4 +304,209 @@
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Console themes (admin + owner). Dark is the default; `data-theme`    */
+/* on `.console-shell` flips the same components to a bright palette.   */
+/* Public pages are never inside `.console-shell`, so they stay as-is.  */
+/* ------------------------------------------------------------------ */
+
+.console-shell {
+  color-scheme: dark;
+}
+
+.console-shell[data-theme="light"] {
+  color-scheme: light;
+  background: #f5f5f2;
+  color: #111111;
+}
+
+/* Surfaces ---------------------------------------------------------- */
+.console-shell[data-theme="light"] [class~="bg-ink-950"],
+.console-shell[data-theme="light"] [class~="bg-ink-950/30"],
+.console-shell[data-theme="light"] [class~="bg-ink-950/40"],
+.console-shell[data-theme="light"] [class~="bg-ink-950/50"],
+.console-shell[data-theme="light"] [class~="bg-ink-950/60"],
+.console-shell[data-theme="light"] [class~="bg-ink-950/70"],
+.console-shell[data-theme="light"] [class~="bg-ink-950/80"],
+.console-shell[data-theme="light"] [class~="bg-ink-900"],
+.console-shell[data-theme="light"] [class~="bg-ink-900/40"],
+.console-shell[data-theme="light"] [class~="bg-ink-900/50"],
+.console-shell[data-theme="light"] [class~="bg-ink-900/60"],
+.console-shell[data-theme="light"] [class~="bg-ink-900/70"],
+.console-shell[data-theme="light"] [class~="bg-ink-900/80"],
+.console-shell[data-theme="light"] [class~="bg-ink-900/95"] {
+  background-color: #ffffff;
+}
+
+.console-shell[data-theme="light"] [class~="bg-ink-800"] {
+  background-color: #f4f4f1;
+}
+
+.console-shell[data-theme="light"] [class~="bg-white/[0.02]"],
+.console-shell[data-theme="light"] [class~="bg-white/[0.03]"],
+.console-shell[data-theme="light"] [class~="bg-white/[0.04]"],
+.console-shell[data-theme="light"] [class~="bg-white/[0.06]"],
+.console-shell[data-theme="light"] [class~="bg-white/5"] {
+  background-color: #f0f0ec;
+}
+
+.console-shell[data-theme="light"] [class~="bg-white/10"] {
+  background-color: #e7e7e2;
+}
+
+.console-shell[data-theme="light"] [class~="hover:bg-white/[0.03]"]:hover,
+.console-shell[data-theme="light"] [class~="hover:bg-white/[0.05]"]:hover,
+.console-shell[data-theme="light"] [class~="hover:bg-white/[0.06]"]:hover,
+.console-shell[data-theme="light"] [class~="hover:bg-white/[0.07]"]:hover,
+.console-shell[data-theme="light"] [class~="hover:bg-white/[0.08]"]:hover,
+.console-shell[data-theme="light"] [class~="hover:bg-white/5"]:hover,
+.console-shell[data-theme="light"] [class~="hover:bg-white/10"]:hover,
+.console-shell[data-theme="light"] [class~="hover:bg-ink-900"]:hover {
+  background-color: #e7e7e2;
+}
+
+/* The sidebar and mobile drawer. */
+.console-shell[data-theme="light"] [class~="bg-black"] {
+  background-color: #ffffff;
+}
+
+.console-shell[data-theme="light"] [class~="bg-black/85"] {
+  background-color: rgba(255, 255, 255, 0.92);
+}
+
+/* Inverted primary elements: white buttons / active nav become black. */
+.console-shell[data-theme="light"] [class~="bg-white"] {
+  background-color: #141414;
+}
+
+.console-shell[data-theme="light"] [class~="bg-white"][class~="text-black"],
+.console-shell[data-theme="light"] [class~="bg-white"][class~="text-ink-950"] {
+  color: #ffffff;
+}
+
+.console-shell[data-theme="light"] [class~="hover:bg-neutral-200"]:hover {
+  background-color: #2f2f2f;
+}
+
+/* Text -------------------------------------------------------------- */
+.console-shell[data-theme="light"] [class~="text-white"] {
+  color: #0c0c0c;
+}
+
+.console-shell[data-theme="light"] [class~="text-black"],
+.console-shell[data-theme="light"] [class~="text-neutral-100"],
+.console-shell[data-theme="light"] [class~="text-neutral-300"] {
+  color: #18181b;
+}
+
+.console-shell[data-theme="light"] [class~="text-neutral-400"],
+.console-shell[data-theme="light"] [class~="text-silver-300"] {
+  color: #3f3f46;
+}
+
+.console-shell[data-theme="light"] [class~="text-neutral-500"],
+.console-shell[data-theme="light"] [class~="text-silver-400"] {
+  color: #52525b;
+}
+
+.console-shell[data-theme="light"] [class~="text-neutral-600"],
+.console-shell[data-theme="light"] [class~="text-silver-500"] {
+  color: #6b7280;
+}
+
+.console-shell[data-theme="light"] [class~="text-silver-600"] {
+  color: #9ca3af;
+}
+
+.console-shell[data-theme="light"] [class~="text-silver-700"] {
+  color: #a8a8b0;
+}
+
+.console-shell[data-theme="light"] [class~="text-silver-100"],
+.console-shell[data-theme="light"] [class~="text-silver-200"] {
+  color: #18181b;
+}
+
+/* Accents: yellow/green/red need to darken on a white surface. */
+.console-shell[data-theme="light"] [class*="text-amber-1"],
+.console-shell[data-theme="light"] [class*="text-amber-2"],
+.console-shell[data-theme="light"] [class*="text-amber-3"],
+.console-shell[data-theme="light"] [class*="text-amber-4"],
+.console-shell[data-theme="light"] [class*="text-amber-5"] {
+  color: #b45309;
+}
+
+.console-shell[data-theme="light"] [class*="text-emerald-"] {
+  color: #047857;
+}
+
+.console-shell[data-theme="light"] [class*="text-red-"] {
+  color: #b91c1c;
+}
+
+.console-shell[data-theme="light"] [class*="text-sky-"] {
+  color: #0369a1;
+}
+
+/* Borders ----------------------------------------------------------- */
+.console-shell[data-theme="light"] [class~="border-white/10"],
+.console-shell[data-theme="light"] [class~="border-white/12"],
+.console-shell[data-theme="light"] [class~="border-white/15"],
+.console-shell[data-theme="light"] [class~="border-white/[0.06]"],
+.console-shell[data-theme="light"] [class~="border-white/[0.07]"],
+.console-shell[data-theme="light"] [class~="border-white/[0.08]"],
+.console-shell[data-theme="light"] [class~="border-white/[0.1]"],
+.console-shell[data-theme="light"] [class~="border-white/[0.12]"] {
+  border-color: #e4e4df;
+}
+
+.console-shell[data-theme="light"] [class~="border-white/25"] {
+  border-color: #d1d1cb;
+}
+
+.console-shell[data-theme="light"] [class*="hover:border-white/"]:hover {
+  border-color: #a3a3a0;
+}
+
+.console-shell[data-theme="light"] [class*="focus:border-white/"]:focus {
+  border-color: #a3a3a0;
+}
+
+.console-shell[data-theme="light"] [class*="placeholder:text-silver-"]::placeholder {
+  color: #9ca3af;
+}
+
+.console-shell[data-theme="light"] [class*="hover:text-white"]:hover {
+  color: #0c0c0c;
+}
+
+.console-shell[data-theme="light"] [class*="hover:text-silver-"]:hover {
+  color: #3f3f46;
+}
+
+/* Shared card surfaces ---------------------------------------------- */
+.console-shell[data-theme="light"] .panel {
+  border-color: #e4e4df;
+  background: linear-gradient(180deg, #ffffff, #fafaf7);
+  box-shadow:
+    0 1px 0 0 rgba(0, 0, 0, 0.03) inset,
+    0 28px 60px -50px rgba(0, 0, 0, 0.35);
+  color: #111111;
+}
+
+.console-shell[data-theme="light"] .panel::before {
+  border-color: rgba(0, 0, 0, 0.05);
+}
+
+.console-shell[data-theme="light"] .glass {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #e4e4df;
+  box-shadow: 0 24px 56px -40px rgba(0, 0, 0, 0.3);
+}
+
+.console-shell[data-theme="light"] .shadow-inner-line {
+  box-shadow: 0 1px 0 0 rgba(0, 0, 0, 0.05) inset;
+}
+
+
 
