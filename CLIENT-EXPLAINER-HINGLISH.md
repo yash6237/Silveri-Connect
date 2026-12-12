@@ -242,3 +242,119 @@ node p10-api-test.mjs
 ```
 
 Live checks: `/api/health` 200, `/`, `/admin`, `/owner/login` 200, admin routes anon → 401.
+
+---
+
+## 11. Admin Dashboard page — har button aur number ka matlab
+
+Client jab `/admin` pe pehli baar dekhega to yahi page khulta hai. Neeche sab kuch order me:
+
+### 11.1 Upar ka header (har page pe same)
+
+| Cheez | Kya karta hai |
+|---|---|
+| Page title + subtitle | Batata hai kaunsa section khula hai (Dashboard, All Business, etc.) |
+| **Refresh** | Server se latest data dobara laata hai. Kuch change nahi karta, sirf numbers update. |
+| **Sign out** | Admin login band (token hat jata hai). Data server pe safe rehta hai. |
+| **Sun / Moon icon** | Console dark ↔ bright theme. Choice browser me save. |
+| **Hamburger (☰)** | Sirf mobile pe — sidebar kholta hai. |
+
+### 11.2 Left sidebar
+
+- **S** logo / Silveri Connect → public website pe le jata hai.
+- Groups: **Main** (Dashboard), **Business** (All Business, Add Business, Waiting Queue, QR Review, Digital Menu), **Users** (All Users, Add User), **Feedback** (Reviews), **Billing** (Plans & Subscriptions), **Account** (Client Profile, My Profile, Settings).
+- Jo item **white highlight** me hai = wahi page khula hai.
+- Neeche **Back to site** → public website.
+
+### 11.3 Top 5 number cards (har admin page pe dikhte hain)
+
+| Number | Matlab | Kaise badhta hai |
+|---|---|---|
+| **Businesses** | Kitne clients/businesses total add hain | Add Business se naya banane pe |
+| **QR codes** | Kitne QR codes generate hue (review/menu/queue, sab) | Business add / QR banane pe |
+| **QR scans** | QR link kitni baar khula (har visit counted) | Customer QR scan kare to |
+| **Button clicks** | Review page pe action button kitni baar dabaya | Customer "Post on Google" dabaye to |
+| **Feedback** | Private feedback kitne aaye (1–2★ wale) | Customer low rating pe feedback likhe to |
+
+**Important:** ye numbers **events** se aate hain, kisi manual entry se nahi. Isliye scan = 10 aur review = 4 ho sakta hai — 10 logon ne QR khola, 4 ne rating di.
+
+### 11.4 Dashboard ke filters
+
+- **Business** dropdown → "All businesses" ya ek client choose karo. Neeche ke 4 cards + Entries usi client ka data dikhate hain.
+- **From / To** → date range (start se end tak, dono din include).
+- **Apply** → filter lagta hai (jab tak Apply nahi dabaya, data purana rehta hai).
+- **Reset** → saare filters clear.
+
+### 11.5 Dashboard ke 4 rating cards
+
+| Card | Matlab |
+|---|---|
+| **Positive (3–5★)** | 3, 4, 5 star kitne logon ne diye (total) |
+| **Negative (1–2★)** | 1 aur 2 star kitne aaye |
+| **Average rating** | Sab ratings ka average (1–5). Rating na ho to "—" |
+| **Button clicks** | Isi filter me kitni baar Google button dabaya |
+
+### 11.6 Rating breakdown
+
+5★ se 1★ tak har row me: **kitne logon ne wo rating di** (right me number) aur bar usi ke proportion me. 3–5★ **green**, 1–2★ **red**.
+
+### 11.7 Entries table (activity log)
+
+Har row = customer ki ek action. Columns:
+
+| Column | Matlab |
+|---|---|
+| **When** | Kab hua (date + time) |
+| **Store** | Kaunsa business (store code + area bhi) |
+| **Action** | Kya kiya: **QR scan** (QR khola), **Rating** (star diye), **Text picked** (review text chuna), **Posted to Google** (Google pe gaya), **Feedback submitted** (private feedback) |
+| **Rating** | Us action pe kitne star the (na ho to —) |
+| **Picked text** | Kaunsa review text chuna (hover karke poora dikhta hai) |
+| **Clicked** | Sirf "Posted to Google" / "Feedback" pe — **Yes/No** = final button click hua ya nahi |
+| **IP** | Customer ka internet address (WiFi ka address) |
+| **Device** | Browser ka random device ID (pehle 10 characters). `s:xxxx` = temporary session ID |
+| **User agent** | Browser + phone/OS info (e.g. Android Chrome) |
+
+Table ke controls: **Search** (store, action, text, IP, device), **Newest first / Oldest first**, **20 rows per page**, **Prev / Next**.
+
+### 11.8 "Device", "IP", "User agent" — client ko simple answer
+
+- **Device ID** phone ka IMEI/serial **nahi** hai. Ye browser khud banata hai aur us customer ke browser me save karta hai. Same browser se dobara aaye → same ID. Incognito ya browser data clear → naya ID. Isliye hum "same visitor" pehchan sakte hain, par kisi ka naam/phone khud se nahi pata karte.
+- `s:xxxxxxxx` tab dikhta hai jab browser storage block ho — us case me session ID temporary hota hai.
+- **IP** internet connection ka address hai (ISP deta hai). Same WiFi pe 5 log = same IP. Isse vyakti nahi, network pehchanta jata hai; network badalne pe IP badal jata hai.
+- **User agent** = browser + operating system ki string (Chrome/Android, Safari/iPhone). Isse pata chalta hai kis type ke device se aaya.
+- **Owner ko ye teen cheezein kabhi nahi dikhti** — server hi owner ke response se hata deta hai.
+
+### 11.9 Client ke expected sawaal (dashboard-specific)
+
+**Q: Ye numbers real-time hain?**
+A: Page khulte hi latest aate hain; **Refresh** dabane pe turant update. Continuous auto-refresh nahi hai (server load kam rakhne ke liye).
+
+**Q: Scan 20 hain par review 3 — kyun?**
+A: Scan sirf QR kholna hai. Review tab banta hai jab customer star + text + Google post kare. Funnel aise hi girta hai — yahi normal hai.
+
+**Q: Ek customer 2 baar scan kare to?**
+A: 2 scan events count honge, lekin Users me wo **ek hi row** rahega (same device ID). Isliye scan > customers ho sakta hai.
+
+**Q: "Button clicks" aur "Posted to Google" me farq?**
+A: Click = button dabaya. Posted = push event confirm hua. Isliye click thoda zyada ho sakta hai (customer dobara dabaye, ya page reload kare).
+
+**Q: Rating average kaise nikala?**
+A: Sab ratings ka weighted average (1★=1 ... 5★=5). Sirf di gayi ratings ka, scan ka nahi.
+
+**Q: Entries kitne purane dikhte hain?**
+A: Default **90 din** ka window (Settings me 1 week / 1 month / 1 year). Newest first, 20 per page.
+
+**Q: Date filter kaise lagta hai?**
+A: From/To select karke **Apply**. Dono din include hote hain. **Reset** se clear.
+
+**Q: Data delete ho jata hai kya Refresh/Sign out se?**
+A: Nahi. Refresh sirf dobara padhta hai, Sign out sirf login band karta hai. Data Netlify Blobs me server-side rehta hai.
+
+**Q: Naya business kahan se add karun?**
+A: Sidebar → **Business → Add Business** (dashboard se nahi).
+
+**Q: Ye page mobile pe chalega?**
+A: Haan — ☰ se sidebar, tables sideways scroll, cards 2-2 karke stack ho jate hain.
+
+**Q: Kya customer ko pata chalta hai ki track ho raha hai?**
+A: Public review/menu page pe guest notice hai; privacy policy me device ID/IP/orders/retention likha hai. Naam/phone sirf tab jab customer khud de.
