@@ -358,3 +358,85 @@ A: Haan — ☰ se sidebar, tables sideways scroll, cards 2-2 karke stack ho jat
 
 **Q: Kya customer ko pata chalta hai ki track ho raha hai?**
 A: Public review/menu page pe guest notice hai; privacy policy me device ID/IP/orders/retention likha hai. Naam/phone sirf tab jab customer khud de.
+
+---
+
+## 12. "All Business" page — ek-ek cheez
+
+Sidebar: **Business → All Business**. Ye poore client base ki master table hai.
+
+### 12.1 Upar ki 5 cards
+Businesses / QR codes / QR scans / Button clicks / Feedback — same company-wide totals jo dashboard pe hain.
+
+### 12.2 Filters (table ke upar)
+
+| Control | Kaam |
+|---|---|
+| Search box | Name, owner, phone ya city se dhundo |
+| Status dropdown | All statuses / Active / Plan expired / Disabled |
+| Plan dropdown | All plans / koi ek plan / No plan |
+| Sort dropdown | Newest first / Name A–Z / Expiry soonest / Amount high → low |
+| Rows per page | 10 / 25 / 50 |
+| "X of Y shown" | Filter ke baad kitne dikh rahe, total kitne |
+
+### 12.3 Har row me kya likha hota hai
+
+1. **Business block** — naam ke initials ka box, business ka naam, brand · category · area/city, aur neeche `/store-code · reviews · menu · queue · N scans` (kaunse module on hain + total scans).
+2. **Owner** — owner ka naam, uske neeche phone ya owner email ("No contact" agar dono nahi).
+3. **Plan** — plan ka naam (1 Month / 3 Months / 1 Year etc.) aur ₹ amount.
+4. **Expiry** — end date + coloured status pill:
+   - **N days left** → green (7 din se zyada)
+   - **N days left** → amber (7 din ya kam)
+   - **Plan expired** → red
+   - **Disabled** → red
+   - **No plan** → grey
+5. **Actions** — 4 buttons:
+   - **View / Hide** → row ke andar detail kholta/band karta hai
+   - **Edit** → modal: owner name, phone, category, services, plan, amount, start/end date, status
+   - **Disable / Enable** → login + public pages band / wapas on (data safe rehta hai)
+   - **🗑 Delete** → confirm ke baad **permanent**: QR codes, scans, menu, queue, feedback sab hat jate hain
+
+### 12.4 View kholne pe kya milta hai
+
+- **QR card** (Review / Menu / Queue tabs, agar ek se zyada module on hain)
+- **Download \<purpose\> QR** → PNG file, print ke liye
+- **Review link** + Copy button
+- **Short link** + Copy (print me chhota padta hai, purane print bhi chalta rehta hai)
+- **Menu page / Queue page** → public page naye tab me
+- **Owner link** → copy karke owner ko bhejo, wo seedha login kar sakta hai
+- **Owner email** (agar set hai)
+- **QR codes list** — har QR ka naam + us QR ke scans/clicks; naya QR add karne ke liye label (jaise "Table 4") + Add
+- **Edit review texts** → us business ke review text pool kholta hai
+- **Refresh AI** → review texts ka pool dobara generate
+- **Delete** → same permanent delete
+
+### 12.5 Subscription block (View ke andar)
+
+Plan · Amount · Period (start → end) · **Days left** · **Edit plan** button (wahi edit modal) · **Payment history**:
+Date · Plan · Amount · Note — har plan/amount save pe naya entry banta hai.
+
+### 12.6 Neeche pagination
+`Page X of Y` · `1–10 of 45` · **Prev / Next**.
+
+### 12.7 Client ke sawaal
+
+**Q: Disable aur Plan expired me farq?**
+A: Disable = admin ne manually band kiya (login + public pages band, data safe). Plan expired = plan ki date khatam ho gayi, system ne khud roka. Dono me owner login nahi kar sakta; Enable ya plan renew karte hi chalu.
+
+**Q: Disable karne se data delete hota hai?**
+A: Nahi. Sirf access band hota hai. Delete alag cheez hai — wo permanent hai.
+
+**Q: Delete ke baad wapas?**
+A: Nahi, permanent. Isliye client ko pehle Disable karne ko bolo, delete sirf tab jab pakka ho.
+
+**Q: View aur Client Profile me farq?**
+A: **View** = isi list me chhota detail (QR + subscription + payment). **Client Profile** = poora page — users, reviews, menu, queue, scans sab.
+
+**Q: Ek business ke 2 QR kaise?**
+A: View → QR codes → label likho (Table 4, Counter) → Add. Har QR ka scan/click alag count hota hai.
+
+**Q: Owner ko login kaise denge?**
+A: View → **Owner link** copy karke bhej do (ya email+password Add Business ke time set kiya tha).
+
+**Q: Payment history kaun banata hai?**
+A: Jab bhi plan/amount save hota hai (Add ya Edit), entry automatic banti hai. Manual entry nahi.
