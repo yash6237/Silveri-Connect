@@ -440,3 +440,75 @@ A: View → **Owner link** copy karke bhej do (ya email+password Add Business ke
 
 **Q: Payment history kaun banata hai?**
 A: Jab bhi plan/amount save hota hai (Add ya Edit), entry automatic banti hai. Manual entry nahi.
+
+---
+
+## 13. Waiting Queue — kya hai, kaun kya karta hai
+
+### 13.1 Ek line me
+Customer QR scan karke **phone se hi line me lag jata hai** aur token pa leta hai; owner console se "Call next" karta hai. Koi paper slip, koi app download nahi. Salon / barber / clinic / spa ke liye banaya gaya hai.
+
+### 13.2 Customer ko kya dikhta hai (`/q/<store-code>`)
+
+1. Business ka naam + address.
+2. **Name** aur **phone** (phone optional; agar OTP on hai to 6-digit code se verify).
+3. **"Get my token"** → token number mil jata hai.
+4. Live screen:
+   - **Your token** (bada number) + **Now serving** (counter pe kaun hai)
+   - **People ahead** (aapse pehle kitne) + **Waiting** (total line me kitne)
+   - **"Roughly X min before your turn"** (average service time se estimate)
+   - Status line: "You are next. Stay nearby." / "It's your turn — please go to the counter."
+   - Page **har 3 second me khud refresh** hota hai.
+5. **Leave queue** button (token cancel). Turn ke baad "All done — thank you!" + **Join again**.
+
+### 13.3 Owner console (`Waiting Queue` tab)
+
+Upar: **Accepting customers / Paused** pill, `N waiting · N served · N today`, **Search** (token/name/phone), **Refresh**, **Pause / Resume**, **Reset day**.
+
+- **Pause** = naye customer join nahi kar sakte (line chalti rahegi).
+- **Reset day** = confirm ke baad aaj ke sab token clear, numbering 1 se shuru.
+- **Add walk-in** = guest ka naam (+ phone optional) daal ke token do — jo QR scan nahi kar paya.
+- **Now serving** card = bada token, guest ka naam, "Called at" time; **Call next**, **Done**, **Skip**.
+- **Waiting list** = har token ke saath Call (dobara announce) aur Skip.
+- **Served list** = aaj ke done/skip hue tokens.
+
+### 13.4 Admin console (`Business → Waiting Queue`)
+
+- 4 cards: **Businesses** (queue module wale clients), **Open right now**, **Served today**, **Avg min / guest**.
+- Neeche sirf un clients ki list jinke queue module on hai — har row me `Queue open · N served · day`.
+- Row ke actions same: View (queue QR download + queue page link + owner link), Edit, Disable, Delete.
+- Admin queue **chalata nahi** — sirf monitor karta hai; asli control owner ke paas hai.
+
+### 13.5 Numbers ka matlab
+
+| Number | Matlab |
+|---|---|
+| Waiting | Abhi line me kitne khade hain |
+| Served | Aaj kitne ka kaam ho gaya (done) |
+| Today | Aaj ke total tokens (waiting + served + skipped) |
+| Ahead | Customer se pehle kitne log hain |
+| Avg min / guest | Business ki average service time (owner set karta hai, default 5 min) |
+| Estimate | Ahead × avg service time |
+
+### 13.6 Client ke sawaal
+
+**Q: Token number roz reset hota hai?**
+A: Haan — har din 1 se shuru. Manual **Reset day** bhi kar sakte ho.
+
+**Q: Done aur Skip me farq?**
+A: Done = customer ki service ho gayi (served count badhta hai). Skip = wo nahi aaya / chhod diya (token band, served me nahi ginta).
+
+**Q: Customer page band kar de to token chala jata hai?**
+A: Nahi, token line me rehta hai. Wapas wahi link kholne pe apna token/position dikh jata hai.
+
+**Q: Customer ko notification jata hai?**
+A: Page khula ho to 3 second me khud update hota hai + "You are next" alert. SMS/WhatsApp push abhi nahi (OTP SMS alag cheez hai, agar configure ho).
+
+**Q: Kya appointment/booking bhi hai?**
+A: Nahi. Ye sirf **walk-in line** hai — time slot booking feature nahi.
+
+**Q: Pause karne se line khatam?**
+A: Nahi, sirf naye joining band. Andar wale customers normal serve hote hain.
+
+**Q: Queue band kaise?**
+A: Business Edit me queue module off kar do — public queue page band, data rehta hai.
