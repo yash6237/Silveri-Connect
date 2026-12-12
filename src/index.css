@@ -484,6 +484,14 @@
   color: #3f3f46;
 }
 
+/* Keep light text on dark photo/scrim overlays (image labels, modal scrims). */
+.console-shell[data-theme="light"] [class*="bg-black/"][class~="text-white"],
+.console-shell[data-theme="light"] [class*="bg-black/"][class~="text-silver-100"],
+.console-shell[data-theme="light"] [class*="bg-black/"][class~="text-silver-200"],
+.console-shell[data-theme="light"] [class*="bg-black/"][class~="text-silver-300"] {
+  color: #ffffff;
+}
+
 /* Shared card surfaces ---------------------------------------------- */
 .console-shell[data-theme="light"] .panel {
   border-color: #e4e4df;
