@@ -11,10 +11,25 @@ export const CATEGORY_TYPES = ["restaurant", "salon", "shop"];
 export const ALL_CATEGORY = "All";
 
 const DEFAULTS = {
-  restaurant: ["Food", "Taste", "Service", "Ambience"],
-  salon: ["Haircut", "Hygiene", "Staff Behaviour", "Pricing"],
-  shop: ["Product", "Staff", "Pricing", "Cleanliness"],
+  restaurant: [
+    "Food",
+    "Taste",
+    "Service",
+    "Staff Behaviour",
+    "Ambience",
+    "Hygiene",
+    "Pricing",
+  ],
+  salon: ["Haircut", "Staff Behaviour", "Hygiene", "Service", "Pricing"],
+  shop: ["Product", "Staff Behaviour", "Cleanliness", "Pricing", "Service"],
 };
+
+/**
+ * Bumped when the shipped defaults grow. Older stored docs are merged with the
+ * new labels on read (and persisted on the next admin visit), so established
+ * clients get the extra topics without losing their custom edits.
+ */
+const DEFAULTS_VERSION = 2;
 
 const MAX_ITEMS = 24;
 const MAX_LABEL = 40;
@@ -94,17 +109,28 @@ async function writeCategories(type, items) {
   const next = {
     type: resolved,
     items: normalizeItems(items),
+    version: DEFAULTS_VERSION,
     updatedAt: new Date().toISOString(),
   };
   await dbSet(docKey(resolved), next);
   return next;
 }
 
+/** Stored items plus any default label the doc predates. */
+function withNewDefaults(type, items) {
+  const have = new Set(items.map((item) => item.label.toLowerCase()));
+  const extra = defaultItems(type).filter((item) => !have.has(item.label.toLowerCase()));
+  return normalizeItems([...items, ...extra]);
+}
+
 /** Effective list for a type. Never writes, so public reads stay cheap. */
 export async function listCategories(type, { activeOnly = false } = {}) {
   const resolved = categoryType(type);
   const doc = await readCategoryDoc(resolved);
-  const items = doc ? doc.items : defaultItems(resolved);
+  let items = doc ? doc.items : defaultItems(resolved);
+  if (doc && Number(doc.version || 1) < DEFAULTS_VERSION) {
+    items = withNewDefaults(resolved, items);
+  }
   return items.filter((item) => (activeOnly ? item.active : true));
 }
 
@@ -112,7 +138,8 @@ export async function listCategories(type, { activeOnly = false } = {}) {
 export async function ensureCategories(type) {
   const resolved = categoryType(type);
   const doc = await readCategoryDoc(resolved);
-  if (doc) return doc;
+  if (doc && Number(doc.version || 1) >= DEFAULTS_VERSION) return doc;
+  if (doc) return writeCategories(resolved, withNewDefaults(resolved, doc.items));
   return writeCategories(resolved, defaultItems(resolved));
 }
 

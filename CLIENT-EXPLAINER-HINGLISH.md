@@ -76,7 +76,7 @@ Plan/amount/dates owner ke liye **read-only** — "Managed by Silveri Connect".
 - Har outlet ke liye ek **permanent QR link** banta hai (`/r/<code>`). Business ka naam/slug badle to bhi QR same rehta hai — dobara print nahi karna padta.
 - Customer QR scan karta hai → star rating deta hai → review text choose karta hai → **Google pe post** karta hai.
 - Har step track hota hai: scan, rating, text pick, Google click, private feedback. Admin/owner ko counts dikhte hain.
-- **Review categories:** public page pe "Reviewing" chips — `All` + business type ke categories (Restaurant: Food, Taste, Service, Ambience; Salon: Haircut, Hygiene, Staff Behaviour, Pricing; Shop: Product, Staff, Pricing, Cleanliness). Admin CRUD kar sakta hai.
+- **Review categories:** public page pe store identity ke neeche aur rating card se pehle **Filter** row — `All` (default) + business type ke topics (Restaurant: Food, Taste, Service, Staff Behaviour, Ambience, Hygiene, Pricing; Salon: Haircut, Staff Behaviour, Hygiene, Service, Pricing; Shop: Product, Staff Behaviour, Cleanliness, Pricing, Service). Chip tap karte hi **review texts usi topic ke aa jate hain** (All pe neutral pool). Admin CRUD kar sakta hai; naya custom topic bhi kaam karta hai.
 - **Frozen:** star-rating flow, 1–2★ popup aur low-rating private feedback — client ke kehne pe inhe touch nahi kiya.
 
 ### 5.2 Digital Menu + Orders
@@ -160,6 +160,9 @@ A: Haan, per account 1 — device se Google review count nahi karta. Lekin same 
 
 **Q: Review gating (sirf khush customer ko Google bhejna) allowed hai?**
 A: Nahi. Google policy me review gating prohibited hai — sab customers ko neutrally ask karna allowed hai. Hamara tracking sirf clicks/reviews record karta hai, kisi ko force nahi karta.
+
+**Q: Review pe "Filter" ka kya kaam hai?**
+A: Guest pehle topic chunta hai (All default, ya Food / Service / Staff Behaviour / Hygiene etc.) aur uske baad jo review drafts dikhte hain wo usi topic ke hote hain — jaise "Staff Behaviour" pe staff ke baare me, "Food" pe khane ke baare me. Isse review zyada specific lagta hai, copy-paste jaisa generic nahi.
 
 **Q: Owner login kaise band hota hai jab plan expire ho?**
 A: Days left har request pe compute hote hain. Plan expire + grace khatam → `/api/owner/*` sab 403, owner ko "Your plan has expired, please renew." + Subscribe now and unlock dikhta hai.

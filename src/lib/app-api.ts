@@ -1127,6 +1127,25 @@ export async function getPublicMenu(slug: string): Promise<MenuPayload> {
   return api<MenuPayload>(`/public/menu/${encodeURIComponent(slug)}`);
 }
 
+/**
+ * Topic-filtered review drafts. `category` is the chip label ("Food",
+ * "Service", …); "All" is served from the neutral pool the page already has.
+ */
+export async function getReviewTexts(
+  slug: string,
+  category: string,
+  restaurantId = "",
+  storeCode = ""
+): Promise<{ category: string; pool: Record<string, string[]> }> {
+  const params = new URLSearchParams();
+  params.set("category", category);
+  if (restaurantId) params.set("b", restaurantId);
+  if (storeCode) params.set("store", storeCode);
+  return api<{ category: string; pool: Record<string, string[]> }>(
+    `/public/review-texts/${encodeURIComponent(slug)}?${params.toString()}`
+  );
+}
+
 export type PlaceOrderInput = {
   slug: string;
   restaurantId: string;

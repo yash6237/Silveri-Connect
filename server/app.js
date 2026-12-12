@@ -16,7 +16,7 @@ import {
   restEventPrefix,
   summarize,
 } from "./events.js";
-import { buildReviewPool, fallbackPool } from "./reviews.js";
+import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, savePlans } from "./plans.js";
 import { buildSitemap } from "./sitemap.js";
 import { readPlatformSettings, savePlatformSettings, RETENTION_CHOICES } from "./settings.js";
@@ -74,6 +74,7 @@ import {
   categoryType,
   deleteCategory,
   ensureCategories,
+  knownCategory,
   publicCategoryLabels,
   updateCategory,
 } from "./categories.js";
@@ -1974,6 +1975,52 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
     },
     pool: texts,
     poolSource: poolSource || "curated",
+  });
+});
+
+/**
+ * Topic-filtered drafts. The public review page loads the neutral pool once and
+ * calls this only when the guest taps a filter chip (Food, Service, Hygiene …),
+ * so the first paint stays light and each topic is generated in a few ms.
+ */
+app.get("/api/public/review-texts/:slug", async (req, res) => {
+  const requested = String(req.query.category || "").trim().slice(0, 40);
+  if (!requested) {
+    res.status(400).json({ error: "Pick a review category." });
+    return;
+  }
+
+  if (req.params.slug === DEMO_SLUG) {
+    const label = await knownCategory(DEMO_BUSINESS.type, requested);
+    res.json({
+      category: label,
+      pool:
+        label === ALL_CATEGORY
+          ? DEMO_BUSINESS.review.texts
+          : categoryPool(DEMO_BUSINESS.name, label),
+    });
+    return;
+  }
+
+  const business = await resolvePublicBusiness(req);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (!business.modules?.review) {
+    res.status(404).json({ error: "This business does not have the review page enabled." });
+    return;
+  }
+
+  // Anything that is not one of this business type's active labels is folded
+  // back to "All", so a stale bookmarked chip can never inject free text.
+  const label = await knownCategory(business.type, requested);
+  res.json({
+    category: label,
+    pool:
+      label === ALL_CATEGORY
+        ? business.review.texts
+        : categoryPool(business.name, label),
   });
 });
 

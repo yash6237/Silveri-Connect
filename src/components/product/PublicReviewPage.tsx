@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   Copy,
   ExternalLink,
+  Filter,
   Loader2,
   MessageSquare,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
 import {
   copyText,
   getPublicRestaurant,
+  getReviewTexts,
   recordEvent,
   submitFeedback,
   type PublicRestaurant,
@@ -93,6 +95,10 @@ export function PublicReviewPage({
   const [lowOpen, setLowOpen] = useState(false);
   const [customText, setCustomText] = useState("");
   const [category, setCategory] = useState("All");
+  // Topic drafts are fetched the first time a chip is tapped and then cached,
+  // so flip-flopping between Food/Service/All is instant.
+  const [categoryPools, setCategoryPools] = useState<Record<string, Record<string, string[]>>>({});
+  const [categoryLoading, setCategoryLoading] = useState("");
 
   const load = useCallback(async () => {
     setStep("loading");
@@ -118,6 +124,40 @@ export function PublicReviewPage({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Bring in topic-specific drafts only when needed.
+  useEffect(() => {
+    if (!data || category === "All" || categoryPools[category]) return;
+    let alive = true;
+    setCategoryLoading(category);
+    getReviewTexts(
+      slug,
+      category,
+      restaurantId || data.restaurant.id,
+      storeCode || data.restaurant.storeCode || ""
+    )
+      .then((result) => {
+        if (!alive) return;
+        setCategoryPools((prev) => ({ ...prev, [result.category]: result.pool }));
+      })
+      .catch(() => {
+        // Network hiccup: keep the neutral pool so the guest can still post.
+      })
+      .finally(() => {
+        if (alive) setCategoryLoading("");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [category, categoryPools, data, slug, restaurantId, storeCode]);
+
+  // A new filter means a new set of drafts; drop the old selection so the
+  // picked text never belongs to a different topic. A manually typed review is
+  // the guest's own words, so it is left alone.
+  useEffect(() => {
+    setSelected(-1);
+    setCopyState("idle");
+  }, [category]);
 
   useEffect(() => {
     if (!toast) return;
@@ -181,8 +221,9 @@ export function PublicReviewPage({
 
   const drafts = useMemo(() => {
     if (!data || !rating) return [];
-    return data.pool[String(rating)] ?? [];
-  }, [data, rating]);
+    const key = String(rating);
+    return categoryPools[category]?.[key] ?? data.pool[key] ?? [];
+  }, [data, rating, category, categoryPools]);
 
   const selectedText = customText.trim() || (selected >= 0 ? drafts[selected] ?? "" : "");
   const meta = rating ? getRating(rating) : null;
@@ -351,42 +392,55 @@ export function PublicReviewPage({
           showChange={false}
         />
 
-        {preview ? null : (
-          <>
-            <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Review category">
-              <span className="mr-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-                Reviewing
+        {/* Topic filter — the guest can ask for drafts about one thing only.
+            "All" is the neutral default, so the page never looks empty. */}
+        <div className="mt-3" role="group" aria-label="Filter reviews by topic">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
+              <Filter className="h-3 w-3 text-amber-400" aria-hidden="true" />
+              Filter
+            </span>
+            {categories.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={category === item}
+                onClick={() => setCategory(item)}
+                className={clsx(
+                  "min-h-[30px] rounded-full border px-2.5 text-[10.5px] font-semibold transition",
+                  category === item
+                    ? "border-amber-500/50 bg-amber-500/15 text-amber-200"
+                    : "border-white/10 bg-white/[0.03] text-silver-400 hover:border-white/25 hover:text-white"
+                )}
+              >
+                {item}
+              </button>
+            ))}
+            {categoryLoading === category ? (
+              <span className="inline-flex items-center gap-1 text-[10px] text-silver-500">
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Loading
               </span>
-              {categories.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={category === item}
-                  onClick={() => setCategory(item)}
-                  className={clsx(
-                    "min-h-[30px] rounded-full border px-2.5 text-[10.5px] font-semibold transition",
-                    category === item
-                      ? "border-amber-500/50 bg-amber-500/15 text-amber-200"
-                      : "border-white/10 bg-white/[0.03] text-silver-400 hover:border-white/25 hover:text-white"
-                  )}
-                >
-                  {item}
-                </button>
-              ))}
+            ) : null}
+          </div>
+          <p className="mt-1 text-[10px] leading-relaxed text-silver-600">
+            All is the default. Pick a topic (Food, Service, Hygiene …) to get reviews about
+            just that.
+          </p>
+        </div>
+
+        {preview ? null : (
+          <div className="mt-3">
+            <RatingBreakdown rating={data.restaurant.rating} />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] leading-relaxed text-silver-600">
+                One link per outlet. Send it to whoever needs to review or find this store.
+              </p>
+              <ShareButton
+                title={`${business}${businessPlace ? ` · ${businessPlace}` : ""}`}
+                text={`Rate your visit, open the menu or join the queue at ${business}.`}
+              />
             </div>
-            <div className="mt-3">
-              <RatingBreakdown rating={data.restaurant.rating} />
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[10px] leading-relaxed text-silver-600">
-                  One link per outlet. Send it to whoever needs to review or find this store.
-                </p>
-                <ShareButton
-                  title={`${business}${businessPlace ? ` · ${businessPlace}` : ""}`}
-                  text={`Rate your visit, open the menu or join the queue at ${business}.`}
-                />
-              </div>
-            </div>
-          </>
+          </div>
         )}
 
         <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
@@ -476,11 +530,20 @@ export function PublicReviewPage({
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] text-silver-600">
                   <Sparkles className="h-3 w-3 text-amber-400" aria-hidden="true" />
-                  {data.poolSource === "ai" ? "AI written" : "Curated"}
+                  {category === "All"
+                    ? data.poolSource === "ai"
+                      ? "AI written"
+                      : "Curated"
+                    : `${category} picks`}
                 </span>
               </div>
 
-              {drafts.length === 0 ? (
+              {categoryLoading === category && !categoryPools[category] ? (
+                <p className="mt-2 flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-ink-950/50 p-3 text-[12px] text-silver-400">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" />
+                  Loading {category} reviews…
+                </p>
+              ) : drafts.length === 0 ? (
                 <p className="mt-2 rounded-xl border border-white/[0.08] bg-ink-950/50 p-3 text-[12px] text-silver-400">
                   No options available for this rating yet. Please tell the staff directly.
                 </p>

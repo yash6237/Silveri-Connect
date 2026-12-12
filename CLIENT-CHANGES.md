@@ -25,6 +25,7 @@ Rule: changes ship in phases. Nothing is marked done until `tsc` + `build` + smo
 | P8 | Permissions matrix enforcement + privacy notice/policy updates. | **done** 2026-12-11 — owner PII stripped, matrix + guest notices |
 | P9 | Grace period after expiry + "Subscribe now and unlock" renewal requests + configurable visit retention. | **done** 2026-12-11 — see below |
 | P10 | Full checklist audit: business detail now shows every module, admin review date range, and search / sort / pagination on the remaining tables (orders, menu, queue, entries). | **done** 2026-12-11 — see below |
+| P11 | Review page **topic filter**: "Filter" chips (default "All") actually swap the review drafts, so picking Food/Service/Staff Behaviour/Hygiene/Pricing gives reviews about that topic. Console light/dark theme. | **done** 2026-12-13 — see below |
 
 ## P2/P3 shipped (2026-12-11)
 
@@ -157,7 +158,19 @@ Ran the client's 11-section list against the live code and fixed the gaps found.
 - **Theme toggle:** the shared console header now has a **sun/moon** switch. Both admin and owner can flip between the black console (default) and a bright/white palette; the choice is saved in `localStorage` (`silveri_console_theme`) and applies to the whole console only — public pages stay unchanged. Everything in the console (tables, cards, sidebars, badges, inputs, date pickers) follows the palette.
 - **Small fixes from the review:** menu search now shows the whole section when the section name matches (not an empty section), and the dark date inputs get a readable native picker.
 - **Test:** `p10-api-test.mjs` checks the review date range (future / past / wide) and that the detail-page data (users + reviews scoped by business, menu + queue present) loads admin-only.
-- **Still open by design:** events older than the retention window stay on disk (read window only); owner-side category filtering; category-aware review text generation; no automatic purge job.
+- **Still open by design:** events older than the retention window stay on disk (read window only); owner-side category filtering; no automatic purge job.
+
+## P11 Review topic filter (2026-12-13)
+
+The guest can now actually get **filtered reviews**, not just pick a chip label.
+
+- **Review page:** the row above the rating card is now labelled **Filter** with a `Filter` icon, `All` is the default chip, and every topic chip swaps the drafts. Helper line: "All is the default. Pick a topic (Food, Service, Hygiene …) to get reviews about just that."
+- **New API:** `GET /api/public/review-texts/:slug?category=Food` returns `{ category, pool }` for that topic. Only active labels of that business type are accepted — an unknown label folds back to `All`, so a stale link can never inject free text. Demo slug works too (`/r/silveri-demo`).
+- **Topic text engine:** `server/reviews.js` gains `categoryPool()` — human-written trait lines per topic (food, taste, service, staff, staff behaviour, behaviour, hygiene, pricing, price, haircut, product, cleanliness, ambience, delivery, waiting, quality) composed with the existing rating openers/closers. Result: 10 drafts per star, 1–2★ negative, 3 neutral, 4–5 positive, instant and free (no AI call per chip). Custom categories fall back to a `The <topic> …` template, so any admin-added label still works.
+- **More default topics:** restaurant defaults now `Food, Taste, Service, Staff Behaviour, Ambience, Hygiene, Pricing`; salon `Haircut, Staff Behaviour, Hygiene, Service, Pricing`; shop `Product, Staff Behaviour, Cleanliness, Pricing, Service`. A `DEFAULTS_VERSION` merge adds the new labels to already-seeded stores on read (and persists them on the next admin visit), without wiping custom edits.
+- **Client:** topic pools are fetched on first chip tap, cached in state, and the draft list shows "Loading <topic> reviews…" while in flight; a failed fetch silently keeps the neutral pool. Changing the filter resets the picked draft, keeps any text the guest typed. The "AI written / Curated" badge becomes "<Topic> picks".
+- **Test:** `p11-review-topics.mjs` (12 checks) — All default, new defaults present, each topic resolves with its own text, unknown topic → All, missing category → 400, unknown store → 404, unlisted label not echoed.
+- **Still open:** topic texts are curated (not AI) and are not editable in Admin → review texts yet; the neutral "All" pool remains the AI/curated one.
 
 ## Deliverables
 
