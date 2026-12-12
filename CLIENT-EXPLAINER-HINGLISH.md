@@ -1,0 +1,244 @@
+# Silveri Connect — Client Explainer (Hinglish)
+
+Ye document aap client ke saamne rakh sakte ho. Har cheez simple language me: **kya hai, kaun use karta hai, kaise kaam karta hai, kahan milega**. Neeche Q&A bank bhi hai jo client usually poochta hai.
+
+Live site: `https://silveri-connect.netlify.app`
+
+---
+
+## 1. Ek line me product
+
+Ek business ke liye **3 cheezein ek hi platform pe**: QR se Google review, digital menu + orders, aur waiting queue — plus admin ke liye poora business/subscription management aur owner ke liye apna console.
+
+---
+
+## 2. Teen roles — kaun kya kar sakta hai
+
+| Cheez | ADMIN (aap/company) | OWNER (client ka business) | GUEST (aam customer) |
+|---|---|---|---|
+| Login | Password (admin) | Email + password ya access link | Koi login nahi |
+| Business dekhe/edit kare | Sab businesses | Sirf apna business | — |
+| Plan, amount, dates | Sab ka change kar sakta hai | Sirf dekh sakta hai (read-only) | — |
+| Scans / reviews / ratings | Sab businesses ka | Sirf apne business ka | — |
+| Customer name & phone | Sab | Sirf apne business ka | — |
+| IP / device ID / browser / session | Sab dikhta hai | **Server se hi hata diya jata hai** (dikh hi nahi sakta) | Kabhi nahi |
+| Menu / queue / review settings | Sab | Sirf apne modules | — |
+| Public pages | Dekh sakta hai | Dekh sakta hai | Read + submit (review, order, token) |
+| Users history | Sab | Sirf apna | — |
+
+**Simple line client ke liye:** Admin sab kuch dekhta hai; owner apna data dekh sakta hai par customer ka IP/device kabhi nahi; customer ko sirf public pages dikhte hain.
+
+---
+
+## 3. Admin console — sidebar kya-kya hai
+
+| Group | Item | Kya karta hai |
+|---|---|---|
+| Main | Dashboard | Sab businesses ka overview: scans, ratings, QR codes, positives/negatives, entries log |
+| Business | All Business | Poori table — search, status/plan filter, sort, pagination; View / Edit / Disable / Enable / Delete |
+| Business | Add Business | Naya client add — name, owner, phone, email, location, category, services, plan, amount, dates |
+| Business | Waiting Queue | Queue module wale clients ki list + live stats (open, served, avg min) |
+| Business | QR Review | Review module wale clients + scan/rating counts |
+| Business | Digital Menu | Menu module wale clients + sections/items/available counts |
+| Users | All Users | Har customer ka funnel: device ID, IP, scans, review diya?, Google pe post kiya?, rating, orders |
+| Users | Add User | Manual walk-in customer (naam + phone) add |
+| Feedback | Reviews | Saare reviews ki table — search, business/category/rating/posted/**date range** filter, sort, pagination |
+| Billing | Plans & Subscriptions | Plan catalogue (1/2/3 mahine, 1 saal — naam, price, months, hide/show), plan usage, expiring clients, **renewal requests** |
+| Account | Client Profile | Ek client ka poora detail: profile, QRs, menu, users, reviews, scans, queue — sab ek page pe |
+| Account | My Profile | Admin ka apna account + sign out |
+| Account | Settings | Permissions matrix, grace/retention settings, privacy & security notes |
+
+**Theme:** header me **sun/moon icon** — console dark (default) ya bright/white. Choice browser me save rehti hai. Public pages nahi badalte.
+
+---
+
+## 4. Owner console — owner ko kya dikhta hai
+
+Owner ko sirf wahi modules dikhte hain jo uske business me on hain (404 link kabhi nahi).
+
+| Item | Kya karta hai |
+|---|---|
+| Dashboard | Apne business ke scans, clicks, positive/negative ratings |
+| Reviews (count) | Review texts aur apni activity dekh sakta hai |
+| Digital Menu | Sections + items CRUD — photo upload, price, Veg/Non-veg, available on/off |
+| Orders | Public menu se aaye orders — New / All / Served / Cancelled, Mark served / Cancel / Reopen, search + pagination |
+| Waiting Queue | Token issue, call next, done/skip, pause/resume, reset day, walk-in add, search |
+| Customers | Apne business ke customers ka funnel (naam, phone, scans, review, posted) — IP/device hidden |
+| My Profile | Apni business details edit, logo upload, saare QR cards download/copy |
+
+Plan/amount/dates owner ke liye **read-only** — "Managed by Silveri Connect".
+
+---
+
+## 5. Feature-by-feature: kya hai aur kaise kaam karta hai
+
+### 5.1 QR Review (Google review flow)
+- Har outlet ke liye ek **permanent QR link** banta hai (`/r/<code>`). Business ka naam/slug badle to bhi QR same rehta hai — dobara print nahi karna padta.
+- Customer QR scan karta hai → star rating deta hai → review text choose karta hai → **Google pe post** karta hai.
+- Har step track hota hai: scan, rating, text pick, Google click, private feedback. Admin/owner ko counts dikhte hain.
+- **Review categories:** public page pe "Reviewing" chips — `All` + business type ke categories (Restaurant: Food, Taste, Service, Ambience; Salon: Haircut, Hygiene, Staff Behaviour, Pricing; Shop: Product, Staff, Pricing, Cleanliness). Admin CRUD kar sakta hai.
+- **Frozen:** star-rating flow, 1–2★ popup aur low-rating private feedback — client ke kehne pe inhe touch nahi kiya.
+
+### 5.2 Digital Menu + Orders
+- Owner/admin menu sections banate hain, items add karte hain: **photo, naam, price, description, Veg/Non-veg, available toggle**.
+- Public menu page pe customer Add karta hai, cart me quantity badalta hai, naam/phone/note daal ke order place karta hai.
+- **Server price dobara calculate karta hai** — browser se price tamper nahi ho sakta, sirf quantity badal sakti hai.
+- Order owner ke **Orders** tab me New aata hai; owner Mark served / Cancel / Reopen kar sakta hai.
+- Payment counter pe hi hota hai (online payment abhi nahi).
+- Demo menu (`silveri-demo`) pe order save nahi hota — demo ke liye hai.
+
+### 5.3 Waiting Queue
+- Customer QR se queue join karta hai → token milta hai (naam/phone optional).
+- Owner console se **Call next**, Done, Skip, Resume/Pause, Reset day.
+- Customer ko live token position dikhti hai; next 2 logon ko notification channel se heads-up jata hai (provider configure hone pe).
+- Queue join karne wala device ID scan history se link ho jata hai — same customer ka naam/phone scan data ke saath attach.
+
+### 5.4 Businesses + Plans + Subscription
+- Business fields: naam, owner, phone, email, location, category, **services multi-select**, plan, amount, start/end date.
+- Plans admin-editable: 1 mahina / 2 / 3 / 1 saal — naam, months, price, hide/show. Price abhi decided nahi, isliye editable rakha hai.
+- Plan choose karte hi amount catalogue se prefill hota hai (per client change bhi kar sakte ho), end date plan duration se auto-compute hoti hai.
+- Har plan/amount save pe **payment history** entry banti hai.
+- **Expiry:** days left har read pe calculate hote hain (koi cron nahi chahiye). Plan khatam → owner login block.
+- **Grace period:** default 3 din (0–30 settable). Grace me owner normal chalta hai, amber banner dikhta hai + "Request renewal".
+- Grace ke baad owner ko "Your plan has expired, please renew." + **"Subscribe now and unlock"** dikhta hai — wahan se renewal request aati hai.
+- Admin ke **Plans & Subscriptions** me Renewal requests panel: **Renew** (edit modal khulta hai) ya **Dismiss**. Plan save karte hi request close + owner turant login kar sakta hai.
+- Ek business ke liye 12 ghante me sirf ek open request — spam nahi.
+
+### 5.5 Users module (customers ka data)
+- Har (business + visitor) ka ek row, event log se on-read compute hota hai.
+- **Identity:** browser ka random device ID (localStorage). Storage block ho to IP + user-agent hash + session fallback.
+- Dikhata hai: first/last seen, scans, rating/review diya ya nahi, Google pe posted ya nahi, private feedback, QR vs direct source, orders, latest review text.
+- Filters: business, source, review, posted, date; sort: newest/oldest/name/scans/rating; search: name/phone/device/IP/business.
+- Row kholne pe full detail: contact, device ID, IP, browser/platform, funnel, timeline.
+- **Manual Add User:** naam+phone se walk-in customer; baad me wahi phone scan kare to merge ho jata hai, duplicate nahi banta.
+
+### 5.6 Client Profile (admin) — "sab ek page pe"
+Client select karo, turant dikhta hai:
+- Logo, owner, contact, location, plan + days left, modules, status, services chips
+- **Activity snapshot:** customers / scans / reviews / posted / orders counts, latest reviews, latest customers
+- **Digital menu** summary (sections, items, available, veg/non-veg dots)
+- **Waiting queue** status (open/now serving/day)
+- **QR bundle** — har QR card ka PNG download + copy link
+- Edit modal se poora profile change; plan/amount/dates alag modal me
+- Har table pe search/filter/sort/pagination
+
+### 5.7 Theme
+- Console header me sun/moon toggle — **dark (default)** aur **bright/white**.
+- Sidebar, tables, cards, inputs, date pickers, badges, modals — sab follow karte hain.
+- Choice `localStorage` me save — reload ke baad bhi same.
+- Sirf admin/owner console; public pages untouched.
+
+### 5.8 Privacy & data
+- Store hota hai: random device ID, IP, browser/user-agent, session ID, rating/review/order events; naam/phone sirf jab guest ya owner de.
+- Admin sab dekhta hai; **owner ko IP/device/browser/session server-side hi strip karke bheja jata hai**; public pages pe customer data kabhi nahi.
+- Retention: console default **90 din** ka data dikhata hai (1 week / 1 month / 1 year settable). Purane events disk pe rehte hain — auto-delete job abhi nahi, chaho to manual erase kar sakte hain.
+- Data Netlify Blobs (KV collections) me; koi third-party analytics/ad pixel nahi.
+- Privacy policy me device ID/IP/orders/retention/deletion contact likha hai; public review + menu pe guest notice hai.
+
+---
+
+## 6. "Kaise banaya" — client ko technical answer (short)
+
+- **Frontend:** React + Vite + Tailwind — ek hi SPA, admin/owner/public routes.
+- **Backend:** Express app Netlify Function ke through; har route pe auth + validation (zod).
+- **Storage:** Netlify Blobs (key-value collections) — `rest/`, `event/`, `order/`, `queue/`, `plans/`, `payment/`, `renewal/`, `media/`, `review_categories/`, `settings/`. SQL/database migration ki zaroorat nahi.
+- **Auth:** admin password → bearer token; owner email+password ya signed access link → 12h token, sirf uske business tak scoped.
+- **Expiry:** koi cron nahi — days left har read pe compute hote hain, isliye plan/amount/date change turant effect me aata hai.
+- **QR:** har QR ke peeche short code (`/x/CODE`) resolve hota hai, isliye rename ke baad bhi purana print chalta rehta hai.
+- **Orders:** server saved menu se price recompute karta hai (tamper-proof totals).
+- **Deploy:** Netlify (build + function), health endpoint se verify.
+
+---
+
+## 7. Client cross-question bank (Q → A)
+
+**Q: Google pe ek account se kitne review?**
+A: Ek Google account, ek business/location pe **ek review**. Dobara post karne pe wahi review edit hota hai, naya nahi banta. Chain ke alag locations alag listing hain, to har location pe ek-ek kar sakta hai.
+
+**Q: Ek device pe 2 Gmail ho to 2 review?**
+A: Haan, per account 1 — device se Google review count nahi karta. Lekin same device + same IP + short time me bahut saare reviews Google ke spam filter me ja sakte hain, isliye hum "guaranteed posting" promise nahi karte — hum sirf honest funnel track karte hain.
+
+**Q: Review gating (sirf khush customer ko Google bhejna) allowed hai?**
+A: Nahi. Google policy me review gating prohibited hai — sab customers ko neutrally ask karna allowed hai. Hamara tracking sirf clicks/reviews record karta hai, kisi ko force nahi karta.
+
+**Q: Owner login kaise band hota hai jab plan expire ho?**
+A: Days left har request pe compute hote hain. Plan expire + grace khatam → `/api/owner/*` sab 403, owner ko "Your plan has expired, please renew." + Subscribe now and unlock dikhta hai.
+
+**Q: Owner customer ka IP/device dekh sakta hai?**
+A: Nahi. Server response se hi `deviceId`, `ip`, `ipHash`, `browser`, `platform`, `sessionId` hata diye jate hain — UI me hide nahi, API me hi nahi hote.
+
+**Q: QR print dobara karana padega agar naam badla?**
+A: Nahi. QR short code pe fixed hai, business rename/slug change se QR same rehta hai.
+
+**Q: Customer QR scan karta hai to kya track hota hai?**
+A: Timestamp, business, QR, device ID, IP, browser, session, entry source (QR vs direct), aur funnel — scan → rating → text pick → Google click → private feedback.
+
+**Q: Order ka price customer change kar sakta hai?**
+A: Nahi. Server saved active menu se har item ka price lagata hai aur total recompute karta hai; browser sirf quantity badal sakta hai.
+
+**Q: Menu item hide kaise kare bina delete?**
+A: Owner Digital Menu me Available toggle off — public page se hat jata hai, data rehta hai.
+
+**Q: Plan price baad me change ho sakta hai?**
+A: Haan, Plans & Subscriptions me catalogue editable hai. Purane clients ka plan ID same rehta hai, payment history bhi resolve hoti hai.
+
+**Q: Kitne din ka data dikhta hai / delete hota hai?**
+A: Console window default 90 din (1 week / 1 month / 1 year set kar sakte ho). Events disk pe rehte hain; auto-delete job abhi nahi — chaho to hum manual erase kar sakte hain.
+
+**Q: Admin console kis device se chalega?**
+A: Kisi bhi browser me `/admin` — password se login. (Password abhi demo `1234` hai, real client se pehle rotate karna hai.)
+
+**Q: Owner ko apna plan dikhta hai?**
+A: Haan, read-only — plan, amount, dates, days left. Change sirf admin kar sakta hai.
+
+**Q: Client ka poora data ek jagah?**
+A: Haan — Admin → Client Profile: profile, QRs, menu, users, reviews, scans, queue sab ek page pe.
+
+**Q: Customer data ka koi public profile URL?**
+A: Nahi, by design — privacy ke liye customer ka koi public page nahi. Admin detail modal me hi history dikhti hai.
+
+**Q: Data export/backup?**
+A: Admin-only export API hai (JSON dump, support/backup ke liye). UI me button abhi nahi.
+
+---
+
+## 8. 5-minute client demo script
+
+1. **Public review:** QR link kholo → rating → text → Google button. (1 min)
+2. **Admin dashboard:** scans/ratings counters, entries log search/sort. (30 sec)
+3. **Admin → All Business:** search, filter, View, Edit — new client add karke dikhao. (1 min)
+4. **Admin → Client Profile:** activity snapshot (users/reviews/menu/queue), QR download. (1 min)
+5. **Admin → Plans:** catalogue edit + renewal request renew karke dikhao. (45 sec)
+6. **Owner console:** menu item add + photo + veg tag → public menu pe order → Orders tab me New → Mark served. (1 min)
+7. **Theme:** header sun icon dabao — bright console; reload — yaad rehta hai. (15 sec)
+8. **Permissions:** owner token se `/api/admin/*` → 401; owner API response me IP/device nahi. (15 sec)
+
+---
+
+## 9. Abhi kya pending hai (honest list)
+
+- Plan prices final nahi — catalogue me editable, client decide kare.
+- Online payment, table numbers, order print/notification — nahi.
+- Retention: disk pe auto-delete job nahi (read window only).
+- Owner login password self-service — admin-managed.
+- Review text category-aware nahi (text pool rating-wise hai).
+- Admin ko renewal request pe email/Telegram notification nahi.
+- Admin password rotate karna hai real clients se pehle.
+- Self-service "delete my data" form nahi (email request manual).
+
+---
+
+## 10. Test/verify commands (dev ke liye)
+
+```
+npx tsc --noEmit
+npm run build
+npm run test:smoke
+node p3-api-test.mjs
+node p7-api-test.mjs
+node p8-api-test.mjs
+node p9-api-test.mjs
+node p10-api-test.mjs
+```
+
+Live checks: `/api/health` 200, `/`, `/admin`, `/owner/login` 200, admin routes anon → 401.
