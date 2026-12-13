@@ -862,6 +862,22 @@ export function AdminPage() {
     [restaurants, profileId]
   );
 
+  /**
+   * A client can run 2–3 stores. The edit modal then needs to say *which* store
+   * is being edited or disabled, so siblings of the same owner/brand are listed
+   * in a chooser instead of silently editing the first one.
+   */
+  const editSiblings = useMemo(() => {
+    if (!editing) return [];
+    const email = editing.owner?.email || "";
+    const brandKey = editing.brandId || "";
+    return restaurants.filter((item) => {
+      if (item.id === editing.id) return false;
+      if (email) return item.owner?.email === email;
+      return Boolean(brandKey) && item.brandId === brandKey;
+    });
+  }, [restaurants, editing]);
+
   const businessScope: ModuleScope | null =
     view === "business-review" ? "review" : view === "business-menu" ? "menu" : view === "business-queue" ? "queue" : null;
   const isBusinessList = view === "business-all" || businessScope !== null;
@@ -2979,6 +2995,36 @@ export function AdminPage() {
                 Close
               </button>
             </div>
+
+            {editSiblings.length > 0 ? (
+              <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-amber-200">
+                  This client has {editSiblings.length + 1} stores
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-silver-400">
+                  Pick the store you want to edit, disable or change the plan for.
+                </p>
+                <select
+                  value={editing.id}
+                  onChange={(event) => {
+                    const next = restaurants.find((item) => item.id === event.target.value);
+                    if (next) openEdit(next);
+                  }}
+                  aria-label="Choose which store to edit"
+                  className="mt-2 min-h-[40px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] text-white focus:border-amber-500/50 focus:outline-none"
+                >
+                  <option value={editing.id} className="bg-ink-900">
+                    {editing.name} · {editing.storeCode || editing.slug} (editing)
+                  </option>
+                  {editSiblings.map((store) => (
+                    <option key={store.id} value={store.id} className="bg-ink-900">
+                      {store.name} · {store.storeCode || store.slug}
+                      {store.status === "disabled" ? " (disabled)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
 
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <label className="block">
