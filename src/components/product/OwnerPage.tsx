@@ -11,7 +11,6 @@ import {
   QrCode,
   RefreshCw,
   Scissors,
-  ShoppingBag,
   Star,
   UtensilsCrossed,
   Users,
@@ -31,13 +30,11 @@ import {
 } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
-import { EntriesTable } from "./admin/EntriesTable";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { MenuManager } from "./owner/MenuManager";
-import { QueueConsole } from "./owner/QueueConsole";
 import { CustomersPanel } from "./owner/CustomersPanel";
 import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
-import { OrdersPanel } from "./owner/OrdersPanel";
+import { QueueConsole } from "./owner/QueueConsole";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -48,13 +45,12 @@ const EVENT_LABEL: Record<string, string> = {
   order: "Menu order",
 };
 
-type Tab = "overview" | "texts" | "menu" | "orders" | "queue" | "customers" | "profile";
+type Tab = "overview" | "texts" | "menu" | "queue" | "customers" | "profile";
 
 const SECTION_LABEL: Record<Tab, string> = {
   overview: "Dashboard",
   texts: "Reviews",
   menu: "Digital Menu",
-  orders: "Orders",
   queue: "Waiting Queue",
   customers: "Customers",
   profile: "My Profile",
@@ -294,7 +290,6 @@ export function OwnerPage({ token }: { token: string }) {
   const modules = restaurant.modules ?? { review: true, menu: false, queue: false };
   const events = (restaurant.recent ?? []).slice(0, 12);
   const feedback = (restaurant.feedback ?? []).slice(0, 8);
-  const entries = restaurant.entries ?? [];
   const textsCount = restaurant.review?.texts
     ? Object.values(restaurant.review.texts).reduce((n, list) => n + list.length, 0)
     : 0;
@@ -313,7 +308,6 @@ export function OwnerPage({ token }: { token: string }) {
           ? [{ id: "texts", label: `Reviews (${textsCount})`, icon: MessageSquare }]
           : []),
         ...(modules.menu ? [{ id: "menu", label: "Digital Menu", icon: UtensilsCrossed }] : []),
-        ...(modules.menu ? [{ id: "orders", label: "Orders", icon: ShoppingBag }] : []),
         ...(modules.queue ? [{ id: "queue", label: "Waiting Queue", icon: Scissors }] : []),
         { id: "customers", label: "Customers", icon: Users },
         { id: "profile", label: "My Profile", icon: Building2 },
@@ -607,22 +601,6 @@ export function OwnerPage({ token }: { token: string }) {
             </section>
           </div>
 
-          <section className="panel mt-5 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Tracked entries
-              </h2>
-              <span className="text-[10.5px] text-silver-600">{entries.length} rows</span>
-            </div>
-            <div className="mt-3">
-              <EntriesTable
-                entries={entries}
-                businesses={[restaurant]}
-                showBusiness={false}
-                showTracking={false}
-              />
-            </div>
-          </section>
 
           {feedback.length > 0 ? (
             <section className="panel mt-5 p-5">
@@ -647,9 +625,17 @@ export function OwnerPage({ token }: { token: string }) {
           ) : null}
         </>
       ) : tab === "customers" ? (
-        <CustomersPanel credential={credential} />
-      ) : tab === "orders" ? (
-        <OrdersPanel credential={credential} />
+        <div className="space-y-4">
+          <CustomersPanel credential={credential} />
+          {modules.queue ? (
+            <div>
+              <h2 className="mb-2 mt-4 text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Waiting list
+              </h2>
+              <QueueConsole credential={credential} />
+            </div>
+          ) : null}
+        </div>
       ) : tab === "profile" ? (
         <OwnerProfilePanel
           credential={credential}

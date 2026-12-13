@@ -665,6 +665,13 @@ export type VisitorSummary = {
   direct: number;
   manual: number;
   orders: number;
+  byBusiness?: Array<{
+    id: string;
+    name: string;
+    visitors: number;
+    reviewed: number;
+    orders: number;
+  }>;
 };
 
 export type VisitorParams = {
@@ -972,6 +979,53 @@ export async function deleteRestaurant(token: string, id: string): Promise<void>
   await api<{ ok: boolean }>(`/admin/restaurants/${id}`, {
     method: "DELETE",
     headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Renewal mail                                                        */
+/* ------------------------------------------------------------------ */
+
+export type MailStatus = { provider: "none" | "resend" | "webhook"; configured: boolean; from: string };
+
+export type RenewalMailDraft = {
+  to: string;
+  subject: string;
+  body: string;
+  expired: boolean;
+  daysLeft: number | null;
+};
+
+export async function getMailStatus(token: string): Promise<{ mail: MailStatus }> {
+  return api<{ mail: MailStatus }>("/admin/mail/status", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function getRenewalMail(
+  token: string,
+  id: string,
+  status: "soon" | "expired"
+): Promise<{ draft: RenewalMailDraft; mail: MailStatus }> {
+  return api<{ draft: RenewalMailDraft; mail: MailStatus }>(
+    `/admin/restaurants/${id}/renewal-mail?status=${status}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+}
+
+export async function sendRenewalMail(
+  token: string,
+  id: string,
+  payload: { status: "soon" | "expired"; to?: string; subject?: string; body?: string }
+): Promise<{
+  draft: RenewalMailDraft;
+  mail: MailStatus;
+  result: { sent: boolean; provider: string; error?: string; id?: string };
+}> {
+  return api(`/admin/restaurants/${id}/send-renewal-mail`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
   });
 }
 

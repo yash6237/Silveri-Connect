@@ -19,6 +19,7 @@ import {
 import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, savePlans } from "./plans.js";
 import { buildSitemap } from "./sitemap.js";
+import { mailStatus, renewalMail, sendMail } from "./mail.js";
 import { readPlatformSettings, savePlatformSettings, RETENTION_CHOICES } from "./settings.js";
 import {
   closeRenewalRequests,
@@ -1526,6 +1527,43 @@ app.post("/api/admin/restaurants/:id/review-texts/reset", requireAdmin, async (r
   res.json({ texts: updated.review.texts, poolSource: next.source });
 });
 
+/* Renewal mail: draft always works, sending starts when a provider is set. */
+app.get("/api/admin/mail/status", requireAdmin, async (_req, res) => {
+  res.json({ mail: mailStatus() });
+});
+
+app.get("/api/admin/restaurants/:id/renewal-mail", requireAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  const status = req.query.status === "expired" ? "expired" : "soon";
+  res.json({ draft: renewalMail(business, status), mail: mailStatus() });
+});
+
+app.post("/api/admin/restaurants/:id/send-renewal-mail", requireAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  const status = req.body?.status === "expired" ? "expired" : "soon";
+  const draft = renewalMail(business, status);
+  // The admin can edit the copy in the modal before hitting Send.
+  if (typeof req.body?.subject === "string" && req.body.subject.trim()) {
+    draft.subject = req.body.subject.trim().slice(0, 200);
+  }
+  if (typeof req.body?.body === "string" && req.body.body.trim()) {
+    draft.body = req.body.body.slice(0, 6000);
+  }
+  if (typeof req.body?.to === "string" && req.body.to.trim()) {
+    draft.to = req.body.to.trim().toLowerCase().slice(0, 160);
+  }
+  const result = await sendMail({ to: draft.to, subject: draft.subject, body: draft.body });
+  res.json({ draft, mail: mailStatus(), result });
+});
+
 app.delete("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   const business = await getBusiness(req.params.id);
   if (!business) {
@@ -2735,7 +2773,9 @@ function visitorSummary(rows) {
     direct: 0,
     manual: 0,
     orders: 0,
+    byBusiness: [],
   };
+  const perBusiness = new Map();
   for (const row of rows) {
     if (row.known) summary.known += 1;
     if (row.scans > 0) summary.scanned += 1;
@@ -2745,7 +2785,24 @@ function visitorSummary(rows) {
     if (row.sources?.direct > 0) summary.direct += 1;
     if (row.manual) summary.manual += 1;
     summary.orders += row.orders || 0;
+    const key = row.businessId || "";
+    if (key) {
+      const entry = perBusiness.get(key) || {
+        id: key,
+        name: row.businessName || "Business",
+        visitors: 0,
+        reviewed: 0,
+        orders: 0,
+      };
+      entry.visitors += 1;
+      if (row.reviews > 0) entry.reviewed += 1;
+      entry.orders += row.orders || 0;
+      perBusiness.set(key, entry);
+    }
   }
+  summary.byBusiness = [...perBusiness.values()]
+    .sort((a, b) => b.visitors - a.visitors)
+    .slice(0, 20);
   return summary;
 }
 

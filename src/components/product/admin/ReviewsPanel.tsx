@@ -19,15 +19,18 @@ import {
 import {
   createReviewCategory,
   deleteReviewCategory,
+  getAdminEntries,
   listAdminReviews,
   listReviewCategories,
   updateReviewCategory,
   type AdminReviewList,
   type AdminReviewRow,
+  type RecentEvent,
   type Restaurant,
   type ReviewCategory,
   type ReviewParams,
 } from "../../../lib/app-api";
+import { EntriesTable } from "./EntriesTable";
 
 type CategoryType = "restaurant" | "salon" | "shop";
 
@@ -98,6 +101,7 @@ export function ReviewsPanel({
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [tab, setTab] = useState<"reviews" | "categories" | "history">("reviews");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -145,6 +149,34 @@ export function ReviewsPanel({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Reviews sections">
+        {(
+          [
+            { id: "reviews", label: "Reviews" },
+            { id: "categories", label: "Review categories" },
+            { id: "history", label: "History" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={clsx(
+              "min-h-[34px] rounded-lg border px-3 text-[11.5px] font-semibold transition",
+              tab === item.id
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                : "border-white/10 text-silver-400 hover:border-white/25 hover:text-white"
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "reviews" ? (
+        <>
       <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         {[
           { label: "Reviews", value: summary?.total ?? 0 },
@@ -497,10 +529,118 @@ export function ReviewsPanel({
         )}
       </section>
 
-      <CategoryManager token={token} />
+        </>
+      ) : null}
+
+      {tab === "categories" ? <CategoryManager token={token} /> : null}
+
+      {tab === "history" ? <HistoryPanel token={token} restaurants={restaurants} /> : null}
 
       {detail ? <ReviewDetail row={detail} onClose={() => setDetail(null)} /> : null}
     </div>
+  );
+}
+
+/**
+ * History = every tracked action (QR scan, review click, queue join) with date
+ * filters, so "kab scan hua, kitne scan hue" is answerable from Reviews itself.
+ */
+function HistoryPanel({ token, restaurants }: { token: string; restaurants: Restaurant[] }) {
+  const [entries, setEntries] = useState<RecentEvent[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [businessId, setBusinessId] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    (async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const list = await getAdminEntries(token, {
+          restaurantId: businessId || undefined,
+          from: from || undefined,
+          to: to || undefined,
+          limit: 300,
+        });
+        if (alive) setEntries(list);
+      } catch (err) {
+        if (alive) setError(err instanceof Error ? err.message : "Could not load history.");
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [token, businessId, from, to]);
+
+  return (
+    <section className="panel p-4">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+            Scan &amp; action history
+          </h2>
+          <p className="mt-0.5 text-[11px] text-silver-500">
+            Kab scan hua, kitne scan hue, review click aur queue joins - sab yahan.
+          </p>
+        </div>
+        <span className="text-[10.5px] text-silver-600">{loading ? "Loading…" : `${entries.length} rows`}</span>
+      </div>
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        <label className="block">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">Business</span>
+          <select
+            value={businessId}
+            onChange={(event) => setBusinessId(event.target.value)}
+            className="mt-1 min-h-[36px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
+          >
+            <option value="">All businesses</option>
+            {restaurants.map((rest) => (
+              <option key={rest.id} value={rest.id}>
+                {rest.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">From</span>
+          <input
+            type="date"
+            value={from}
+            onChange={(event) => setFrom(event.target.value)}
+            className="mt-1 min-h-[36px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
+          />
+        </label>
+        <label className="block">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">To</span>
+          <input
+            type="date"
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+            className="mt-1 min-h-[36px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
+          />
+        </label>
+      </div>
+
+      {error ? <p className="mt-3 text-[11.5px] text-red-300">{error}</p> : null}
+
+      <div className="mt-3">
+        {loading ? (
+          <div className="flex items-center gap-2 py-6 text-[12px] text-silver-400">
+            <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+            History load ho rahi hai…
+          </div>
+        ) : (
+          <EntriesTable entries={entries} businesses={restaurants} />
+        )}
+      </div>
+    </section>
   );
 }
 

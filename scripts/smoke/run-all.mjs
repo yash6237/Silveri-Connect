@@ -117,6 +117,7 @@ try {
   results.push(run("smoke-search.mjs"));
   results.push(run("smoke-queue.mjs"));
   results.push(run("smoke-sitemap.mjs"));
+  results.push(run("smoke-mail.mjs"));
   results.push(run("smoke-mirror.mjs"));
 } catch (error) {
   console.error(String(error.message || error));

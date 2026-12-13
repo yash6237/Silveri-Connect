@@ -232,6 +232,44 @@ export function UsersPanel({
       </section>
 
       <section className="panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[12.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              Users by business
+            </h2>
+            <p className="mt-0.5 text-[10.5px] text-silver-500">
+              Kaunse business ke kitne users hain, aur unme menu / queue kitne businesses me hai.
+            </p>
+          </div>
+          <div className="flex gap-1.5 text-[10px] text-silver-400">
+            <span className="rounded-md border border-white/12 px-2 py-1">
+              Digital menu: {restaurants.filter((rest) => rest.modules?.menu).length}
+            </span>
+            <span className="rounded-md border border-white/12 px-2 py-1">
+              Waiting queue: {restaurants.filter((rest) => rest.modules?.queue).length}
+            </span>
+          </div>
+        </div>
+        {summary?.byBusiness?.length ? (
+          <ul className="mt-2.5 flex gap-1.5 overflow-x-auto pb-1">
+            {summary.byBusiness.map((row) => (
+              <li
+                key={row.id}
+                className="shrink-0 rounded-xl border border-white/[0.08] bg-ink-950/50 px-2.5 py-2"
+              >
+                <p className="max-w-[160px] truncate text-[11.5px] font-semibold text-white">{row.name}</p>
+                <p className="text-[10px] text-silver-500">
+                  {row.visitors} users · {row.reviewed} reviews · {row.orders} orders
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-[11.5px] text-silver-500">Abhi kisi business ke users nahi mile.</p>
+        )}
+      </section>
+
+      <section className="panel p-4">
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative min-w-[200px] flex-1">
             <Search

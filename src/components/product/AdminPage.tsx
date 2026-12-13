@@ -22,7 +22,6 @@ import {
   ShieldCheck,
   Store,
   Trash2,
-  UserPlus,
   UserRound,
   Users,
   UtensilsCrossed,
@@ -34,7 +33,6 @@ import {
   createRestaurant,
   deleteRestaurant,
   dismissRenewalRequest,
-  getAdminEntries,
   getAdminOverview,
   getBusinessPayments,
   getPlatformSettings,
@@ -54,17 +52,18 @@ import {
   type Payment,
   type PlanOption,
   type PlatformSettings,
-  type RecentEvent,
   type RenewalRequest,
   type Restaurant,
 } from "../../lib/app-api";
 import { slugify } from "../../lib/review";
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
-import { EntriesTable } from "./admin/EntriesTable";
+import { DashboardBoxes } from "./admin/DashboardBoxes";
+import { LiveSubscriptions } from "./admin/LiveSubscriptions";
+import { RenewalMailModal } from "./admin/RenewalMailModal";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { StoreDetailsForm } from "./admin/StoreDetailsForm";
-import { AddUserPanel, UsersPanel } from "./admin/UsersPanel";
+import { UsersPanel } from "./admin/UsersPanel";
 import { ReviewsPanel } from "./admin/ReviewsPanel";
 import { ClientProfilePanel } from "./admin/ClientProfilePanel";
 
@@ -78,7 +77,6 @@ type AdminView =
   | "business-review"
   | "business-menu"
   | "users-all"
-  | "users-add"
   | "reviews"
   | "plans"
   | "client-profile"
@@ -116,10 +114,6 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   "users-all": {
     title: "All Users",
     subtitle: "End customers across every business.",
-  },
-  "users-add": {
-    title: "Add User",
-    subtitle: "Add a customer or walk-in order by hand.",
   },
   reviews: {
     title: "Reviews",
@@ -304,8 +298,8 @@ export function AdminPage() {
   const [copied, setCopied] = useState("");
   const [qrLabel, setQrLabel] = useState("");
   const [textsFor, setTextsFor] = useState("");
-  const [entries, setEntries] = useState<RecentEvent[]>([]);
-  const [entriesLoading, setEntriesLoading] = useState(false);
+  const [mailFor, setMailFor] = useState<{ business: Restaurant; status: "soon" | "expired" } | null>(null);
+  const [notice, setNotice] = useState("");
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState<Filters>(EMPTY_FILTERS);
   const [form, setForm] = useState({
@@ -412,33 +406,14 @@ export function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, appliedFilters, load]);
 
-  useEffect(() => {
-    if (!token || view !== "dashboard") return;
-    let alive = true;
-    (async () => {
-      setEntriesLoading(true);
-      try {
-        const list = await getAdminEntries(token, {
-          restaurantId: appliedFilters.restaurantId || undefined,
-          from: appliedFilters.from || undefined,
-          to: appliedFilters.to || undefined,
-          limit: 300,
-        });
-        if (alive) setEntries(list);
-      } catch (err) {
-        if (alive) setError(err instanceof Error ? err.message : "Could not load entries.");
-      } finally {
-        if (alive) setEntriesLoading(false);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [token, view, appliedFilters]);
-
   const flash = (key: string) => {
     setCopied(key);
     window.setTimeout(() => setCopied((current) => (current === key ? "" : current)), 2000);
+  };
+
+  const toast = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice(""), 3200);
   };
 
   const planLabelFor = useCallback(
@@ -1129,10 +1104,7 @@ export function AdminPage() {
     },
     {
       label: "Users",
-      items: [
-        { id: "users-all", label: "All Users", icon: Users },
-        { id: "users-add", label: "Add User", icon: UserPlus },
-      ],
+      items: [{ id: "users-all", label: "All Users", icon: Users }],
     },
     {
       label: "Feedback",
@@ -2359,6 +2331,17 @@ export function AdminPage() {
             </div>
           </section>
 
+          <DashboardBoxes
+            restaurants={restaurants}
+            overview={overview}
+            onOpen={(business) => {
+              setProfileId(business.id);
+              setView("client-profile");
+            }}
+            onRenew={openEdit}
+            onRemind={(business, status) => setMailFor({ business, status })}
+          />
+
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <Stat label="Positive (3–5★)" value={summary.positive} icon={Check} tone="text-emerald-400" />
             <Stat label="Negative (1–2★)" value={summary.negative} icon={ShieldCheck} tone="text-red-400" />
@@ -2394,26 +2377,6 @@ export function AdminPage() {
             </ul>
           </section>
 
-          <section className="panel p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Entries
-              </h2>
-              <span className="text-[10.5px] text-silver-600">
-                {entriesLoading ? "Loading…" : `${entries.length} rows`}
-              </span>
-            </div>
-            <div className="mt-3">
-              {entriesLoading ? (
-                <div className="flex items-center gap-2 py-4 text-[12px] text-silver-400">
-                  <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
-                  Loading tracked actions…
-                </div>
-              ) : (
-                <EntriesTable entries={entries} businesses={restaurants} />
-              )}
-            </div>
-          </section>
         </div>
       ) : null}
 
@@ -2673,6 +2636,16 @@ export function AdminPage() {
               catalogue above.
             </p>
           </section>
+
+          <LiveSubscriptions
+            token={token}
+            restaurants={restaurants}
+            plans={plans}
+            onUpdated={(next) =>
+              setRestaurants((prev) => prev.map((item) => (item.id === next.id ? { ...item, ...next } : item)))
+            }
+            onToast={toast}
+          />
 
           <section className="panel p-5">
             <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
@@ -2959,14 +2932,6 @@ export function AdminPage() {
 
       {view === "users-all" ? <UsersPanel token={token} restaurants={restaurants} /> : null}
 
-      {view === "users-add" ? (
-        <AddUserPanel
-          token={token}
-          restaurants={restaurants}
-          onCreated={() => setView("users-all")}
-        />
-      ) : null}
-
       {view === "reviews" ? <ReviewsPanel token={token} restaurants={restaurants} /> : null}
 
       {selected ? (
@@ -3193,6 +3158,22 @@ export function AdminPage() {
               </button>
             </div>
           </form>
+        </div>
+      ) : null}
+
+      {mailFor ? (
+        <RenewalMailModal
+          token={token}
+          business={mailFor.business}
+          status={mailFor.status}
+          onClose={() => setMailFor(null)}
+          onToast={toast}
+        />
+      ) : null}
+
+      {notice ? (
+        <div className="fixed bottom-4 left-1/2 z-[60] -translate-x-1/2 rounded-xl border border-white/15 bg-ink-900 px-3.5 py-2 text-[11.5px] text-white shadow-xl">
+          {notice}
         </div>
       ) : null}
     </ConsoleShell>
