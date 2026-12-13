@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Store,
   Trash2,
+  UserPlus,
   UserRound,
   Users,
   UtensilsCrossed,
@@ -64,6 +65,7 @@ import { RenewalMailModal } from "./admin/RenewalMailModal";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 import { UsersPanel } from "./admin/UsersPanel";
+import { SignupsPanel } from "./admin/SignupsPanel";
 import { ReviewsPanel } from "./admin/ReviewsPanel";
 import { ClientProfilePanel } from "./admin/ClientProfilePanel";
 
@@ -77,6 +79,7 @@ type AdminView =
   | "business-review"
   | "business-menu"
   | "users-all"
+  | "signups"
   | "reviews"
   | "plans"
   | "client-profile"
@@ -114,6 +117,10 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   "users-all": {
     title: "All Users",
     subtitle: "End customers across every business.",
+  },
+  signups: {
+    title: "Signups",
+    subtitle: "New business requests waiting for admin approval.",
   },
   reviews: {
     title: "Reviews",
@@ -1104,7 +1111,10 @@ export function AdminPage() {
     },
     {
       label: "Users",
-      items: [{ id: "users-all", label: "All Users", icon: Users }],
+      items: [
+        { id: "users-all", label: "All Users", icon: Users },
+        { id: "signups", label: "Signups", icon: UserPlus },
+      ],
     },
     {
       label: "Feedback",
@@ -2931,6 +2941,8 @@ export function AdminPage() {
       ) : null}
 
       {view === "users-all" ? <UsersPanel token={token} restaurants={restaurants} /> : null}
+
+      {view === "signups" ? <SignupsPanel token={token} /> : null}
 
       {view === "reviews" ? <ReviewsPanel token={token} restaurants={restaurants} /> : null}
 

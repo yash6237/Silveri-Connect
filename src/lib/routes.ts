@@ -3,6 +3,10 @@ export type AppRoute =
   | { name: "legacy-review"; hash: string }
   | { name: "admin" }
   | { name: "owner-login" }
+  | { name: "login" }
+  | { name: "signup" }
+  | { name: "forgot-password" }
+  | { name: "reset-password" }
   | { name: "owner"; token: string }
   | { name: "review"; slug: string; qrId: string; restaurantId: string; storeCode: string }
   | { name: "menu"; slug: string }
@@ -97,7 +101,11 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
       : new URLSearchParams();
 
   if (first === "admin") return { name: "admin" };
+  if (first === "login") return { name: "login" };
+  if (first === "signup") return { name: "signup" };
   if (first === "owner" && second === "login") return { name: "owner-login" };
+  if (first === "owner" && second === "forgot") return { name: "forgot-password" };
+  if (first === "owner" && second === "reset") return { name: "reset-password" };
   if (first === "owner" && second) return { name: "owner", token: second };
 
   if (first === "review" && second) {

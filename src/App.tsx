@@ -28,6 +28,19 @@ const OwnerLoginPage = lazy(() =>
     default: module.OwnerLoginPage,
   }))
 );
+const SignupPage = lazy(() =>
+  import("./components/product/SignupPage").then((module) => ({ default: module.SignupPage }))
+);
+const ForgotPasswordPage = lazy(() =>
+  import("./components/product/PasswordPages").then((module) => ({
+    default: module.ForgotPasswordPage,
+  }))
+);
+const ResetPasswordPage = lazy(() =>
+  import("./components/product/PasswordPages").then((module) => ({
+    default: module.ResetPasswordPage,
+  }))
+);
 const PublicReviewPage = lazy(() =>
   import("./components/product/PublicReviewPage").then((module) => ({
     default: module.PublicReviewPage,
@@ -117,8 +130,14 @@ export default function App() {
     );
   } else if (route.name === "admin") {
     page = <AdminPage />;
-  } else if (route.name === "owner-login") {
+  } else if (route.name === "owner-login" || route.name === "login") {
     page = <OwnerLoginPage />;
+  } else if (route.name === "signup") {
+    page = <SignupPage />;
+  } else if (route.name === "forgot-password") {
+    page = <ForgotPasswordPage />;
+  } else if (route.name === "reset-password") {
+    page = <ResetPasswordPage />;
   } else if (route.name === "owner") {
     page = <OwnerPage token={route.token} />;
   } else if (route.name === "review") {

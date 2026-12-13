@@ -1,6 +1,15 @@
 import { useState } from "react";
-import { Check, KeyRound, Loader2, LogIn, Mail } from "lucide-react";
-import { ownerLogin, requestRenewal } from "../../lib/app-api";
+import {
+  ArrowRight,
+  Check,
+  KeyRound,
+  Loader2,
+  Lock,
+  LogIn,
+  Mail,
+  ShieldCheck,
+} from "lucide-react";
+import { requestRenewal, unifiedLogin } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
 
 const SESSION_KEY = "silveri_owner_session";
@@ -9,6 +18,11 @@ function isExpiredMessage(message: string) {
   return message.toLowerCase().includes("plan has expired");
 }
 
+/**
+ * One login for admin and business owners, as the client asked. The server
+ * decides the role: a blank email (or the admin email) is the super-admin,
+ * anything else is an owner sign-in.
+ */
 export function OwnerLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,7 +39,16 @@ export function OwnerLoginPage() {
     setError("");
     setRenewNotice("");
     try {
-      const data = await ownerLogin(email.trim(), password);
+      const data = await unifiedLogin(email.trim(), password);
+      if (data.role === "admin") {
+        try {
+          localStorage.setItem("silveri_admin_token", data.token);
+        } catch {
+          /* ignore */
+        }
+        window.location.assign("/admin");
+        return;
+      }
       try {
         sessionStorage.setItem(SESSION_KEY, data.token);
         localStorage.setItem(SESSION_KEY, data.token);
@@ -35,8 +58,6 @@ export function OwnerLoginPage() {
       window.location.assign(`/owner/${encodeURIComponent(data.token)}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not sign in.";
-      // A freshly added business can take a few seconds to reach every storage
-      // node, so a first login may look like a wrong password. Say so plainly.
       setError(
         message.toLowerCase().includes("wrong email")
           ? `${message} If the business was just added, wait about 10 seconds and try again.`
@@ -69,9 +90,9 @@ export function OwnerLoginPage() {
           <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
             <KeyRound className="h-5 w-5" aria-hidden="true" />
           </span>
-          <h1 className="mt-4 text-xl font-semibold text-white">Business owner login</h1>
+          <h1 className="mt-4 text-xl font-semibold text-white">Sign in</h1>
           <p className="mt-1 text-[12.5px] leading-relaxed text-silver-500">
-            Sign in to manage your reviews, menu and queue. Your access link still works too.
+            One login for the admin console and business owners. Your access link still works too.
           </p>
 
           <form onSubmit={submit} className="mt-5 space-y-3">
@@ -83,7 +104,6 @@ export function OwnerLoginPage() {
                 <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
                 <input
                   type="email"
-                  required
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   autoComplete="email"
@@ -91,6 +111,9 @@ export function OwnerLoginPage() {
                   placeholder="owner@business.com"
                 />
               </div>
+              <span className="mt-1 block text-[10.5px] text-silver-600">
+                Admin? Leave this blank and enter the admin password.
+              </span>
             </label>
 
             <label className="block">
@@ -150,7 +173,7 @@ export function OwnerLoginPage() {
 
             <button
               type="submit"
-              disabled={busy || !email.trim() || !password}
+              disabled={busy || !password}
               className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
@@ -158,8 +181,24 @@ export function OwnerLoginPage() {
             </button>
           </form>
 
-          <p className="mt-4 text-center text-[10.5px] leading-relaxed text-silver-600">
-            No password? Use the owner access link shared by your account manager.
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-3 text-[11px]">
+            <a
+              href="/signup"
+              className="inline-flex items-center gap-1 font-semibold text-amber-300 transition hover:text-amber-200"
+            >
+              Create an account <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </a>
+            <a
+              href="/owner/forgot"
+              className="inline-flex items-center gap-1 text-silver-500 transition hover:text-silver-300"
+            >
+              <Lock className="h-3 w-3" aria-hidden="true" /> Forgot password?
+            </a>
+          </div>
+
+          <p className="mt-3 flex items-start gap-1.5 text-[10.5px] leading-relaxed text-silver-600">
+            <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+            New accounts need admin approval before the first sign-in.
           </p>
         </div>
       </div>

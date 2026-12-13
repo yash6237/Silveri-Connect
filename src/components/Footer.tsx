@@ -174,8 +174,13 @@ export function Footer() {
                 </a>
               </li>
               <li>
-                <a href="/admin" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  Review console
+                <a href="/login" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
+                  Sign in
+                </a>
+              </li>
+              <li>
+                <a href="/signup" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
+                  Create account
                 </a>
               </li>
               <li>

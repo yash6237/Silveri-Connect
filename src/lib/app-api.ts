@@ -1112,6 +1112,99 @@ export type OwnerStore = {
   modules: BusinessModules;
 };
 
+export type UnifiedLogin =
+  | { role: "admin"; token: string }
+  | { role: "owner"; token: string; restaurantId: string; stores?: OwnerStore[] };
+
+/** One login for both consoles: password-only (or admin email) means admin. */
+export async function unifiedLogin(email: string, password: string): Promise<UnifiedLogin> {
+  return api("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export type SignupStatus = "pending" | "approved" | "rejected" | "expired";
+
+export type SignupRequest = {
+  id: string;
+  email: string;
+  ownerName: string;
+  businessName: string;
+  phone: string;
+  city: string;
+  type: "restaurant" | "salon" | "shop";
+  message: string;
+  status: SignupStatus;
+  createdAt: string;
+  decidedAt: string;
+  expiresAt: number;
+  businessId: string;
+};
+
+export type MailDraft = { subject: string; body: string; link?: string };
+
+export async function submitSignup(input: {
+  businessName: string;
+  ownerName: string;
+  email: string;
+  password: string;
+  phone?: string;
+  city?: string;
+  type?: "restaurant" | "salon" | "shop";
+  message?: string;
+}): Promise<{ request: SignupRequest; adminMail: MailDraft; expiresIn: string }> {
+  return api("/signup", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function listSignups(
+  token: string
+): Promise<{ signups: SignupRequest[] }> {
+  return api("/admin/signups", { headers: { Authorization: `Bearer ${token}` } });
+}
+
+export async function getSignupMail(
+  token: string,
+  id: string
+): Promise<{ mail: MailDraft; signup: SignupRequest }> {
+  return api(`/admin/signups/${encodeURIComponent(id)}/mail`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function approveSignup(
+  token: string,
+  id: string
+): Promise<{ ok: boolean; signup: SignupRequest; restaurantId: string }> {
+  return api(`/admin/signups/${encodeURIComponent(id)}/approve`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function rejectSignup(
+  token: string,
+  id: string
+): Promise<{ ok: boolean; signup: SignupRequest }> {
+  return api(`/admin/signups/${encodeURIComponent(id)}/reject`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function forgotPassword(
+  email: string
+): Promise<{ ok: boolean; mail: MailDraft | null; sent?: boolean }> {
+  return api("/owner/forgot", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+export async function resetPassword(
+  token: string,
+  password: string
+): Promise<{ ok: boolean }> {
+  return api("/owner/reset", { method: "POST", body: JSON.stringify({ token, password }) });
+}
+
 export async function ownerLogin(
   email: string,
   password: string

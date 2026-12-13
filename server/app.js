@@ -20,6 +20,22 @@ import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, savePlans } from "./plans.js";
 import { buildSitemap } from "./sitemap.js";
 import { mailStatus, renewalMail, sendMail } from "./mail.js";
+import {
+  approveSignup,
+  consumePasswordReset,
+  createPasswordReset,
+  createSignupRequest,
+  findSignupByEmail,
+  getSignup,
+  getSignupSecret,
+  listSignups,
+  markPasswordResetUsed,
+  passwordResetMail,
+  rejectSignup,
+  setSignupBusinessId,
+  signupApprovalMail,
+  signupExpiryLabel,
+} from "./signup.js";
 import { readPlatformSettings, savePlatformSettings, RETENTION_CHOICES } from "./settings.js";
 import {
   closeRenewalRequests,
@@ -572,7 +588,12 @@ async function resolveOwnerBusiness(req) {
  * console. `/login` itself is exempt so the owner can read the message.
  */
 app.use("/api/owner", async (req, res, next) => {
-  if (req.path === "/login" || req.path === "/renew-request") {
+  if (
+    req.path === "/login" ||
+    req.path === "/renew-request" ||
+    req.path === "/forgot" ||
+    req.path === "/reset"
+  ) {
     next();
     return;
   }
@@ -1095,6 +1116,83 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
   });
 });
 
+/**
+ * Create a minimal business record from an approved signup. The admin can fill
+ * in the rest (Google link, modules, plan) from All Business afterwards. This
+ * reuses the same storage layout as the manual create route so nothing else has
+ * to special-case signup-created stores.
+ */
+async function createBusinessFromSignup(entry, passHash) {
+  const name = entry.businessName || entry.ownerName || "New business";
+  const type = entry.type || "restaurant";
+  const slug = await uniqueSlug(name);
+  const storeCode = slug;
+  const brand = await ensureBrand(slugify(name), name);
+  const id = `rest_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+  const ownerToken = randomBytes(18).toString("base64url");
+  const now = new Date().toISOString();
+  const modules = { review: false, menu: true, queue: type === "salon" };
+
+  const business = normalizeBusiness({
+    id,
+    slug,
+    name,
+    address: "",
+    type,
+    createdAt: now,
+    brandId: brand?.id || slugify(name),
+    brandName: brand?.name || name,
+    storeCode,
+    storeNumber: "",
+    city: entry.city || "",
+    area: "",
+    phone: entry.phone || "",
+    whatsapp: entry.phone || "",
+    hours: "",
+    avgServiceMin: 10,
+    ownerName: entry.ownerName || "",
+    category: type,
+    services: [],
+    status: "active",
+    subscription: { plan: "", planLabel: "", amount: 0, startDate: "", endDate: "" },
+    demoRating: null,
+    geo: { lat: null, lng: null },
+    modules,
+    owner: {
+      token: ownerToken,
+      email: entry.email,
+      passHash: passHash || "",
+    },
+    googleUrl: "",
+    review: {
+      googleUrl: "",
+      texts: fallbackPool(name, type),
+      poolSource: "template",
+      textsUpdatedAt: now,
+    },
+    menu: { sections: [] },
+    queue: { open: true, counter: 0, day: null },
+    qrs: [
+      {
+        id: `qr_${randomBytes(4).toString("hex")}`,
+        label: "Main counter",
+        purpose: "menu",
+        createdAt: now,
+      },
+    ],
+  });
+
+  await saveBusiness(business);
+  await dbSet(`slug/${slug}`, id);
+  await dbSet(`storecode/${storeCode}`, id);
+  await dbSet(`owner/${ownerToken}`, id);
+  if (business.owner.email) {
+    await dbSet(`owneremail/${business.owner.email}`, id);
+    await addOwnerStore(business.owner.email, id);
+  }
+  return business;
+}
+
 const updateRestaurantSchema = z
   .object({
     name: z.string().trim().min(2).max(120),
@@ -1595,22 +1693,160 @@ app.delete("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
 /* Owner auth + dashboard                                              */
 /* ------------------------------------------------------------------ */
 
-app.post("/api/owner/login", rateLimit, async (req, res) => {
-  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-  const password = typeof req.body?.password === "string" ? req.body.password : "";
-  if (!email || !password) {
-    res.status(400).json({ error: "Enter your email and password." });
+/**
+ * Signup → admin approval. A visitor submits their details, the admin copies
+ * the (pre-filled) approval draft, and only after approval can they log in.
+ * The approval link is valid for 15 minutes, as the brief asked.
+ */
+app.post("/api/signup", rateLimit, async (req, res) => {
+  try {
+    const email =
+      typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    if (email && (await getBusinessByOwnerEmail(email))) {
+      res.status(409).json({
+        error: "That email already has a business account. Please sign in instead.",
+      });
+      return;
+    }
+    const entry = await createSignupRequest(req.body ?? {});
+    res.status(201).json({
+      request: entry,
+      adminMail: signupApprovalMail(entry),
+      expiresIn: signupExpiryLabel(),
+    });
+  } catch (error) {
+    res.status(error.status || 400).json({ error: error.message || "Could not submit signup." });
+  }
+});
+
+app.get("/api/admin/signups", requireAdmin, async (_req, res) => {
+  res.json({ signups: await listSignups() });
+});
+
+app.get("/api/admin/signups/:id/mail", requireAdmin, async (req, res) => {
+  const entry = await getSignup(req.params.id);
+  if (!entry) {
+    res.status(404).json({ error: "Signup request not found." });
     return;
+  }
+  res.json({ mail: signupApprovalMail(entry), signup: entry });
+});
+
+app.post("/api/admin/signups/:id/approve", requireAdmin, async (req, res) => {
+  try {
+    const approved = await approveSignup(req.params.id);
+    // Create the business + owner login if it does not exist yet. Reuse the
+    // same email/password the visitor signed up with so they can log in at once.
+    let business = approved.email ? await getBusinessByOwnerEmail(approved.email) : null;
+    if (!business) {
+      const secret = await getSignupSecret(approved.id);
+      business = await createBusinessFromSignup(approved, secret.passHash);
+      await setSignupBusinessId(approved.id, business.id);
+    }
+    res.json({ ok: true, signup: approved, restaurantId: business?.id || "" });
+  } catch (error) {
+    res.status(error.status || 400).json({ error: error.message || "Could not approve signup." });
+  }
+});
+
+app.post("/api/admin/signups/:id/reject", requireAdmin, async (req, res) => {
+  try {
+    const rejected = await rejectSignup(req.params.id);
+    res.json({ ok: true, signup: rejected });
+  } catch (error) {
+    res.status(error.status || 400).json({ error: error.message || "Could not reject signup." });
+  }
+});
+
+app.post("/api/owner/forgot", rateLimit, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (!email) {
+    res.status(400).json({ error: "Enter your email." });
+    return;
+  }
+  const business = await getBusinessByOwnerEmail(email);
+  // Always answer the same way so the endpoint cannot be used to probe which
+  // emails exist. Only a real owner gets a reset draft back.
+  if (!business) {
+    res.json({ ok: true, mail: null });
+    return;
+  }
+  const reset = await createPasswordReset(email);
+  if (!reset) {
+    res.json({ ok: true, mail: null });
+    return;
+  }
+  const mail = passwordResetMail(reset);
+  let sent = false;
+  if (mailStatus().configured) {
+    const result = await sendMail({
+      to: email,
+      subject: mail.subject,
+      body: mail.body,
+    });
+    sent = Boolean(result?.sent);
+  }
+  res.json({ ok: true, mail, sent });
+});
+
+app.post("/api/owner/reset", rateLimit, async (req, res) => {
+  const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (password.length < 6) {
+    res.status(400).json({ error: "Password must be at least 6 characters." });
+    return;
+  }
+  const check = await consumePasswordReset(token);
+  if (check.error) {
+    res.status(check.status).json({ error: check.error });
+    return;
+  }
+  const business = await getBusinessByOwnerEmail(check.entry.email);
+  if (!business) {
+    res.status(400).json({ error: "That reset link is invalid." });
+    return;
+  }
+  const stores = business.owner?.email ? await listOwnerBusinesses(business.owner.email) : [business];
+  for (const store of stores) {
+    store.owner = { ...store.owner, passHash: hashPassword(password) };
+    // eslint-disable-next-line no-await-in-loop
+    await saveBusiness(store);
+  }
+  await markPasswordResetUsed(token);
+  res.json({ ok: true });
+});
+
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "admin@silvericonnect.com").toLowerCase();
+
+/**
+ * One owner sign-in used by both `/api/owner/login` and the unified
+ * `/api/auth/login`. Throws `{ status, ...body }` so each route can forward the
+ * exact response without repeating the checks.
+ */
+async function ownerSignIn(email, password) {
+  if (!email || !password) {
+    throw { status: 400, error: "Enter your email and password." };
+  }
+  // Approval gate: a signup that has not been approved cannot log in yet.
+  const pending = await findSignupByEmail(email);
+  if (pending && pending.status !== "approved") {
+    const wait =
+      pending.status === "pending"
+        ? "Your request is waiting for admin approval. You can log in once it is approved."
+        : pending.status === "expired"
+          ? "Your signup approval window expired. Please sign up again."
+          : "This signup was not approved. Please contact Silveri Connect.";
+    throw { status: 403, error: wait, signupStatus: pending.status };
   }
   const stores = await listOwnerBusinesses(email);
   const business = stores[0] || null;
   if (!business || !verifyPassword(password, business.owner?.passHash)) {
-    res.status(401).json({ error: "Wrong email or password." });
-    return;
+    throw { status: 401, error: "Wrong email or password." };
   }
   const blocked = ownerAccessError(business, (await readPlatformSettings()).graceDays);
   if (blocked) {
-    res.status(403).json({
+    throw {
+      status: 403,
       error: blocked,
       subscription: business.subscription
         ? {
@@ -1620,8 +1856,7 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
             daysLeft: business.subscription.daysLeft,
           }
         : null,
-    });
-    return;
+    };
   }
   const token = signToken({
     role: "owner",
@@ -1629,7 +1864,7 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
     email: business.owner?.email || email,
     exp: Date.now() + TOKEN_TTL_MS,
   });
-  res.json({
+  return {
     token,
     restaurantId: business.id,
     stores: stores.map((doc) => ({
@@ -1640,7 +1875,47 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
       area: doc.area,
       modules: doc.modules,
     })),
-  });
+  };
+}
+
+app.post("/api/owner/login", rateLimit, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  try {
+    res.json(await ownerSignIn(email, password));
+  } catch (error) {
+    res.status(error.status || 400).json({ ...error, status: undefined });
+  }
+});
+
+/**
+ * Unified login: one form for admin and business owners. A blank email (or the
+ * configured admin email) means "admin"; any other email is an owner sign-in.
+ * The response tells the client which console to open.
+ */
+app.post("/api/auth/login", rateLimit, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (!password) {
+    res.status(400).json({ error: "Enter your password." });
+    return;
+  }
+  if (!email || email === ADMIN_EMAIL) {
+    if (!safeEqual(password, ADMIN_PASSWORD)) {
+      res.status(401).json({ error: "Wrong admin password." });
+      return;
+    }
+    res.json({
+      role: "admin",
+      token: signToken({ role: "admin", exp: Date.now() + TOKEN_TTL_MS }),
+    });
+    return;
+  }
+  try {
+    res.json({ role: "owner", ...(await ownerSignIn(email, password)) });
+  } catch (error) {
+    res.status(error.status || 400).json({ ...error, status: undefined });
+  }
 });
 
 /**

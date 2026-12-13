@@ -1,0 +1,282 @@
+import { randomBytes } from "node:crypto";
+import { hashPassword } from "./business.js";
+import { dbDel, dbGet, dbList, dbSet } from "./store.js";
+
+/**
+ * Signup approval + password reset tokens.
+ *
+ * The client asked for: signup → admin gets a confirmation mail → only after
+ * admin approves can the client log in, with the approval link valid for 15
+ * minutes. There is no paid mail provider configured yet, so every "mail" here
+ * is a draft the admin copies out — exactly like the renewal mail. The moment a
+ * provider key exists the same records can be mailed automatically.
+ */
+
+const TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes, per the client brief
+const SIGNUP_MAX = 200;
+const RESET_MAX = 200;
+
+function nowMs() {
+  return Date.now();
+}
+
+function makeToken() {
+  return randomBytes(18).toString("base64url");
+}
+
+function cleanEmail(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .slice(0, 160);
+}
+
+function cleanText(value, max = 120) {
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+function normalizeEntry(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    id: String(raw.id || ""),
+    email: cleanEmail(raw.email),
+    ownerName: cleanText(raw.ownerName, 80),
+    businessName: cleanText(raw.businessName, 120),
+    phone: cleanText(raw.phone, 20),
+    city: cleanText(raw.city, 80),
+    type: ["restaurant", "salon", "shop"].includes(raw.type) ? raw.type : "restaurant",
+    message: cleanText(raw.message, 400),
+    status: ["pending", "approved", "rejected", "expired"].includes(raw.status)
+      ? raw.status
+      : "pending",
+    createdAt: String(raw.createdAt || ""),
+    decidedAt: raw.decidedAt ? String(raw.decidedAt) : "",
+    expiresAt: Number(raw.expiresAt) || 0,
+    token: String(raw.token || ""),
+    businessId: String(raw.businessId || ""),
+  };
+}
+
+export function signupExpiryLabel() {
+  return "15 minutes";
+}
+
+export async function createSignupRequest(input) {
+  const email = cleanEmail(input?.email);
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw Object.assign(new Error("Please enter a valid email."), { status: 400 });
+  }
+  const businessName = cleanText(input?.businessName, 120);
+  if (businessName.length < 2) {
+    throw Object.assign(new Error("Business name is required."), { status: 400 });
+  }
+  const password = String(input?.password || "");
+  if (password.length < 6) {
+    throw Object.assign(new Error("Password must be at least 6 characters."), { status: 400 });
+  }
+
+  // One open request per email: re-submitting refreshes the same request instead
+  // of piling up duplicates in the admin console.
+  const existing = await dbGet(`signup/email/${email}`);
+  if (existing) {
+    const current = normalizeEntry(await dbGet(`signup/${existing}`));
+    if (current && current.status === "pending") {
+      throw Object.assign(
+        new Error("This email already has a pending request. Please wait for admin approval."),
+        { status: 409 }
+      );
+    }
+  }
+
+  const id = `sig_${nowMs().toString(36)}${randomBytes(3).toString("hex")}`;
+  const entry = normalizeEntry({
+    id,
+    email,
+    ownerName: input?.ownerName,
+    businessName,
+    phone: input?.phone,
+    city: input?.city,
+    type: input?.type,
+    message: input?.message,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+    expiresAt: nowMs() + TOKEN_TTL_MS,
+    token: makeToken(),
+  });
+
+  // Store the password hash separately so the raw password is never persisted.
+  await dbSet(`signup/${id}`, { ...entry, passHash: hashPassword(password) });
+  await dbSet(`signup/email/${email}`, id);
+
+  const keys = await dbList("signup/");
+  if (keys.length > SIGNUP_MAX) {
+    const all = await Promise.all(keys.map(async (key) => normalizeEntry(await dbGet(key))));
+    const stale = all
+      .filter((item) => item && item.id !== id && item.status !== "pending")
+      .sort((a, b) => String(a.decidedAt || a.createdAt).localeCompare(String(b.decidedAt || b.createdAt)))
+      .slice(0, keys.length - SIGNUP_MAX);
+    for (const item of stale) {
+      if (!item) continue;
+      await dbDel(`signup/${item.id}`);
+      await dbDel(`signup/email/${item.email}`);
+    }
+  }
+
+  return entry;
+}
+
+export async function listSignups() {
+  const keys = await dbList("signup/");
+  const rows = [];
+  for (const key of keys) {
+    if (!key.startsWith("signup/email/")) continue;
+    const id = await dbGet(key);
+    const entry = normalizeEntry(await dbGet(`signup/${id}`));
+    if (entry) {
+      if (entry.status === "pending" && entry.expiresAt && entry.expiresAt < nowMs()) {
+        entry.status = "expired";
+      }
+      rows.push(entry);
+    }
+  }
+  rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return rows;
+}
+
+export async function getSignup(id) {
+  const entry = normalizeEntry(await dbGet(`signup/${id}`));
+  if (entry && entry.status === "pending" && entry.expiresAt && entry.expiresAt < nowMs()) {
+    entry.status = "expired";
+  }
+  return entry;
+}
+
+export async function approveSignup(id) {
+  const raw = await dbGet(`signup/${id}`);
+  const entry = normalizeEntry(raw);
+  if (!entry) throw Object.assign(new Error("Signup request not found."), { status: 404 });
+  if (entry.status === "approved") return { ...entry, alreadyApproved: true };
+  if (entry.status === "rejected") {
+    throw Object.assign(new Error("This request was rejected."), { status: 409 });
+  }
+  const next = {
+    ...raw,
+    status: "approved",
+    decidedAt: new Date().toISOString(),
+  };
+  await dbSet(`signup/${id}`, next);
+  return normalizeEntry(next);
+}
+
+export async function rejectSignup(id) {
+  const raw = await dbGet(`signup/${id}`);
+  const entry = normalizeEntry(raw);
+  if (!entry) throw Object.assign(new Error("Signup request not found."), { status: 404 });
+  const next = { ...raw, status: "rejected", decidedAt: new Date().toISOString() };
+  await dbSet(`signup/${id}`, next);
+  return normalizeEntry(next);
+}
+
+export async function getSignupSecret(id) {
+  const raw = await dbGet(`signup/${id}`);
+  return { passHash: raw?.passHash || "" };
+}
+
+export async function setSignupBusinessId(id, businessId) {
+  const raw = await dbGet(`signup/${id}`);
+  if (!raw) return;
+  await dbSet(`signup/${id}`, { ...raw, businessId: String(businessId || "") });
+}
+
+export async function findSignupByEmail(email) {
+  const key = cleanEmail(email);
+  if (!key) return null;
+  const id = await dbGet(`signup/email/${key}`);
+  if (!id) return null;
+  return getSignup(id);
+}
+
+/** Admin-facing approval draft — copy into the admin's own mail app. */
+export function signupApprovalMail(entry, baseUrl = "https://silveri-connect.netlify.app") {
+  const name = entry.businessName || "a new business";
+  const subject = `Silveri Connect signup: ${name} — approve or reject`;
+  const body = [
+    `A new signup is waiting for approval.`,
+    ``,
+    `Business: ${entry.businessName}`,
+    `Owner: ${entry.ownerName || "-"}`,
+    `Email: ${entry.email}`,
+    `Phone: ${entry.phone || "-"}`,
+    `City: ${entry.city || "-"}`,
+    `Business type: ${entry.type}`,
+    entry.message ? `Note: ${entry.message}` : "",
+    ``,
+    `Approve or reject it in Admin console → Signups.`,
+    `The 15-minute link is inside the console; once approved the owner can log in.`,
+    ``,
+    `Request id: ${entry.id}`,
+    `Console: ${baseUrl.replace(/\/$/, "")}/admin`,
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+  return { subject, body, requestId: entry.id };
+}
+
+/* ------------------------------ Password reset ----------------------------- */
+
+const RESET_PREFIX = "pwreset/";
+
+export async function createPasswordReset(email) {
+  const key = cleanEmail(email);
+  if (!key) return null;
+  const id = `pwr_${nowMs().toString(36)}${randomBytes(3).toString("hex")}`;
+  const token = makeToken();
+  const entry = {
+    id,
+    email: key,
+    token,
+    createdAt: new Date().toISOString(),
+    expiresAt: nowMs() + TOKEN_TTL_MS,
+    usedAt: "",
+  };
+  await dbSet(`${RESET_PREFIX}${token}`, entry);
+  await dbSet(`${RESET_PREFIX}email/${key}`, token);
+  const keys = await dbList(RESET_PREFIX);
+  if (keys.length > RESET_MAX) {
+    const stale = keys.slice(0, keys.length - RESET_MAX);
+    for (const old of stale) await dbDel(old);
+  }
+  return { ...entry, expiresAt: entry.expiresAt };
+}
+
+export async function consumePasswordReset(token) {
+  const entry = await dbGet(`${RESET_PREFIX}${String(token || "")}`);
+  if (!entry) return { error: "That reset link is invalid.", status: 400 };
+  if (entry.usedAt) return { error: "That reset link was already used.", status: 410 };
+  if (Number(entry.expiresAt) < nowMs()) return { error: "That reset link has expired.", status: 410 };
+  return { entry };
+}
+
+export async function markPasswordResetUsed(token) {
+  const entry = await dbGet(`${RESET_PREFIX}${String(token || "")}`);
+  if (!entry) return;
+  await dbSet(`${RESET_PREFIX}${token}`, { ...entry, usedAt: new Date().toISOString() });
+}
+
+export function passwordResetMail(entry, baseUrl = "https://silveri-connect.netlify.app") {
+  const link = `${baseUrl.replace(/\/$/, "")}/owner/reset?token=${encodeURIComponent(entry.token)}`;
+  return {
+    subject: "Reset your Silveri Connect password (valid 15 minutes)",
+    body: [
+      `Use the link below to set a new password. It stays valid for 15 minutes and works once.`,
+      ``,
+      link,
+      ``,
+      `If you did not ask for this, you can ignore this mail — your password stays the same.`,
+    ].join("\n"),
+    link,
+  };
+}
