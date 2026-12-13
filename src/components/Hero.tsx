@@ -77,7 +77,7 @@ export function Hero() {
             <Reveal delay={0.15}>
               <div className="mt-6 flex flex-col gap-3 sm:flex-row">
                 <Btn href="#start" className="w-full sm:w-auto">
-                  Start free — no card
+                  Start now — no card
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Btn>
                 <Btn href="#products" variant="ghost" className="w-full sm:w-auto">

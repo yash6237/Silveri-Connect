@@ -126,7 +126,7 @@ export function Industries() {
                     href="#start"
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[12.5px] font-bold text-ink-950 transition hover:bg-amber-400"
                   >
-                    Start free <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    Start now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </a>
                 </div>
               </div>

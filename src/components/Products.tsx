@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { ArrowRight, Check, Plus, X } from "lucide-react";
-import { categories, products, type Category, type Product } from "../data";
+import { coreProducts, type Category, type Product } from "../data";
 import { Mockup } from "./Mockup";
 import { ProductModal } from "./ProductModal";
 import { Badge, Reveal, Section, SectionHead } from "./ui";
+
+/**
+ * The public site shows the four tools the client actually sells on the
+ * landing page: AI review, digital QR menu, digital rewards and waiting queue.
+ */
+const landingCategories: Category[] = ["Reviews", "Menu & Orders", "Loyalty", "Queue & Booking"];
+const categories = landingCategories;
+const products = coreProducts;
 
 type Filter = "All" | Category;
 
@@ -51,13 +59,14 @@ export function Products() {
         <Reveal>
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <SectionHead
-              eyebrow="One connected toolkit"
+              eyebrow="Four tools, one toolkit"
               title={
                 <>
-                  Every touchpoint, <span className="text-silver-400">in one place.</span>
+                  Everything a local business needs,{" "}
+                  <span className="text-silver-400">in one place.</span>
                 </>
               }
-              description="Pick the tool you need today. Menus, reviews, loyalty, queues and hardware can join later without a rebuild."
+              description="AI reviews, digital QR menus, digital rewards and a waiting queue — start with one and add the rest without a rebuild."
             />
             <p className="shrink-0 text-sm text-silver-500">
               <span className="font-semibold text-white">{visible.length}</span> of{" "}
@@ -243,7 +252,7 @@ export function Products() {
               onClick={() => window.dispatchEvent(new Event("silveri:stack"))}
               className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
             >
-              Start free
+              Start now
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           </div>

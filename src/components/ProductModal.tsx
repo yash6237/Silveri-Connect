@@ -168,7 +168,7 @@ export function ProductModal({ product, selected, onClose, onToggle }: ProductMo
                 }}
                 className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-sm font-bold text-ink-950 shadow-amber transition hover:bg-amber-400"
               >
-                Start free with this tool
+                Start now with this tool
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>

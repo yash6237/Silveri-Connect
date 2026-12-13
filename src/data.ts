@@ -103,7 +103,7 @@ export const products: Product[] = [
   },
   {
     id: "loyalty",
-    name: "Digital Loyalty Cards",
+    name: "Digital Rewards",
     tagline: "Reward the people who keep coming back.",
     description:
       "Digital stamp cards live in the customer's browser. Set the reward, watch visits add up, and see which regulars are due for a nudge.",
@@ -115,7 +115,7 @@ export const products: Product[] = [
   },
   {
     id: "tapqueue",
-    name: "TapQueue",
+    name: "Waiting Queue",
     tagline: "Give every guest a token, not a crowded waiting area.",
     description:
       "Guests join from a QR code, follow their position live and get a message when their turn is close. Staff call the next token from one simple screen.",
@@ -192,6 +192,17 @@ export const products: Product[] = [
     mockup: "nfc",
   },
 ];
+
+/**
+ * The four products the client wants on the public site: AI review, digital
+ * QR (menu), digital rewards and waiting queue. Everything else still exists in
+ * `products` for the footer/goals, but the landing grid shows these four.
+ */
+export const coreProductIds = ["ai-review", "qr-menu", "loyalty", "tapqueue"];
+
+export const coreProducts: Product[] = products.filter((product) =>
+  coreProductIds.includes(product.id)
+);
 
 export type Goal = {
   id: string;
@@ -492,7 +503,5 @@ export const navLinks = [
   { label: "Products", href: "#products" },
   { label: "Solutions", href: "#solutions" },
   { label: "Journey", href: "#journey" },
-  { label: "Review QR", href: "#review-studio" },
   { label: "Pricing", href: "#pricing" },
-  { label: "FAQ", href: "#faq" },
 ];

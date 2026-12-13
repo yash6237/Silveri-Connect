@@ -122,7 +122,7 @@ export function Testimonials() {
                 href="#start"
                 className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-ink-950 shadow-amber transition hover:bg-amber-400"
               >
-                Start free
+                Start now
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>

@@ -100,7 +100,7 @@ export function Nav() {
               href="/find"
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 text-[13.5px] font-semibold text-silver-300 transition hover:bg-white/[0.05] hover:text-white"
             >
-              <Search className="h-3.5 w-3.5" aria-hidden="true" /> Find a store
+              <Search className="h-3.5 w-3.5" aria-hidden="true" /> Find the store
             </a>
             <a
               href="/demo"
@@ -118,7 +118,7 @@ export function Nav() {
               href="#start"
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-[13.5px] font-bold text-ink-950 shadow-amber transition hover:-translate-y-0.5 hover:bg-amber-400"
             >
-              Start free <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              Start now <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </a>
           </div>
 
@@ -126,7 +126,7 @@ export function Nav() {
             href="#start"
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-[12.5px] font-bold text-ink-950 shadow-amber lg:hidden"
           >
-            Start free <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            Start now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </a>
         </div>
       </div>
