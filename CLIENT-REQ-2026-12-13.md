@@ -121,3 +121,14 @@ feedback popup, low-rating private feedback flow.
 - Theme console-only rehta hai; public pages dark.
 - Har phase ke baad: `npx tsc --noEmit`, `npm run build`, `npm run test:smoke`,
   phir commit + deploy.
+
+## Status (13 Dec, end of day)
+
+- **P12–P17: done** (dashboard KPIs + renewal mail, plans editor, users cleanup,
+  owner IA, reviews tabs, landing/pricing/header/4 products).
+- **P18: done** — `/login` unified, `/signup` with 15-min admin approval +
+  popup + mail draft, admin **Signups** tab (approve creates business + login),
+  `/owner/forgot` + `/owner/reset` one-time 15-min link. `smoke-signup.mjs`
+  covers it; deploy is live.
+- **Pending before handover:** rotate the live `ADMIN_PASSWORD` (still demo),
+  add one mail provider key for automatic approval/reset mail.

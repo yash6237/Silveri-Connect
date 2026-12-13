@@ -515,3 +515,51 @@ A: Nahi, sirf naye joining band. Andar wale customers normal serve hote hain.
 
 **Q: Queue band kaise?**
 A: Business Edit me queue module off kar do — public queue page band, data rehta hai.
+
+---
+
+## 14. Aaj ke changes (13 Dec) — website saaf + login/signup
+
+### 14.1 Website (public pages)
+
+1. **Header** — "Review QR" aur "FAQ" link hata diye. "Find a store" ab **Find the store** hai. Sab "Start free" buttons ab **Start now**.
+2. **Products** — sirf **4 tools** dikhte hain: AI Review, Digital QR Menu, Digital Rewards, Waiting Queue. Baaki purane items (NFC card, stand) landing se hata diye — kharab nahi hue, bas grid me nahi dikhte.
+3. **Pricing** — 3 plans:
+   - **Starter — ₹799** per client.
+   - **Growth — Custom** — *Requirement* form khulta hai (kyun chahiye, kitne outlets, kaunse modules). Submit karne pe `hello@silvericonnect.com` ka mail draft khulta hai. Fake "request received" nahi dikhata — seedha mail.
+   - **Scale — Talk to us**.
+4. **Footer** — "Review console" ki jagah **Sign in** aur **Create account**.
+
+### 14.2 Ek hi login — admin + client
+
+- **`/login`** — ek hi form sabke liye.
+  - Email **blank** chhodo (ya admin email daalo) + admin password → **admin console**.
+  - Client apna email + password daale → **owner console**.
+- `/owner/login` bhi wahi page kholta hai — purane link kaam karte rahenge.
+
+### 14.3 Signup — admin approval ke saath
+
+1. **`/signup`** — business name, type, owner ka naam, phone, email, city, password bharo → **Request an account**.
+2. Submit hote hi popup: "Request received" + admin ke liye **mail draft** (copy button). Approval window **15 minute**.
+3. **Admin → Users → Signups** me request aati hai:
+   - Search + status chips (Pending / Approved / Rejected / Expired) + "kitne minute bache".
+   - **Mail** = draft copy, **Approve** = business + owner login ban jata hai, **Reject** = band.
+4. Approve hone se pehle login karne pe saaf message: "waiting for admin approval" — andar nahi aane deta.
+5. **Forgot password** — `/owner/forgot` se 15-minute ka one-time reset link. `/owner/reset?token=…` se naya password. Link ek baar hi chalta hai, purana password turant band.
+
+### 14.4 Client ke sawaal
+
+**Q: Signup ke baad mail turant jayegi?**
+A: Abhi mail provider key nahi hai, isliye draft copy hota hai (signup popup + admin Signups tab me). Key lagte hi wahi mail apne aap jayegi.
+
+**Q: Admin kaise login karega?**
+A: `/login` pe email blank chhod ke admin password daaldo. Ya admin email + password.
+
+**Q: Approval 15 minute baad kya?**
+A: Request **Expired** ho jati hai, login band. Client dobara signup kar sakta hai.
+
+**Q: Client ka password kahan save hota hai?**
+A: Sirf hash (scrypt) — plain password kahin store nahi hota, na kisi response me aata hai.
+
+**Q: Reset link purana password kyun band kar deta hai?**
+A: Security — ek baar reset hone ke baad purana password kabhi kaam nahi karega.

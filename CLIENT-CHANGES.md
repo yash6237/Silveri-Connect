@@ -237,3 +237,28 @@ No SQL migration. `normalizeBusiness()` lazily adds `services: []` to older busi
 - `src/components/product/ConsoleShell.tsx` — new shared shell.
 - `src/components/product/AdminPage.tsx` — uses shell, sidebar nav.
 - `src/components/product/OwnerPage.tsx` — uses shell, sidebar nav, sign out.
+
+## 13 Dec (P17 + P18) — landing cleanup, pricing, unified auth
+
+### Landing / public site (P17)
+1. **Header** — removed *Review QR* and *FAQ* links; *Find a store* is now **Find the store**; every *Start free* button says **Start now**.
+2. **Products** — the grid shows exactly four tools: **AI Review Assistant**, **Digital QR Menu**, **Digital Rewards**, **Waiting Queue**. Old extras (NFC, review stand, etc.) are gone from the landing grid.
+3. **Pricing** — three tiers:
+   - **Starter — ₹799** per client (one business, core tools).
+   - **Growth — Custom**: the *Requirement* form opens (why you need it, outlets, modules); submitting opens a pre-filled mail to `hello@silvericonnect.com`. No fake "request received" screen.
+   - **Scale — Talk to us**.
+4. **Footer** — *Review console* replaced with **Sign in** (`/login`) and **Create account** (`/signup`).
+
+### One login + signup approval (P18)
+1. **Unified login — `/login`** — same form for everyone. Leave email blank (or use the admin email) + admin password → admin console. Owner email + password → owner console. `/owner/login` still opens the same page.
+2. **Signup — `/signup`** — business name, type, owner name, phone, email, city, password. On submit a popup confirms the request and shows the **admin mail draft** to copy (draft mode until a mail provider key is added). The approval window is **15 minutes**.
+3. **Admin → Users → Signups** — search, status chips (Pending / Approved / Rejected / Expired), minutes-left, **Mail** (copy draft), **Approve**, **Reject**. Approving creates the business record + owner login; the owner can sign in immediately with the same email/password.
+4. **Approval gate** — a pending / expired / rejected signup gets a clear 403 message on both login forms; no access until approved.
+5. **Forgot / change password — `/owner/forgot`** — creates a one-time 15-minute reset link (draft shown if no provider). `/owner/reset?token=…` sets the new password; the link stops working after one use and the old password stops working.
+
+### Tests
+- `npx tsc --noEmit` clean, `npm run build` OK, `npm run test:smoke` all pass (new `smoke-signup.mjs`: unified login roles, signup pending, duplicate 409, approval gate 403, approve creates business, owner login after approval, reset once + expiry, rejected login 403, guest 401s).
+
+### Pending
+- Live admin password is still the demo value — rotate `ADMIN_PASSWORD` before handing over.
+- Automatic mail (approval + reset) needs one provider key (`RESEND_API_KEY` or `MAIL_WEBHOOK_URL`); until then drafts are copied by hand.
