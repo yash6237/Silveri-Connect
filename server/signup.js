@@ -162,6 +162,15 @@ export async function approveSignup(id) {
   if (entry.status === "rejected") {
     throw Object.assign(new Error("This request was rejected."), { status: 409 });
   }
+  // Expiry is computed on read, so an unapproved request past its 15-minute
+  // window must not sneak through if the admin clicks Approve late.
+  const fresh = await getSignup(id);
+  if (fresh?.status === "expired") {
+    throw Object.assign(
+      new Error("This approval link expired after 15 minutes. Ask the client to sign up again."),
+      { status: 409 }
+    );
+  }
   const next = {
     ...raw,
     status: "approved",
