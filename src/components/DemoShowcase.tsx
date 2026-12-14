@@ -5,7 +5,6 @@ import { Badge, Reveal, Section, SectionHead } from "./ui";
 const DEMO_LINKS = {
   menu: "/menu/silveri-demo",
   queue: "/queue/silveri-demo",
-  all: "/demo",
 };
 
 function PhoneFrame({ children }: { children: ReactNode }) {
@@ -220,13 +219,11 @@ export function DemoShowcase() {
               }
               description="Everything here is sample data, not a real customer. The buttons below open the full demo; anywhere it says Demo, that is dummy data."
             />
-            <a
-              href={DEMO_LINKS.all}
-              className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-2 text-[11.5px] font-semibold text-silver-200 transition hover:border-amber-500/30 hover:text-amber-300"
+            <span
+              className="inline-flex w-fit cursor-default select-none items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3 py-2 text-[11.5px] font-semibold text-silver-200"
             >
               <ShieldQuestion className="h-3.5 w-3.5" aria-hidden="true" /> All demos in one place
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
+            </span>
           </div>
         </Reveal>
 

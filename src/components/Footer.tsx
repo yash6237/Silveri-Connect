@@ -189,9 +189,7 @@ export function Footer() {
                 </a>
               </li>
               <li>
-                <a href="/demo" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  Live demo
-                </a>
+                <span className="text-[12.5px] text-silver-500">Live demo</span>
               </li>
             </ul>
 

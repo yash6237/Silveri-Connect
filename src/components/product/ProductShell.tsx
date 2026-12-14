@@ -40,12 +40,12 @@ export function ProductShell({
         <div className="flex items-center justify-between gap-3">
           <Brand label={label} />
           <div className="flex items-center gap-2">
-            <a
-              href="/demo"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-3 text-[11px] font-semibold text-amber-300 transition hover:border-amber-500/50 hover:bg-amber-500/[0.14]"
+            <span
+              aria-label="Demo"
+              className="inline-flex min-h-[38px] cursor-default select-none items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-3 text-[11px] font-semibold text-amber-300"
             >
               Demo
-            </a>
+            </span>
             <a
               href="/"
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"

@@ -563,3 +563,11 @@ A: Sirf hash (scrypt) — plain password kahin store nahi hota, na kisi response
 
 **Q: Reset link purana password kyun band kar deta hai?**
 A: Security — ek baar reset hone ke baad purana password kabhi kaam nahi karega.
+
+## 15. 14 Dec ka chhota change
+
+**Q: "Find the store" option kahan gaya?**
+A: Site ke kisi bhi button/menu se hata diya — desktop header, mobile nav, hero search box, footer, 404 page, demo hub aur brand finder. Purana `/find` link seedha khola ho to kaam karega, par ab koi clickable option nahi hai.
+
+**Q: "Live demo" ab click nahi hota?**
+A: Haan — ab wo sirf **static text** hai (header, mobile nav, footer, demo section, 404 page). Direct URL `/demo` kholne pe demo page ab bhi khulega, bas menu se link nahi jata.

@@ -1,4 +1,4 @@
-import { ArrowRight, BadgeCheck, Play, QrCode, Search } from "lucide-react";
+import { ArrowRight, BadgeCheck, Play, QrCode } from "lucide-react";
 import { Btn, Reveal } from "./ui";
 import { SilverOrb } from "./SilverOrb";
 
@@ -51,27 +51,9 @@ export function Hero() {
             </Reveal>
 
             <Reveal delay={0.13}>
-              <form
-                action="/find"
-                method="get"
-                role="search"
-                className="mt-7 flex max-w-xl items-center gap-2 rounded-2xl border border-amber-500/25 bg-ink-900/70 p-1.5 backdrop-blur"
-              >
-                <Search className="ml-2 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-                <input
-                  name="q"
-                  type="search"
-                  placeholder="Search a brand, outlet or area — try PVG or Koramangala"
-                  aria-label="Search brands and outlets"
-                  className="min-h-[40px] w-full min-w-0 bg-transparent text-[13px] text-white placeholder:text-silver-600 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-[12.5px] font-bold text-ink-950 transition hover:bg-amber-400"
-                >
-                  Search
-                </button>
-              </form>
+              <p className="max-w-xl text-[12.5px] font-semibold text-amber-200/80">
+                Scan a QR → review, menu or token. No app for the customer.
+              </p>
             </Reveal>
 
             <Reveal delay={0.15}>

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Check,
-  ChevronLeft,
   Clock,
   LocateFixed,
   Loader2,
@@ -317,13 +316,6 @@ export function BrandFinderPage({
   return (
     <ProductShell maxWidth="max-w-lg" label="Store finder">
       <div className="mx-auto w-full max-w-lg">
-        <a
-          href="/find"
-          className="inline-flex min-h-[32px] items-center gap-1 text-[11px] font-semibold text-silver-500 transition hover:text-amber-300"
-        >
-          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> All brands
-        </a>
-
         <div className="mt-2 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber-400/90">

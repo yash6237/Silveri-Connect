@@ -262,3 +262,7 @@ No SQL migration. `normalizeBusiness()` lazily adds `services: []` to older busi
 ### Pending
 - Live admin password is still the demo value — rotate `ADMIN_PASSWORD` before handing over.
 - Automatic mail (approval + reset) needs one provider key (`RESEND_API_KEY` or `MAIL_WEBHOOK_URL`); until then drafts are copied by hand.
+
+### 14 Dec tweak
+- **Find the store** option removed from desktop header, mobile nav, footer/404/demo-hub/brand-finder and the landing hero search box. The `/find` URL still works if someone has an old link, but there is no clickable entry point in the UI.
+- **Live demo / Demo** is now static text (not a link) in the desktop header, mobile nav, footer, product-shell header, demo showcase CTA and 404 page. Direct `/demo` URLs still open.
