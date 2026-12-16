@@ -85,6 +85,11 @@
   status = 200
 
 [[redirects]]
+  from = "/contact/scale"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
   from = "/signup"
   to = "/index.html"
   status = 200
@@ -230,6 +235,11 @@
 
 [[headers]]
   for = "/login"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/contact/scale"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
 

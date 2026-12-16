@@ -4,6 +4,7 @@ export type AppRoute =
   | { name: "admin" }
   | { name: "owner-login" }
   | { name: "login" }
+  | { name: "scale-contact" }
   | { name: "signup" }
   | { name: "forgot-password" }
   | { name: "reset-password" }
@@ -49,7 +50,9 @@ function segments(pathname: string): string[] {
  * URL map:
  *   /                         → marketing landing page
  *   /admin                    → super-admin console
+ *   /login                    → login chooser (admin / owner)
  *   /owner/login              → owner email + password login
+ *   /contact/scale            → Scale plan requirement form
  *   /owner/<token>            → owner dashboard (access link)
  *   /review/<businessSlug>    → public review page (?b=<id>&q=<qrId>)
  *   /menu/<businessSlug>      → public digital menu
@@ -105,6 +108,7 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
 
   if (first === "admin") return { name: "admin" };
   if (first === "login") return { name: "login" };
+  if (first === "contact" && second === "scale") return { name: "scale-contact" };
   if (first === "signup") return { name: "signup" };
   if (first === "owner" && second === "login") return { name: "owner-login" };
   if (first === "owner" && second === "forgot") return { name: "forgot-password" };

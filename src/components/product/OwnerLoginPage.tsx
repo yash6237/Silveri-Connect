@@ -90,9 +90,9 @@ export function OwnerLoginPage() {
           <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
             <KeyRound className="h-5 w-5" aria-hidden="true" />
           </span>
-          <h1 className="mt-4 text-xl font-semibold text-white">Sign in</h1>
+          <h1 className="mt-4 text-xl font-semibold text-white">Owner sign in</h1>
           <p className="mt-1 text-[12.5px] leading-relaxed text-silver-500">
-            One login for the admin console and business owners. Your access link still works too.
+            Sign in with your business email and password. Your access link still works too.
           </p>
 
           <form onSubmit={submit} className="mt-5 space-y-3">
@@ -112,7 +112,10 @@ export function OwnerLoginPage() {
                 />
               </div>
               <span className="mt-1 block text-[10.5px] text-silver-600">
-                Admin? Leave this blank and enter the admin password.
+                Use the email you registered with. For admin access, go to the{" "}
+                <a href="/login" className="font-semibold text-amber-300 hover:text-amber-200">
+                  login chooser
+                </a>.
               </span>
             </label>
 

@@ -26,9 +26,17 @@ const AdminPage = lazy(() =>
 const OwnerPage = lazy(() =>
   import("./components/product/OwnerPage").then((module) => ({ default: module.OwnerPage }))
 );
+const LoginPage = lazy(() =>
+  import("./components/product/LoginPage").then((module) => ({ default: module.LoginPage }))
+);
 const OwnerLoginPage = lazy(() =>
   import("./components/product/OwnerLoginPage").then((module) => ({
     default: module.OwnerLoginPage,
+  }))
+);
+const ScaleContactPage = lazy(() =>
+  import("./components/product/ScaleContactPage").then((module) => ({
+    default: module.ScaleContactPage,
   }))
 );
 const SignupPage = lazy(() =>
@@ -131,8 +139,12 @@ export default function App() {
     );
   } else if (route.name === "admin") {
     page = <AdminPage />;
-  } else if (route.name === "owner-login" || route.name === "login") {
+  } else if (route.name === "owner-login") {
     page = <OwnerLoginPage />;
+  } else if (route.name === "login") {
+    page = <LoginPage />;
+  } else if (route.name === "scale-contact") {
+    page = <ScaleContactPage />;
   } else if (route.name === "signup") {
     page = <SignupPage />;
   } else if (route.name === "forgot-password") {

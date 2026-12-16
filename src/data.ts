@@ -403,12 +403,6 @@ export const reasons: Reason[] = [
       "Everything opens in the phone browser after a scan or tap. There is nothing for customers to download.",
   },
   {
-    icon: Nfc,
-    title: "QR + NFC together",
-    description:
-      "Your counter, table, bag and business card all point to the same live page.",
-  },
-  {
     icon: Bot,
     title: "AI where it saves time",
     description:

@@ -248,7 +248,7 @@ export function UsersPanel({
               Users by business
             </h2>
             <p className="mt-0.5 text-[10.5px] text-silver-500">
-              Kaunse business ke kitne users hain, aur unme menu / queue kitne businesses me hai.
+              How many users each business has, and how many businesses use the menu and queue modules.
             </p>
           </div>
           <div className="flex gap-1.5 text-[10px] text-silver-400">
@@ -275,7 +275,7 @@ export function UsersPanel({
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-[11.5px] text-silver-500">Abhi kisi business ke users nahi mile.</p>
+          <p className="mt-2 text-[11.5px] text-silver-500">No users found for any business yet.</p>
         )}
       </section>
 

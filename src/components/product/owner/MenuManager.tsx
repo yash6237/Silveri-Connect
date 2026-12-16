@@ -179,7 +179,7 @@ export function MenuManager({ credential }: { credential: string }) {
     <div className="space-y-3">
       <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3">
         <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Demo tip — menu kaise dale</p>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) “Section” dabao (jaise Starters). 2) “Add item” me naam, price, photo daalo. 3) “Save menu” dabao. Customer ke phone me wahi menu dikhega. (Demo account me save permanent nahi hota.)</p>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) Press “Add section” (for example, Starters). 2) Use “Add item” to enter a name, price and photo. 3) Press “Save menu”. The same menu appears on the customer's phone. (Saves are not permanent in a demo account.)</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11.5px] text-silver-500">

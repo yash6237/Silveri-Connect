@@ -34,19 +34,19 @@ const FLOWS: DemoFlow[] = [
     icon: QrCode,
     tag: "Product 1",
     customer: {
-      body: "Customer QR scan karta hai, rating deta hai, ready draft milta hai — Google pe post.",
+      body: "The customer scans the QR, picks a rating and gets a ready draft to post on Google.",
       href: "/review/silveri-demo?qr=demo",
-      cta: "Customer view dekho",
+      cta: "See customer view",
     },
     owner: {
-      body: "Owner console me review texts, ratings aur feedback dekhta/manage karta hai.",
+      body: "In the owner console, review texts, ratings and feedback are visible and editable.",
       href: "/owner/login",
-      cta: "Owner view dekho",
+      cta: "See owner view",
     },
     steps: [
-      "Customer side: rating choose karo (1–5).",
-      "3–5★ pe draft edit karo aur Google button dabao; 1–2★ pe private feedback jaata hai.",
-      "Owner side: login karke Reviews/Customers me wahi data dekho.",
+      "Customer side: choose a rating from 1 to 5.",
+      "For 3–5★, edit the draft and press the Google button; 1–2★ goes to private feedback.",
+      "Owner side: sign in and open Reviews/Customers to see the same data.",
     ],
   },
   {
@@ -54,19 +54,19 @@ const FLOWS: DemoFlow[] = [
     icon: UtensilsCrossed,
     tag: "Product 2",
     customer: {
-      body: "Customer QR scan karke mobile menu dekhta hai — no app.",
+      body: "The customer scans the QR and sees a mobile menu — no app needed.",
       href: "/menu/silveri-demo",
-      cta: "Customer menu dekho",
+      cta: "See customer menu",
     },
     owner: {
-      body: "Owner Menu Manager me section/item add karta hai, price/photo dalta hai, Save karta hai.",
+      body: "In Menu Manager, the owner adds sections and items with prices and photos, then saves.",
       href: "/owner/login",
-      cta: "Menu kaise dale (owner)",
+      cta: "Add menu items (owner)",
     },
     steps: [
       "Owner login → Digital Menu tab.",
-      "“Add section” dabao, phir “Add item” me naam/price/photo daalo.",
-      "Save menu dabao — customer link pe turant dikhega.",
+      "Press “Add section”, then “Add item” and enter the name, price and photo.",
+      "Press Save menu — the customer link updates immediately.",
     ],
   },
   {
@@ -74,19 +74,19 @@ const FLOWS: DemoFlow[] = [
     icon: Store,
     tag: "Product 3",
     customer: {
-      body: "Customer repeat visit pe reward/stamp collect karta hai (demo).",
+      body: "On a repeat visit, the customer collects a reward or stamp (demo).",
       href: "/review/silveri-demo?qr=demo",
-      cta: "Demo flow dekho",
+      cta: "See demo flow",
     },
     owner: {
-      body: "Admin/owner side me reward setup aur customer visits ka record (demo setup).",
+      body: "Admins and owners can set up rewards and see customer visits (demo setup).",
       href: "/admin",
-      cta: "Admin view dekho",
+      cta: "See admin view",
     },
     steps: [
-      "Admin login → business/plan me Rewards enable.",
-      "Owner apne regular customers ko reward offer karta hai.",
-      "Demo me ye sample flow hai — real stamp data next config me connect hota hai.",
+      "Admin login → enable Rewards on the business plan.",
+      "The owner offers a reward to regular customers.",
+      "This is a sample flow — real stamp data is connected in the next release.",
     ],
   },
   {
@@ -94,19 +94,19 @@ const FLOWS: DemoFlow[] = [
     icon: Users,
     tag: "Product 4",
     customer: {
-      body: "Customer QR scan karke number verify karta hai, token milta hai, live position dikhti hai.",
+      body: "The customer scans the QR, verifies a number and gets a token with a live position.",
       href: "/queue/silveri-demo",
-      cta: "Customer queue dekho",
+      cta: "See customer queue",
     },
     owner: {
-      body: "Owner/Staff console se Next/Done/Skip karte hain — customer screen auto update hoti hai.",
+      body: "Owners and staff use Next/Done/Skip — the customer screen updates automatically.",
       href: "/owner/login",
-      cta: "Queue manage karo (owner)",
+      cta: "Manage queue (owner)",
     },
     steps: [
-      "Customer side: naam/number daalo, demo code screen pe dikhega, token lo.",
+      "Customer side: enter a name and number; the demo code appears on screen and a token is issued.",
       "Owner login → Waiting Queue tab → Next/Done/Skip.",
-      "Customer page pe position live badlegi.",
+      "The customer page position updates live.",
     ],
   },
 ];
@@ -116,14 +116,14 @@ const CONSOLES = [
     title: "Owner console (client)",
     href: "/owner/login",
     icon: LayoutDashboard,
-    body: "Business owner ka dashboard: reviews, menu, queue, customers, profile. Demo login: demo@silveri.menu / silveri123",
+    body: "The business owner dashboard: reviews, menu, queue, customers and profile. Demo login: demo@silveri.menu / silveri123",
     tag: "demo@silveri.menu",
   },
   {
     title: "Admin console",
     href: "/admin",
     icon: ShieldCheck,
-    body: "Super admin: saare businesses, plans, signups, reviews, users, QR. Admin password aapke paas hai (demo/local me 1234).",
+    body: "Super admin: all businesses, plans, signups, reviews, users and QR codes. The admin password is yours (1234 in the demo/local setup).",
     tag: "Admin demo",
   },
 ];
@@ -173,15 +173,15 @@ export function DemoHubPage() {
     <ProductShell maxWidth="max-w-5xl" label="Live demo">
       <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-6">
         <p className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/[0.08] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-300">
-          <QrCode className="h-3 w-3" aria-hidden="true" /> Live demo — client ko dikhane ke liye
+          <QrCode className="h-3 w-3" aria-hidden="true" /> Live demo — built to show clients
         </p>
         <h1 className="mt-3 text-[24px] font-semibold leading-tight tracking-tight text-white sm:text-[30px]">
-          Har product ka demo — customer view bhi, owner/admin view bhi.
+          A demo of every product — customer view and owner/admin view.
         </h1>
         <p className="mt-2 max-w-3xl text-[12.5px] leading-relaxed text-silver-400">
-          Neeche har card me 2 button hain: <span className="text-silver-200">Customer jaisa dikhega</span> aur{" "}
-          <span className="text-silver-200">Owner/Admin kaise karega</span>. Demo data sample hai — real
-          data save nahi hota. Is page ko screen-share karke step-by-step samjhao.
+          Each card below has two buttons: <span className="text-silver-200">See the customer view</span> and{" "}
+          <span className="text-silver-200">See how the owner/admin does it</span>. Demo data is sample data —
+          nothing real is saved. Screen-share this page and walk through it step by step.
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -235,7 +235,7 @@ export function DemoHubPage() {
               </div>
 
               <div className="mt-3 rounded-xl border border-dashed border-white/10 px-3 py-2.5">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">Explain kaise karo (steps)</p>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">How to explain it (steps)</p>
                 <ol className="mt-2 space-y-1.5">
                   {flow.steps.map((step, i) => (
                     <li key={step} className="flex gap-2 text-[11.5px] leading-relaxed text-silver-400">

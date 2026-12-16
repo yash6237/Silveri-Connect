@@ -148,7 +148,7 @@ export function LiveSubscriptions({
             Live subscriptions
           </h2>
           <p className="mt-0.5 text-[11px] text-silver-500">
-            Business chuno, plan / amount / dates seedha yahan badlo. Save payment history bhi likhta hai.
+            Choose a business and edit its plan, amount and dates right here. Saving also records a payment entry.
           </p>
         </div>
         <label className="relative min-w-[200px]">
@@ -171,7 +171,7 @@ export function LiveSubscriptions({
       {error ? <p className="mt-2 text-[11px] text-red-300">{error}</p> : null}
 
       {rows.length === 0 ? (
-        <p className="mt-3 text-[12px] text-silver-500">Koi subscription nahi mila.</p>
+        <p className="mt-3 text-[12px] text-silver-500">No subscriptions found.</p>
       ) : (
         <div className="mt-3 space-y-2">
           {rows.map((rest) => {

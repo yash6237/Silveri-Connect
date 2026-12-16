@@ -250,7 +250,7 @@ export function DashboardBoxes({ restaurants, overview, onOpen, onRenew, onRemin
       ) : (
         <section className="panel flex items-center gap-2 p-4 text-[11.5px] text-silver-400">
           <BarChart3 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-          Koi plan expiry window me nahi hai. Sab active businesses theek chal rahe hain.
+          No plans are in the expiry window. All active businesses are running fine.
         </section>
       )}
     </div>

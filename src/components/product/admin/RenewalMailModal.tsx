@@ -58,7 +58,7 @@ export function RenewalMailModal({ token, business, status, onClose, onToast }: 
     if (ok) {
       setCopied(kind);
       window.setTimeout(() => setCopied((current) => (current === kind ? "" : current)), 1800);
-      onToast(kind === "all" ? "Subject aur body copy ho gaye." : `${kind === "subject" ? "Subject" : "Body"} copy ho gaya.`);
+      onToast(kind === "all" ? "Subject and body copied." : `${kind === "subject" ? "Subject" : "Body"} copied.`);
     }
   };
 
@@ -74,11 +74,11 @@ export function RenewalMailModal({ token, business, status, onClose, onToast }: 
         body: draft.body,
       });
       if (data.result.sent) {
-        onToast(`Mail bhej diya ${draft.to || "owner"} ko.`);
+        onToast(`Email sent to ${draft.to || "the owner"}.`);
         onClose();
         return;
       }
-      onToast(data.result.error || "Mail provider configured nahi hai - draft copy kar lo.");
+      onToast(data.result.error || "No mail provider is configured — please copy the draft instead.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send the mail.");
     } finally {
@@ -112,14 +112,14 @@ export function RenewalMailModal({ token, business, status, onClose, onToast }: 
         {loading ? (
           <div className="flex items-center gap-2 py-10 text-[12px] text-silver-400">
             <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
-            Draft ban raha hai…
+            Preparing draft…
           </div>
         ) : draft ? (
           <div className="mt-3 space-y-2.5">
             {!mail?.configured ? (
               <p className="rounded-lg border border-amber-500/25 bg-amber-500/[0.07] px-2.5 py-2 text-[10.5px] leading-relaxed text-amber-200/90">
-                Mail provider set nahi hai, isliye send nahi hoga. Draft copy karke apne mail app se bhej do.
-                <span className="text-amber-200/60"> (Provider key lagte hi yahi modal direct send karega.)</span>
+                No mail provider is configured, so nothing will be sent. Copy the draft and send it from your own email app.
+                <span className="text-amber-200/60"> (Once a provider key is added, this modal will send directly.)</span>
               </p>
             ) : null}
 
@@ -195,7 +195,7 @@ export function RenewalMailModal({ token, business, status, onClose, onToast }: 
             </div>
           </div>
         ) : (
-          <p className="py-8 text-[12px] text-red-300">{error || "Draft nahi ban paya."}</p>
+          <p className="py-8 text-[12px] text-red-300">{error || "Could not prepare the draft."}</p>
         )}
       </div>
     </div>
