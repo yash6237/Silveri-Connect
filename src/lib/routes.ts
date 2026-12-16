@@ -147,6 +147,7 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
 
   if (first === "changelog") return { name: "changelog" };
   if (first === "demo") return { name: "demo" };
+  // REMOVED per client 13-Dec: /find and /search hidden. Keep landing redirect.
   if (first === "find" || first === "search") {
     return {
       name: "find",
@@ -154,6 +155,9 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
       sort: search.get("sort")?.trim() || "rating",
     };
   }
+  if (first === "about") return { name: "about" };
+  if (first === "company") return { name: "company" };
+  if (first === "industries") return { name: "industries" };
 
   return { name: "not-found" };
 }
