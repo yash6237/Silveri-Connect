@@ -1,7 +1,13 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { Loader2, Search, Save, Power } from "lucide-react";
-import { updateRestaurant, type PlanOption, type Restaurant } from "../../../lib/app-api";
+import {
+  updateRestaurant,
+  type PlanOption,
+  type Restaurant,
+} from "../../../lib/app-api";
+import { findLinkedGroups, groupLabelsByBusiness } from "../../../lib/business-groups";
+import { LinkedBusinessEditor } from "./LinkedBusinessEditor";
 
 type Draft = {
   plan: string;
@@ -56,6 +62,11 @@ export function LiveSubscriptions({
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
   const pageSize = 8;
+
+  const linkedLabels = useMemo(
+    () => groupLabelsByBusiness(findLinkedGroups(restaurants)),
+    [restaurants]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -115,7 +126,7 @@ export function LiveSubscriptions({
         delete next[rest.id];
         return next;
       });
-      onToast(`${rest.name} ka plan save ho gaya.`);
+      onToast(`${rest.name} plan saved.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the plan.");
     } finally {
@@ -132,7 +143,7 @@ export function LiveSubscriptions({
       const updated = await updateRestaurant(token, rest.id, { status: nextStatus });
       onUpdated(updated);
       patch(rest, { status: nextStatus });
-      onToast(`${rest.name} ${nextStatus === "disabled" ? "disable" : "enable"} ho gaya.`);
+      onToast(`${rest.name} ${nextStatus === "disabled" ? "disabled" : "enabled"}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not change the status.");
     } finally {
@@ -168,6 +179,24 @@ export function LiveSubscriptions({
         </label>
       </div>
 
+      <div className="mt-4">
+        <LinkedBusinessEditor
+          token={token}
+          restaurants={restaurants}
+          plans={plans}
+          onUpdated={onUpdated}
+          onToast={onToast}
+          onApplied={(ids) =>
+            setDrafts((current) => {
+              const next = { ...current };
+              for (const id of ids) delete next[id];
+              return next;
+            })
+          }
+          compact
+        />
+      </div>
+
       {error ? <p className="mt-2 text-[11px] text-red-300">{error}</p> : null}
 
       {rows.length === 0 ? (
@@ -187,6 +216,7 @@ export function LiveSubscriptions({
                     <p className="truncate text-[12.5px] font-semibold text-white">{rest.name}</p>
                     <p className="truncate text-[10.5px] text-silver-500">
                       {rest.ownerName || rest.owner?.email || "No owner"}
+                      {linkedLabels[rest.id]?.length ? ` · Linked: ${linkedLabels[rest.id].join(", ")}` : ""}
                       {rest.subscription?.daysLeft !== null && rest.subscription?.daysLeft !== undefined
                         ? ` · ${rest.subscription.daysLeft} day(s) left`
                         : ""}

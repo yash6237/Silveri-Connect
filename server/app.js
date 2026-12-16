@@ -1387,18 +1387,15 @@ const updateRestaurantSchema = z
   })
   .partial();
 
-app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
-  const parsed = updateRestaurantSchema.safeParse(req.body ?? {});
-  if (!parsed.success) {
-    res.status(400).json({ error: "Please check the details." });
-    return;
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
   }
-  const business = await getBusiness(req.params.id);
-  if (!business) {
-    res.status(404).json({ error: "Business not found." });
-    return;
-  }
-  const patch = parsed.data;
+}
+
+/** Shared by single and bulk edits so both paths apply identical validation. */
+async function applyRestaurantPatch(business, patch) {
   const next = { ...business };
 
   if (typeof patch.name === "string") next.name = patch.name;
@@ -1438,8 +1435,7 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
     if (code !== business.storeCode) {
       const taken = await dbGet(`storecode/${code}`);
       if (taken && taken !== business.id) {
-        res.status(409).json({ error: "That store code is already used by another store." });
-        return;
+        throw new HttpError(409, "That store code is already used by another store.");
       }
       if (business.storeCode) await dbDel(`storecode/${business.storeCode}`);
       next.storeCode = code;
@@ -1463,8 +1459,7 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
       const requested = String(patch.plan || "").trim();
       cataloguePlan = requested ? await findPlan(requested) : null;
       if (requested && !cataloguePlan) {
-        res.status(400).json({ error: "Choose a plan from the catalogue." });
-        return;
+        throw new HttpError(400, "Choose a plan from the catalogue.");
       }
     }
     let plan = "";
@@ -1513,7 +1508,6 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   if (touchesPlan && saved.subscription?.plan) {
     await closeRenewalRequests(saved.id, "done");
   }
-  const summary = summarize(await readEvents(restEventPrefix(saved.id)));
   if (patch.status === "disabled" && business.status !== "disabled") {
     await logActivity({
       type: "business_disabled",
@@ -1526,7 +1520,84 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   if (touchesPlan || patch.modules) {
     await logActivity({ type: "plan_changed", businessId: saved.id, actorId: "admin", actorRole: "admin", message: `Plan updated: ${saved.name} (${saved.subscription?.planLabel || saved.subscription?.plan || "no plan"})`, meta:{plan:saved.subscription?.plan,endDate:saved.subscription?.endDate,status:saved.subscription?.status} });
   }
-  res.json({ restaurant: withAnalytics(saved, summary), payment });
+  return { saved, payment, touchesPlan };
+}
+
+app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
+  const parsed = updateRestaurantSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please check the details." });
+    return;
+  }
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  try {
+    const { saved, payment } = await applyRestaurantPatch(business, parsed.data);
+    const summary = summarize(await readEvents(restEventPrefix(saved.id)));
+    res.json({ restaurant: withAnalytics(saved, summary), payment });
+  } catch (err) {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
+});
+
+/* Bulk edit is intentionally narrow: status and plan fields only, capped at
+ * 20 businesses. It exists so an admin can choose which linked companies to
+ * change instead of an ambiguous single "disable owner" action. */
+const bulkUpdateSchema = z.object({
+  ids: z.array(z.string().trim().min(1)).min(1).max(20),
+  patch: updateRestaurantSchema
+    .pick({ status: true, plan: true, amount: true, startDate: true, endDate: true })
+    .refine((value) => Object.keys(value).length > 0, "Choose at least one change."),
+});
+
+app.post("/api/admin/restaurants/bulk", requireAdmin, async (req, res) => {
+  const parsed = bulkUpdateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Please check the details." });
+    return;
+  }
+  // A duplicate id would otherwise save twice and create two payment rows.
+  const ids = Array.from(new Set(parsed.data.ids));
+  const { patch } = parsed.data;
+  const results = [];
+  for (const id of ids) {
+    // eslint-disable-next-line no-await-in-loop
+    const business = await getBusiness(id);
+    if (!business) {
+      results.push({ id, ok: false, error: "Business not found." });
+      // eslint-disable-next-line no-continue
+      continue;
+    }
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const { saved, payment } = await applyRestaurantPatch(business, patch);
+      // eslint-disable-next-line no-await-in-loop
+      const summary = summarize(await readEvents(restEventPrefix(saved.id)));
+      results.push({ id, ok: true, restaurant: withAnalytics(saved, summary), payment });
+    } catch (err) {
+      results.push({
+        id,
+        ok: false,
+        error: err instanceof Error ? err.message : "Could not update this business.",
+      });
+    }
+  }
+  const updated = results.filter((row) => row.ok).length;
+  await logActivity({
+    type: "bulk_business_update",
+    actorId: "admin",
+    actorRole: "admin",
+    message: `Bulk business update: ${updated}/${ids.length} changed`,
+    meta: { ids, fields: Object.keys(patch), updated },
+  });
+  res.json({ results, updated, failed: results.length - updated });
 });
 
 app.get("/api/admin/restaurants/:id/payments", requireAdmin, async (req, res) => {

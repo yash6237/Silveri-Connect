@@ -61,10 +61,17 @@ import {
   type Restaurant,
 } from "../../lib/app-api";
 import { slugify } from "../../lib/review";
+import {
+  findLinkedGroups,
+  groupLabelsByBusiness,
+  normalizeContactPhone,
+  normalizeOwnerEmail,
+} from "../../lib/business-groups";
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { DashboardBoxes } from "./admin/DashboardBoxes";
 import { LiveSubscriptions } from "./admin/LiveSubscriptions";
+import { LinkedBusinessEditor } from "./admin/LinkedBusinessEditor";
 import { RenewalMailModal } from "./admin/RenewalMailModal";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { StoreDetailsForm } from "./admin/StoreDetailsForm";
@@ -949,11 +956,13 @@ function AdminConsole() {
    */
   const editSiblings = useMemo(() => {
     if (!editing) return [];
-    const email = editing.owner?.email || "";
+    const email = normalizeOwnerEmail(editing.owner?.email);
+    const phone = normalizeContactPhone(editing.phone);
     const brandKey = editing.brandId || "";
     return restaurants.filter((item) => {
       if (item.id === editing.id) return false;
-      if (email) return item.owner?.email === email;
+      if (email && normalizeOwnerEmail(item.owner?.email) === email) return true;
+      if (phone && normalizeContactPhone(item.phone) === phone) return true;
       return Boolean(brandKey) && item.brandId === brandKey;
     });
   }, [restaurants, editing]);
@@ -1016,6 +1025,11 @@ function AdminConsole() {
   const pagedBusinesses = visibleBusinesses.slice(
     (safePage - 1) * pageSize,
     safePage * pageSize
+  );
+
+  const linkedLabels = useMemo(
+    () => groupLabelsByBusiness(findLinkedGroups(restaurants)),
+    [restaurants]
   );
 
   const scopedBusinesses = useMemo(
@@ -1804,6 +1818,20 @@ function AdminConsole() {
             </section>
           ) : null}
 
+          {view === "business-all" ? (
+            <LinkedBusinessEditor
+              token={token}
+              restaurants={restaurants}
+              plans={plans}
+              onUpdated={(next) =>
+                setRestaurants((prev) =>
+                  prev.map((item) => (item.id === next.id ? next : item))
+                )
+              }
+              onToast={pushToast}
+            />
+          ) : null}
+
           <section className="space-y-2.5">
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1995,6 +2023,11 @@ function AdminConsole() {
                           <p className="truncate text-[10.5px] text-silver-500">
                             {rest.phone || rest.owner?.email || "No contact"}
                           </p>
+                          {linkedLabels[rest.id]?.length ? (
+                            <p className="mt-0.5 truncate text-[9.5px] font-semibold text-amber-300/80">
+                              Linked: {linkedLabels[rest.id].join(", ")}
+                            </p>
+                          ) : null}
                         </div>
 
                         <div className="min-w-0">
@@ -3163,7 +3196,7 @@ function AdminConsole() {
                   This client has {editSiblings.length + 1} stores
                 </p>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-silver-400">
-                  Pick the store you want to edit, disable or change the plan for.
+                  Linked by owner email, phone or brand. Pick the store you want to edit, disable or change the plan for.
                 </p>
                 <select
                   value={editing.id}

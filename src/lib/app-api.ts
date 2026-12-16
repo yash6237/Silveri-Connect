@@ -504,6 +504,35 @@ export async function updateRestaurant(
   return data.restaurant;
 }
 
+/** Narrow patch used by the linked-business bulk selector. */
+export type LinkedBusinessPatch = {
+  status?: "active" | "disabled";
+  plan?: string;
+  amount?: number;
+  startDate?: string;
+  endDate?: string;
+};
+
+export type BulkRestaurantResult = {
+  id: string;
+  ok: boolean;
+  restaurant?: Restaurant;
+  payment?: Payment | null;
+  error?: string;
+};
+
+export async function bulkUpdateRestaurants(
+  token: string,
+  ids: string[],
+  patch: LinkedBusinessPatch
+): Promise<{ results: BulkRestaurantResult[]; updated: number; failed: number }> {
+  return api("/admin/restaurants/bulk", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ ids, patch }),
+  });
+}
+
 export async function getBusinessPayments(
   token: string,
   id: string

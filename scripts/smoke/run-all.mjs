@@ -124,6 +124,7 @@ try {
   results.push(run("smoke-signup.mjs"));
   results.push(run("smoke-dec13.mjs"));
   results.push(run("smoke-owner-history.mjs"));
+  results.push(run("smoke-linked-businesses.mjs"));
   results.push(run("smoke-mirror.mjs"));
 } catch (error) {
   console.error(String(error.message || error));
