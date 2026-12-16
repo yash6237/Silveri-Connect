@@ -182,10 +182,54 @@ export default function App() {
   // REMOVED per client 13-Dec: /find and /search hidden. Keep landing redirect.
   } else if (route.name === "find") {
     page = <LandingPage />;
-  } else if (route.name === "about" || route.name === "company") {
-    page = <PlaceholderPage title={route.name === "company" ? "Company" : "About Silveri"} subtitle="Content coming soon. We are keeping this page simple for now." />;
+  } else if (route.name === "company") {
+    page = (
+      <PlaceholderPage
+        title="Company"
+        subtitle="Silveri Connect builds simple, QR-first tools that help local businesses collect reviews, share menus, manage waiting lists, and understand customer feedback from one place."
+        points={[
+          { title: "What we build", text: "Practical tools for daily operations: QR Google reviews, QR menu, QR waiting list, and a feedback dashboard." },
+          { title: "Built for local businesses", text: "Designed for restaurants, cafes, salons, clinics, and retail stores that want a simple setup without heavy software." },
+          { title: "One connected system", text: "Each tool works on its own, but together they give owners a clearer view of customers and service." },
+          { title: "Simple by design", text: "Fast to set up, easy for staff to use, and clear for customers to scan and act on." },
+        ]}
+        ctaLabel="See products"
+        ctaHref="/#products"
+        note="More company details and contact information will be added here soon."
+      />
+    );
+  } else if (route.name === "about") {
+    page = (
+      <PlaceholderPage
+        title="About Silveri"
+        subtitle="Silveri is focused on helping businesses turn everyday customer moments into useful action — a review, a menu view, a queue signup, or feedback an owner can actually use."
+        points={[
+          { title: "Our focus", text: "Make customer-facing tools that feel easy for guests and useful for business owners." },
+          { title: "Why it exists", text: "Most local businesses lose reviews, feedback, and queue visibility because the process is manual or scattered." },
+          { title: "What you get today", text: "A clean QR review flow, digital menu, waiting list, and owner dashboard with feedback insights." },
+          { title: "What’s next", text: "We are improving the product step by step based on real business needs." },
+        ]}
+        ctaLabel="Book a demo"
+        ctaHref="/#contact"
+        note="Full About page content is being prepared."
+      />
+    );
   } else if (route.name === "industries") {
-    page = <PlaceholderPage title="Industries" subtitle="Restaurants, caf?s, salons, retail shops and clinics use Silveri Connect. Full content coming soon." />;
+    page = (
+      <PlaceholderPage
+        title="Industries"
+        subtitle="Silveri Connect is built for businesses where customers scan, wait, order, or share feedback. Here’s where it fits best."
+        points={[
+          { title: "Restaurants & Cafes", text: "Collect Google reviews, show a QR menu, and manage busy-hour waiting lists." },
+          { title: "Salons & Clinics", text: "Let visitors join a queue, reduce front-desk pressure, and capture feedback after service." },
+          { title: "Retail Stores", text: "Use QR touchpoints to gather reviews and understand customer experience." },
+          { title: "Multi-outlet businesses", text: "Keep each outlet’s links, QR flow, and feedback organized in one system." },
+        ]}
+        ctaLabel="Talk to us"
+        ctaHref="/#contact"
+        note="Detailed industry pages will be added soon."
+      />
+    );
   } else if (route.name === "not-found") {
     page = <NotFoundPage />;
   } else {
