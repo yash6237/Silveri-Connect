@@ -49,11 +49,15 @@ function formatWhen(iso: string): string {
   });
 }
 
-function minutesLeft(entry: SignupRequest): string {
+function timeLeft(entry: SignupRequest): string {
   if (entry.status !== "pending" || !entry.expiresAt) return "—";
   const left = entry.expiresAt - Date.now();
   if (left <= 0) return "expired";
-  return `${Math.max(1, Math.round(left / 60000))} min left`;
+  const minutes = Math.max(1, Math.round(left / 60000));
+  if (minutes < 60) return `${minutes} min left`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return `${hours}h ${rest}m left`;
 }
 
 /**
@@ -76,21 +80,33 @@ export function SignupsPanel({ token }: { token: string }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  const load = useCallback(async () => {
-    setBusy(true);
-    setError("");
-    try {
-      const data = await listSignups(token);
-      setRows(data.signups);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load signups.");
-    } finally {
-      setBusy(false);
-    }
-  }, [token]);
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setBusy(true);
+        setError("");
+      }
+      try {
+        const data = await listSignups(token);
+        setRows(data.signups);
+      } catch (err) {
+        if (!silent) setError(err instanceof Error ? err.message : "Could not load signups.");
+      } finally {
+        if (!silent) setBusy(false);
+      }
+    },
+    [token]
+  );
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // Requests can arrive while the console is open. Poll quietly so the admin
+  // sees a new signup and its Approve button without reloading the page.
+  useEffect(() => {
+    const interval = window.setInterval(() => void load(true), 20000);
+    return () => window.clearInterval(interval);
   }, [load]);
 
   const counts = useMemo(() => {
@@ -193,7 +209,7 @@ export function SignupsPanel({ token }: { token: string }) {
           <div>
             <p className="text-[13px] font-semibold text-white">Signup approvals</p>
             <p className="text-[11px] text-silver-500">
-              Approve to create the business + owner login. The 15-minute window starts when the
+              Approve to create the business + owner login. The 24-hour window starts when the
               visitor submits.
             </p>
           </div>
@@ -247,6 +263,11 @@ export function SignupsPanel({ token }: { token: string }) {
           </button>
         ))}
       </div>
+
+      <p className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] leading-relaxed text-silver-500">
+        New requests refresh automatically every 20 seconds. Approve or Reject stays available for
+        24 hours after signup; after that a request expires and the applicant must sign up again.
+      </p>
 
       {error ? (
         <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
@@ -316,7 +337,7 @@ export function SignupsPanel({ token }: { token: string }) {
                   <td className="px-2 py-2 text-[10.5px] text-silver-400">
                     <p>{formatWhen(row.createdAt)}</p>
                     <p className={row.status === "pending" ? "text-amber-300" : "text-silver-600"}>
-                      {minutesLeft(row)}
+                      {timeLeft(row)}
                     </p>
                   </td>
                   <td className="px-2 py-2">

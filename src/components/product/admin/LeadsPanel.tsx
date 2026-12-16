@@ -17,11 +17,18 @@ type Lead = {
   phone?: string;
   city?: string;
   products?: string[];
+  /** Legacy field; new requests store the requirement in `message`. */
   why?: string;
+  message?: string;
   status?: string;
   note?: string;
   createdAt?: string;
 };
+
+/** The server stores the requirement as `message`; old records used `why`. */
+function needOf(lead: Lead): string {
+  return lead.why || lead.message || "";
+}
 
 export function LeadsPanel({ token }: { token: string }) {
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -57,7 +64,7 @@ export function LeadsPanel({ token }: { token: string }) {
     return leads.filter((lead) => {
       if (status !== "all" && (lead.status || "new") !== status) return false;
       if (!term) return true;
-      return [lead.name, lead.email, lead.business, lead.city, lead.phone, lead.why]
+      return [lead.name, lead.email, lead.business, lead.city, lead.phone, needOf(lead)]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
@@ -125,9 +132,13 @@ export function LeadsPanel({ token }: { token: string }) {
       ),
     },
     {
-      key: "why",
+      key: "need",
       header: "Need",
-      cell: (row) => <span className="line-clamp-2 text-[11.5px] text-silver-400">{row.why || "—"}</span>,
+      cell: (row) => (
+        <span className="line-clamp-2 text-[11.5px] text-silver-400" title={needOf(row)}>
+          {needOf(row) || "—"}
+        </span>
+      ),
     },
     {
       key: "status",
@@ -226,7 +237,7 @@ export function LeadsPanel({ token }: { token: string }) {
               { header: "Phone", value: (row) => row.phone },
               { header: "City", value: (row) => row.city },
               { header: "Products", value: (row) => (row.products || []).join("; ") },
-              { header: "Need", value: (row) => row.why },
+              { header: "Need", value: needOf },
               { header: "Status", value: (row) => row.status || "new" },
               { header: "Created", value: (row) => row.createdAt },
             ],

@@ -177,11 +177,18 @@ export function StartCTA() {
                     <span className="grid h-14 w-14 place-items-center rounded-full border border-emerald-400/30 bg-emerald-400/10">
                       <CheckCircle2 className="h-7 w-7 text-emerald-400" aria-hidden="true" />
                     </span>
-                    <h3 className="mt-4 text-xl font-semibold text-white">You are in.</h3>
+                    <h3 className="mt-4 text-xl font-semibold text-white">Request received.</h3>
                     <p className="mt-2 max-w-xs text-[13px] leading-relaxed text-silver-400">
-                      We received your details. Our team will reach out shortly with your
-                      setup and free QR.
+                      We received your setup request. Our team reviews it and contacts you by email
+                      shortly. This is a request, not an account yet — there is no automatic
+                      approval email.
                     </p>
+                    <a
+                      href="/signup"
+                      className="mt-3 text-[11.5px] font-semibold text-amber-300 hover:text-amber-200"
+                    >
+                      Need an owner login now? Sign up here.
+                    </a>
                     <button
                       type="button"
                       onClick={() => setStatus("idle")}
@@ -292,8 +299,8 @@ export function StartCTA() {
                       )}
                     </Btn>
                     <p className="text-center text-[10.5px] leading-relaxed text-silver-500">
-                      By submitting you agree to be contacted about your Silveri Connect
-                      setup. No spam, no card required.
+                      Submitting sends a setup request, not an account. Our team reviews it and
+                      contacts you by email. No spam, no card required.
                     </p>
                   </form>
                 )}

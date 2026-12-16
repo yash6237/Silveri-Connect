@@ -6,19 +6,21 @@ import { dbDel, dbGet, dbList, dbSet } from "./store.js";
  * Signup approval + password reset tokens.
  *
  * The client asked for: signup → admin gets a confirmation mail → only after
- * admin approves can the client log in, with the approval link valid for 15
- * minutes. There is no paid mail provider configured yet, so every "mail" here
- * is a draft the admin copies out — exactly like the renewal mail. The moment a
- * provider key exists the same records can be mailed automatically.
+ * admin approves can the client log in. Signups stay approvable for 24 hours so
+ * the admin can act even if they do not check the console immediately; reset
+ * links remain short-lived at 15 minutes. There is no paid mail provider
+ * configured yet, so every "mail" here is a draft the admin copies out —
+ * exactly like the renewal mail. The moment a provider key exists the same
+ * records can be mailed automatically.
  */
 
-function ttlMinutes(name) {
+function ttlMinutes(name, fallback = 15) {
   const value = Number(process.env[name]);
-  return Number.isFinite(value) && value > 0 && value <= 1440 ? Math.floor(value) : 15;
+  return Number.isFinite(value) && value > 0 && value <= 1440 ? Math.floor(value) : fallback;
 }
-// 15 minutes by default, per the client brief. Env vars let ops tighten both
-// windows without a code change; signupExpiryLabel() reports the real value.
-const TOKEN_TTL_MS = ttlMinutes("TOKEN_TTL_MINUTES") * 60 * 1000;
+// Env vars let ops tighten both windows without a code change;
+// signupExpiryLabel() reports the real value everywhere it is shown.
+const TOKEN_TTL_MS = ttlMinutes("TOKEN_TTL_MINUTES", 1440) * 60 * 1000;
 const RESET_TTL_MS = ttlMinutes("RESET_TOKEN_TTL_MINUTES") * 60 * 1000;
 const SIGNUP_MAX = 200;
 const RESET_MAX = 200;
@@ -69,7 +71,11 @@ function normalizeEntry(raw) {
 
 function expiryLabel(ms) {
   const minutes = Math.round(ms / 60000);
-  return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const hoursText = `${hours} hour${hours === 1 ? "" : "s"}`;
+  return rest ? `${hoursText} ${rest} minute${rest === 1 ? "" : "s"}` : hoursText;
 }
 
 export function signupExpiryLabel() {
@@ -178,12 +184,14 @@ export async function approveSignup(id) {
   if (entry.status === "rejected") {
     throw Object.assign(new Error("This request was rejected."), { status: 409 });
   }
-  // Expiry is computed on read, so an unapproved request past its 15-minute
+  // Expiry is computed on read, so an unapproved request past its approval
   // window must not sneak through if the admin clicks Approve late.
   const fresh = await getSignup(id);
   if (fresh?.status === "expired") {
     throw Object.assign(
-      new Error("This approval link expired after 15 minutes. Ask the client to sign up again."),
+      new Error(
+        `This approval link expired after ${signupExpiryLabel()}. Ask the client to sign up again.`
+      ),
       { status: 409 }
     );
   }

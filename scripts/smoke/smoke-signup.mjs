@@ -73,7 +73,7 @@ check("signup accepted", signup.status === 201, JSON.stringify(signup.json));
 const request = signup.json?.request;
 check("signup is pending", request?.status === "pending", request?.status);
 check("signup hides the password hash", request && !("passHash" in request));
-check("signup says 15-minute window", signup.json?.expiresIn === "15 minutes", signup.json?.expiresIn);
+check("signup stays actionable for 24 hours", signup.json?.expiresIn === "24 hours", signup.json?.expiresIn);
 check(
   "admin approval mail names the business",
   String(signup.json?.adminMail?.subject || "").includes("Smoke Signup Cafe"),

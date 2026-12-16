@@ -161,6 +161,8 @@ const lead = await call("/api/lead", {
 check("lead accepted", lead.status === 201, JSON.stringify(lead.json));
 const leads = await call("/api/admin/leads", { token });
 check("lead persisted with status new", leads.json?.leads?.some((row) => row.id === lead.json?.id && row.status === "new"));
+const storedLead = leads.json?.leads?.find((row) => row.id === lead.json?.id);
+check("lead need is stored for the Need column", storedLead?.message === "Need all four products", storedLead?.message);
 const leadUpdate = await call(`/api/admin/leads/${lead.json?.id}`, {
   method: "PATCH",
   token,

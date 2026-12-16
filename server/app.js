@@ -1860,7 +1860,7 @@ app.delete("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
 /**
  * Signup → admin approval. A visitor submits their details, the admin copies
  * the (pre-filled) approval draft, and only after approval can they log in.
- * The approval link is valid for 15 minutes, as the brief asked.
+ * The approval link stays valid for 24 hours so the admin can approve later.
  */
 app.post("/api/signup", rateLimit, async (req, res) => {
   try {
