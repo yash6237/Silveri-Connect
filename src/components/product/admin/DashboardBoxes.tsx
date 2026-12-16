@@ -1,20 +1,6 @@
 import clsx from "clsx";
-import {
-  AlertTriangle,
-  BarChart3,
-  Building2,
-  Check,
-  Mail,
-  MessageSquare,
-  PowerOff,
-  QrCode,
-  ScanLine,
-  ListOrdered,
-  UtensilsCrossed,
-  XCircle,
-} from "lucide-react";
-import type { AdminOverview, Restaurant } from "../../../lib/app-api";
-import { StatCard } from "../../ui/StatCard";
+import { AlertTriangle, BarChart3, Mail, XCircle } from "lucide-react";
+import type { Restaurant } from "../../../lib/app-api";
 
 /** Anything at or below this many days counts as "about to expire". */
 export const EXPIRY_WINDOW_DAYS = 20;
@@ -23,37 +9,10 @@ export const EXPIRY_URGENT_DAYS = 15;
 
 type Props = {
   restaurants: Restaurant[];
-  overview: AdminOverview | null;
   onOpen: (business: Restaurant) => void;
   onRenew: (business: Restaurant) => void;
   onRemind: (business: Restaurant, status: "soon" | "expired") => void;
 };
-
-/* Kept as a named alias so existing call sites stay readable. */
-function Kpi({
-  label,
-  value,
-  icon,
-  tone,
-  hint,
-}: {
-  label: string;
-  value: number | string;
-  icon: typeof Building2;
-  tone?: string;
-  hint?: string;
-}) {
-  return (
-    <StatCard
-      label={label}
-      value={value}
-      icon={icon}
-      tone={tone}
-      hint={hint}
-      empty="—"
-    />
-  );
-}
 
 function DaysBadge({ days }: { days: number }) {
   const urgent = days <= EXPIRY_URGENT_DAYS;
@@ -124,29 +83,7 @@ function BusinessRow({
   );
 }
 
-export function DashboardBoxes({ restaurants, overview, onOpen, onRenew, onRemind }: Props) {
-  const counts = {
-    total: restaurants.length,
-    active: 0,
-    expiring: 0,
-    expired: 0,
-    disabled: 0,
-    menu: 0,
-    queue: 0,
-  };
-
-  for (const rest of restaurants) {
-    if (rest.status === "disabled") counts.disabled += 1;
-    else if (rest.subscription?.status === "expired") counts.expired += 1;
-    else if (rest.subscription?.status === "active") {
-      counts.active += 1;
-      const days = rest.subscription.daysLeft;
-      if (typeof days === "number" && days <= EXPIRY_WINDOW_DAYS) counts.expiring += 1;
-    }
-    if (rest.modules?.menu) counts.menu += 1;
-    if (rest.modules?.queue) counts.queue += 1;
-  }
-
+export function DashboardBoxes({ restaurants, onOpen, onRenew, onRemind }: Props) {
   const expiring = restaurants
     .filter(
       (rest) =>
@@ -161,32 +98,8 @@ export function DashboardBoxes({ restaurants, overview, onOpen, onRenew, onRemin
     .filter((rest) => rest.status !== "disabled" && rest.subscription?.status === "expired")
     .sort((a, b) => (a.subscription?.daysLeft ?? 0) - (b.subscription?.daysLeft ?? 0));
 
-  const scans = overview?.totals.scans ?? 0;
-
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-        <Kpi label="Businesses" value={counts.total} icon={Building2} />
-        <Kpi label="Active" value={counts.active} icon={Check} tone="text-emerald-400" />
-        <Kpi
-          label="About to expire"
-          value={counts.expiring}
-          icon={AlertTriangle}
-          tone="text-amber-400"
-          hint={`${EXPIRY_WINDOW_DAYS} days or less`}
-        />
-        <Kpi label="Expired" value={counts.expired} icon={XCircle} tone="text-red-400" />
-        <Kpi label="Disabled" value={counts.disabled} icon={PowerOff} tone="text-silver-400" />
-      </div>
-
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-        <Kpi label="QR codes" value={overview?.qrCodes ?? 0} icon={QrCode} />
-        <Kpi label="QR scans" value={scans} icon={ScanLine} />
-        <Kpi label="Reviews" value={overview?.feedback ?? 0} icon={MessageSquare} />
-        <Kpi label="Digital menu" value={counts.menu} icon={UtensilsCrossed} />
-        <Kpi label="Waiting queue" value={counts.queue} icon={ListOrdered} />
-      </div>
-
       {expiring.length || expired.length ? (
         <div className="grid gap-2.5 lg:grid-cols-2">
           {expiring.length ? (

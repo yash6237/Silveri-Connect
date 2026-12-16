@@ -74,7 +74,7 @@ import { ReviewsPanel } from "./admin/ReviewsPanel";
 import { ClientProfilePanel } from "./admin/ClientProfilePanel";
 import { LeadsPanel } from "./admin/LeadsPanel";
 import { downloadCsv } from "../../lib/csv";
-import { ActivityFeed, RecentScans, ScanSummaryCards } from "./admin/AdminReports";
+import { ActivityFeed, RecentScans } from "./admin/AdminReports";
 import { StatCard } from "../ui/StatCard";
 import { DataTable } from "../ui/DataTable";
 import { getAdminQueue, type AdminQueueRow } from "../../lib/app-api";
@@ -293,21 +293,6 @@ function Stat({
       empty="—"
     />
   );
-}
-
-function ratingTotals(stats: AdminOverview["totals"] | undefined) {
-  const byRating = stats?.byRating ?? {};
-  const positive = Number(byRating["3"] || 0) + Number(byRating["4"] || 0) + Number(byRating["5"] || 0);
-  const negative = Number(byRating["1"] || 0) + Number(byRating["2"] || 0);
-  const total = positive + negative;
-  const weighted =
-    Number(byRating["1"] || 0) * 1 +
-    Number(byRating["2"] || 0) * 2 +
-    Number(byRating["3"] || 0) * 3 +
-    Number(byRating["4"] || 0) * 4 +
-    Number(byRating["5"] || 0) * 5;
-  const average = total > 0 ? weighted / total : 0;
-  return { positive, negative, total, average };
 }
 
 export function AdminPage() {
@@ -1033,8 +1018,6 @@ function AdminConsole() {
     safePage * pageSize
   );
 
-  const summary = ratingTotals(overview?.totals);
-
   const scopedBusinesses = useMemo(
     () => (businessScope ? restaurants.filter((rest) => rest.modules?.[businessScope]) : restaurants),
     [restaurants, businessScope]
@@ -1286,28 +1269,6 @@ function AdminConsole() {
           {error}
         </p>
       ) : null}
-
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-        <StatCard label="Businesses" value={overview?.restaurants ?? restaurants.length} icon={Store} loading={!overview && !dataError} error={dataError} />
-        <StatCard label="QR codes" value={overview?.qrCodes ?? 0} icon={QrCode} loading={!overview && !dataError} error={dataError} />
-        <StatCard label="QR scans" value={adminSummary?.scans.total ?? overview?.totals.scans ?? 0} icon={Users} loading={!adminSummary && !dataError} error={dataError} />
-        <StatCard label="Button clicks" value={overview?.totals.clicks ?? 0} icon={BarChart3} loading={!overview && !dataError} error={dataError} />
-        <StatCard
-          label="Feedback"
-          value={overview?.feedback ?? 0}
-          icon={ShieldCheck}
-          tone="text-emerald-400"
-          loading={!overview && !dataError}
-          error={dataError}
-        />
-      </div>
-
-      <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <StatCard label="New leads" value={adminSummary?.newLeads ?? 0} icon={Mail} tone="text-amber-400" loading={!adminSummary && !dataError} error={dataError} />
-        <StatCard label="Pending signups" value={adminSummary?.pendingSignups ?? 0} icon={UserPlus} loading={!adminSummary && !dataError} error={dataError} />
-        <StatCard label="Expiring soon" value={adminSummary?.expiringSoon.length ?? 0} icon={CreditCard} tone="text-amber-400" loading={!adminSummary && !dataError} error={dataError} />
-        <StatCard label="Activity logged" value={adminSummary?.activityCount ?? activity.length} icon={ListOrdered} loading={!adminSummary && !dataError} error={dataError} />
-      </div>
 
       {view === "business-add" ? (
         <div className="mt-5 grid gap-5 lg:grid-cols-[0.85fr_1fr]">
@@ -1708,31 +1669,19 @@ function AdminConsole() {
 
       {isBusinessList ? (
         <div className="mt-5 space-y-4">
-          {businessScope ? (
+          {businessScope === "review" ? (
             <section className="panel p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                    {businessScope === "review"
-                      ? "QR Review overview"
-                      : businessScope === "menu"
-                        ? "Digital Menu overview"
-                        : "Waiting Queue overview"}
+                    QR Review overview
                   </h2>
                   <p className="mt-0.5 text-[11px] text-silver-500">
-                    {businessScope === "review"
-                      ? "Scan → rating → review → Google. Numbers below come from live QR activity."
-                      : businessScope === "menu"
-                        ? "Sections and items across every client running a digital menu."
-                        : "Queue status and guests served across every client using the queue."}
+                    Scan → rating → review → Google. Numbers below come from live QR activity.
                   </p>
                 </div>
                 <span className="rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-silver-400">
-                  {businessScope === "review"
-                    ? "Reviews"
-                    : businessScope === "menu"
-                      ? "Menu"
-                      : "Queue"}
+                  Reviews
                 </span>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -2573,7 +2522,6 @@ function AdminConsole() {
 
           <DashboardBoxes
             restaurants={restaurants}
-            overview={overview}
             onOpen={(business) => {
               setProfileId(business.id);
               setView("client-profile");
@@ -2582,18 +2530,9 @@ function AdminConsole() {
             onRemind={(business, status) => setMailFor({ business, status })}
           />
 
-          <ScanSummaryCards summary={adminSummary} />
-
           <ActivityFeed rows={activity} loading={!adminSummary && !dataError} error={dataError} />
 
           <RecentScans rows={scans} />
-
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <Stat label="Positive (3–5★)" value={summary.positive} icon={Check} tone="text-emerald-400" loading={!overview && !dataError} error={dataError} />
-            <Stat label="Negative (1–2★)" value={summary.negative} icon={ShieldCheck} tone="text-red-400" loading={!overview && !dataError} error={dataError} />
-            <Stat label="Average rating" value={summary.total ? summary.average.toFixed(2) : "—"} icon={BarChart3} loading={!overview && !dataError} error={dataError} />
-            <Stat label="Button clicks" value={overview?.totals.clicks ?? 0} icon={ExternalLink} loading={!overview && !dataError} error={dataError} />
-          </div>
 
           <section className="panel p-5">
             <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
