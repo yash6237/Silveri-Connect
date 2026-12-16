@@ -12,7 +12,14 @@ import { dbDel, dbGet, dbList, dbSet } from "./store.js";
  * provider key exists the same records can be mailed automatically.
  */
 
-const TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes, per the client brief
+function ttlMinutes(name) {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 && value <= 1440 ? Math.floor(value) : 15;
+}
+// 15 minutes by default, per the client brief. Env vars let ops tighten both
+// windows without a code change; signupExpiryLabel() reports the real value.
+const TOKEN_TTL_MS = ttlMinutes("TOKEN_TTL_MINUTES") * 60 * 1000;
+const RESET_TTL_MS = ttlMinutes("RESET_TOKEN_TTL_MINUTES") * 60 * 1000;
 const SIGNUP_MAX = 200;
 const RESET_MAX = 200;
 
@@ -60,8 +67,17 @@ function normalizeEntry(raw) {
   };
 }
 
+function expiryLabel(ms) {
+  const minutes = Math.round(ms / 60000);
+  return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+}
+
 export function signupExpiryLabel() {
-  return "15 minutes";
+  return expiryLabel(TOKEN_TTL_MS);
+}
+
+export function resetExpiryLabel() {
+  return expiryLabel(RESET_TTL_MS);
 }
 
 export async function createSignupRequest(input) {
@@ -224,7 +240,7 @@ export function signupApprovalMail(entry, baseUrl = "https://silveri-connect.net
     entry.message ? `Note: ${entry.message}` : "",
     ``,
     `Approve or reject it in Admin console → Signups.`,
-    `The 15-minute link is inside the console; once approved the owner can log in.`,
+    `The ${signupExpiryLabel()} approval window is inside the console; once approved the owner can log in.`,
     ``,
     `Request id: ${entry.id}`,
     `Console: ${baseUrl.replace(/\/$/, "")}/admin`,
@@ -248,7 +264,7 @@ export async function createPasswordReset(email) {
     email: key,
     token,
     createdAt: new Date().toISOString(),
-    expiresAt: nowMs() + TOKEN_TTL_MS,
+    expiresAt: nowMs() + RESET_TTL_MS,
     usedAt: "",
   };
   await dbSet(`${RESET_PREFIX}${token}`, entry);
@@ -278,9 +294,9 @@ export async function markPasswordResetUsed(token) {
 export function passwordResetMail(entry, baseUrl = "https://silveri-connect.netlify.app") {
   const link = `${baseUrl.replace(/\/$/, "")}/owner/reset?token=${encodeURIComponent(entry.token)}`;
   return {
-    subject: "Reset your Silveri Connect password (valid 15 minutes)",
+    subject: `Reset your Silveri Connect password (valid ${resetExpiryLabel()})`,
     body: [
-      `Use the link below to set a new password. It stays valid for 15 minutes and works once.`,
+      `Use the link below to set a new password. It stays valid for ${resetExpiryLabel()} and works once.`,
       ``,
       link,
       ``,

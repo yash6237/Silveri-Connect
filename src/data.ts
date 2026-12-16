@@ -98,7 +98,7 @@ export const products: Product[] = [
     price: "From ₹49/mo",
     category: "Menu & Orders",
     icon: QrCode,
-    features: ["No app needed", "WhatsApp orders", "Table + takeaway"],
+    features: ["No app needed", "Mobile-friendly menu", "Table + takeaway"],
     mockup: "menu",
   },
   {
@@ -447,12 +447,12 @@ export const faqs: FAQ[] = [
   {
     question: "What is Silveri Connect?",
     answer:
-      "Silveri Connect is a set of browser-based tools for local businesses: QR reviews, a digital menu, queue tokens, loyalty and appointment booking. Each tool can run on its own or together.",
+      "Silveri Connect is a set of browser-based tools for local businesses: QR reviews, a digital menu, rewards, and waiting queues. Each tool can run on its own or together.",
   },
   {
     question: "Do my customers need to install an app?",
     answer:
-      "Not at all. A QR scan or NFC tap opens the page in the phone's browser, so there is nothing to download or update.",
+      "Not at all. A QR scan opens the page in the phone's browser, so there is nothing to download or update.",
   },
   {
     question: "Can I start with only one tool?",
@@ -464,11 +464,12 @@ export const faqs: FAQ[] = [
     answer:
       "Cafés, restaurants, salons, clinics, shops and solo professionals — anyone who serves customers face to face.",
   },
-  {
-    question: "Do you provide NFC cards and QR stands?",
-    answer:
-      "We supply NFC cards, review cards, table tents and QR stands. They are optional; the digital tools work without them.",
-  },
+  // REMOVED per client 13-Dec: NFC/hardware FAQ hidden.
+  // {
+  //   question: "Do you provide NFC cards and QR stands?",
+  //   answer:
+  //     "We supply NFC cards, review cards, table tents and QR stands. They are optional; the digital tools work without them.",
+  // },
   {
     question: "Is there a free plan?",
     answer:
@@ -488,20 +489,24 @@ export const faqs: FAQ[] = [
 
 export const marqueeTools = [
   "AI Review Assistant",
-  "Private Feedback Inbox",
+  // REMOVED per client 13-Dec: private feedback product removed from marketing.
+  // "Private Feedback Inbox",
   "QR Digital Menu",
   "Digital Loyalty",
-  "TapQueue",
-  "Appointment Booking",
-  "NFC Digital Profile",
+  "Waiting Queue",
+  // REMOVED per client 13-Dec
+  // "Appointment Booking",
+  // REMOVED per client 13-Dec
+  // "NFC Digital Profile",
   "AI Review Reply",
   "Free QR Generator",
-  "NFC Cards & QR Stands",
+  // REMOVED per client 13-Dec
+  // "NFC Cards & QR Stands",
 ];
 
 export const navLinks = [
   { label: "Products", href: "#products" },
-  { label: "Solutions", href: "#solutions" },
-  { label: "Journey", href: "#journey" },
-  { label: "Pricing", href: "#pricing" },
+  { label: "Company", href: "/company" },
+  { label: "Industries", href: "/industries" },
+  { label: "About", href: "/about" },
 ];

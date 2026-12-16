@@ -125,10 +125,30 @@ export function normalizeBusiness(raw, pool = null) {
   const plan = /^[a-z0-9][a-z0-9_-]{0,23}$/.test(String(doc.subscription?.plan || ""))
     ? doc.subscription.plan
     : "";
+  const planId = cleanText(doc.subscription?.planId || plan, 24) || plan;
   const amount = Number(doc.subscription?.amount);
   const startDate = cleanText(doc.subscription?.startDate, 10);
   const endDate = cleanText(doc.subscription?.endDate, 10);
   const daysLeft = planDaysLeft(endDate);
+  const subStatus = plan ? (daysLeft !== null && daysLeft < 0 ? "expired" : "active") : "none";
+  const modules = {
+    review: doc.modules?.review !== false,
+    menu: doc.modules?.menu !== false,
+    queue: doc.modules?.queue === true,
+  };
+  // Plan features are stored as a small string array. Older documents have no
+  // array, so derive the four product flags from the module switches instead of
+  // inventing a new paid entitlement silently.
+  const allowedFeatures = ["review", "menu", "queue", "rewards"];
+  const features = Array.isArray(doc.features)
+    ? Array.from(
+        new Set(
+          doc.features
+            .map((value) => cleanText(value, 40).toLowerCase())
+            .filter((value) => allowedFeatures.includes(value))
+        )
+      ).slice(0, 12)
+    : ["review", "menu", "queue"].filter((key) => modules[key]);
 
   return {
     ...doc,
@@ -165,12 +185,13 @@ export function normalizeBusiness(raw, pool = null) {
           )
         ).slice(0, 12)
       : [],
-    // Admin can switch a store off without deleting it. Disabled stores keep
-    // their data and QRs, but owner login is refused and the public pages show
-    // the store as unavailable.
-    status: doc.status === "disabled" ? "disabled" : "active",
+    // Status lifecycle: pending/approved/rejected/active/disabled/expired.
+    status: ["pending","approved","rejected","active","disabled","expired"].includes(doc.status) ? doc.status : "active",
+    // Feature flags (plan-derived or admin-set). Null = derive from modules.
+    features: Array.isArray(doc.features) ? Array.from(new Set(doc.features.map((v) => cleanText(v, 40)).filter(Boolean))).slice(0, 12) : null,
     subscription: {
       plan,
+      planId,
       planLabel: cleanText(doc.subscription?.planLabel, 40),
       amount: Number.isFinite(amount) && amount >= 0 ? Math.round(amount) : 0,
       startDate,
@@ -178,7 +199,7 @@ export function normalizeBusiness(raw, pool = null) {
       // Derived on every read, so a plan locks itself the day after it ends
       // without needing a cron job.
       daysLeft,
-      status: plan ? (daysLeft !== null && daysLeft < 0 ? "expired" : "active") : "none",
+      status: subStatus,
     },
     // A sample score that is only ever shown when the store has no real stars
     // yet, and always with a Demo tag. Nothing here is presented as guest
@@ -188,11 +209,9 @@ export function normalizeBusiness(raw, pool = null) {
       lat: optionalNumber(doc.geo?.lat),
       lng: optionalNumber(doc.geo?.lng),
     },
-    modules: {
-      review: doc.modules?.review !== false,
-      menu: doc.modules?.menu !== false,
-      queue: doc.modules?.queue === true,
-    },
+    modules,
+    features,
+    enabledProducts: features,
     ownerToken,
     owner: {
       token: ownerToken,
@@ -235,6 +254,10 @@ function needsMigration(raw, normalized) {
   if (!raw.menu || !Array.isArray(raw.menu.sections)) return true;
   if (!Array.isArray(raw.services)) return true;
   if (!Array.isArray(normalized.qrs)) return true;
+  if (!Array.isArray(raw.features)) return true;
+  if (raw.status !== normalized.status) return true;
+  if (raw.subscription?.status !== normalized.subscription.status) return true;
+  if (raw.subscription?.planId !== normalized.subscription.planId) return true;
   return false;
 }
 

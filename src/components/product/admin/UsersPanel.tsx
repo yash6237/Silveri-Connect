@@ -29,6 +29,8 @@ import {
   type VisitorParams,
   type VisitorUser,
 } from "../../../lib/app-api";
+import { downloadCsv } from "../../../lib/csv";
+import { useConfirm } from "../../ui/ConfirmDialog";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -75,6 +77,8 @@ type Draft = {
   posted: VisitorParams["posted"];
   sort: VisitorParams["sort"];
   pageSize: number;
+  from: string;
+  to: string;
 };
 
 const EMPTY_DRAFT: Draft = {
@@ -85,6 +89,8 @@ const EMPTY_DRAFT: Draft = {
   posted: "all",
   sort: "newest",
   pageSize: 25,
+  from: "",
+  to: "",
 };
 
 export function UsersPanel({
@@ -106,6 +112,7 @@ export function UsersPanel({
   const [editForm, setEditForm] = useState({ name: "", phone: "", email: "", note: "" });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const { confirm } = useConfirm();
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(draft.search.trim()), 350);
@@ -122,6 +129,8 @@ export function UsersPanel({
       sort: draft.sort,
       page,
       pageSize: draft.pageSize,
+      from: draft.from || undefined,
+      to: draft.to || undefined,
     }),
     [search, draft, page]
   );
@@ -170,7 +179,8 @@ export function UsersPanel({
 
   async function removeManual(user: VisitorUser) {
     if (!user.manual) return;
-    if (!window.confirm(`Delete ${displayName(user)}? This only removes the manual entry.`)) return;
+    const ok = await confirm({ title: "Delete this customer?", message: `${displayName(user)} will be removed from the manual customer list. Tracked QR/queue activity is not deleted.`, confirmLabel: "Delete customer", danger: true });
+    if (!ok) return;
     try {
       await deleteAdminUser(token, user.manualId || user.id, user.businessId);
       setDetail(null);
@@ -373,6 +383,9 @@ export function UsersPanel({
               </option>
             ))}
           </select>
+          <input type="date" value={draft.from} onChange={(e)=>{ setDraft((c)=>({...c, from:e.target.value})); setPage(1); }} className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none" />
+          <input type="date" value={draft.to} onChange={(e)=>{ setDraft((c)=>({...c, to:e.target.value})); setPage(1); }} className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none" />
+          <button type="button" onClick={() => downloadCsv('silveri-users', users, [{header:'Name',value:(r)=>r.name||''},{header:'Phone',value:(r)=>r.phone||''},{header:'Email',value:(r)=>r.email||''},{header:'Business',value:(r)=>r.businessName},{header:'Scans',value:(r)=>r.scans},{header:'Reviews',value:(r)=>r.reviews},{header:'Posted',value:(r)=>r.posted},{header:'Orders',value:(r)=>r.orders},{header:'Last seen',value:(r)=>r.lastSeen}])} disabled={users.length===0} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white disabled:opacity-40">Export CSV</button>
           <button
             type="button"
             onClick={() => void load()}

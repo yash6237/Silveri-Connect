@@ -14,7 +14,6 @@ const LINKS: { href: string; icon: typeof Home; title: string; body: string; sta
     icon: Compass,
     title: "Live demo",
     body: "Reviews, menu, queue and both consoles in one place.",
-    static: true,
   },
   {
     href: "/changelog",
@@ -62,11 +61,7 @@ export function NotFoundPage() {
                 <p className="mt-0.5 text-[10.5px] leading-relaxed text-silver-500">{link.body}</p>
               </>
             );
-            return link.static ? (
-              <span key={link.href} className={`${className} block cursor-default select-none`}>
-                {content}
-              </span>
-            ) : (
+            return (
               <a key={link.href} href={link.href} className={className}>
                 {content}
               </a>

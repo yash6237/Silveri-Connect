@@ -35,6 +35,9 @@ import { MenuManager } from "./owner/MenuManager";
 import { CustomersPanel } from "./owner/CustomersPanel";
 import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 import { QueueConsole } from "./owner/QueueConsole";
+import { ConfirmProvider } from "../ui/ConfirmDialog";
+import { ToastProvider } from "../ui/Toast";
+import { StatCard } from "../ui/StatCard";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -288,6 +291,21 @@ export function OwnerPage({ token }: { token: string }) {
   }
 
   const modules = restaurant.modules ?? { review: true, menu: false, queue: false };
+  const features = Array.isArray((restaurant as unknown as { features?: string[] }).features)
+    ? ((restaurant as unknown as { features: string[] }).features)
+    : [];
+  const featureAllowed = (key: "review" | "menu" | "queue") =>
+    modules[key] && (features.length === 0 || features.includes(key));
+  const activeTabAllowed =
+    tab === "overview" || tab === "customers" || tab === "profile"
+      ? true
+      : tab === "texts"
+        ? featureAllowed("review")
+        : tab === "menu"
+          ? featureAllowed("menu")
+          : tab === "queue"
+            ? featureAllowed("queue")
+            : true;
   const events = (restaurant.recent ?? []).slice(0, 12);
   const feedback = (restaurant.feedback ?? []).slice(0, 8);
   const textsCount = restaurant.review?.texts
@@ -305,7 +323,7 @@ export function OwnerPage({ token }: { token: string }) {
       label: "My business",
       items: [
         ...(modules.review
-          ? [{ id: "texts", label: `Reviews (${textsCount})`, icon: MessageSquare }]
+          ? [{ id: "texts", label: `QR Review texts (${textsCount})`, icon: MessageSquare }]
           : []),
         ...(modules.menu ? [{ id: "menu", label: "Digital Menu", icon: UtensilsCrossed }] : []),
         ...(modules.queue ? [{ id: "queue", label: "Waiting Queue", icon: Scissors }] : []),
@@ -316,6 +334,8 @@ export function OwnerPage({ token }: { token: string }) {
   ];
 
   return (
+    <ToastProvider>
+      <ConfirmProvider>
     <ConsoleShell
       role="owner"
       title={SECTION_LABEL[tab]}
@@ -339,6 +359,14 @@ export function OwnerPage({ token }: { token: string }) {
         </button>
       }
     >
+      {["silveri-demo", "demo-salon", "demo-shop"].includes(restaurant.slug) ? (
+        <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] p-3">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">Demo mode (client ko samjhane ke liye)</p>
+          <p className="mt-1 text-[12px] leading-relaxed text-silver-300">
+            Ye sample data hai — yahan changes save nahi hote. Owner ko dikhane ke liye: <span className="text-white">Digital Menu</span> me item add/edit karo, <span className="text-white">Waiting Queue</span> me Next/Done dabao, <span className="text-white">Reviews</span> me text badlo. Customer view ke liye upar “Review/Menu/Queue page” links kholo.
+          </p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-end gap-2 rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
           {stores.length > 1 ? (
             <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] pl-2.5 pr-1.5 text-[11px] font-semibold text-silver-300">
@@ -442,7 +470,12 @@ export function OwnerPage({ token }: { token: string }) {
         </div>
       ) : null}
 
-      {tab === "overview" ? (
+      {!activeTabAllowed ? (
+        <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] p-4">
+          <p className="text-[13px] font-semibold text-amber-200">This module is not included in your current plan.</p>
+          <p className="mt-1 text-[11.5px] text-amber-100/80">Ask Silveri Connect admin to enable it, or use the modules already active on your account.</p>
+        </div>
+      ) : tab === "overview" ? (
         <>
           <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
             <div className="flex items-center gap-2 text-[11px] text-silver-500">
@@ -493,22 +526,22 @@ export function OwnerPage({ token }: { token: string }) {
 
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {[
-              { label: "QR scans", value: stats?.scans ?? 0, icon: QrCode },
-              { label: "Button clicks", value: stats?.clicks ?? 0, icon: BarChart3 },
-              { label: "Positive (3–5★)", value: summary.positive, icon: Check },
-              { label: "Negative (1–2★)", value: summary.negative, icon: Star },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.label} className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-                    <Icon className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                    {item.label}
-                  </div>
-                  <p className="mt-1.5 font-display text-2xl font-semibold text-white">{item.value}</p>
-                </div>
-              );
-            })}
+              { label: "QR scans", value: stats?.scans ?? 0, icon: QrCode, tone: "text-amber-400" },
+              { label: "Button clicks", value: stats?.clicks ?? 0, icon: BarChart3, tone: "text-amber-400" },
+              { label: "Positive (3–5★)", value: summary.positive, icon: Check, tone: "text-emerald-400" },
+              { label: "Negative (1–2★)", value: summary.negative, icon: Star, tone: "text-red-400" },
+            ].map((item) => (
+              <StatCard
+                key={item.label}
+                label={item.label}
+                value={item.value}
+                icon={item.icon}
+                tone={item.tone}
+                loading={busy && !restaurant}
+                error={error}
+                empty="0"
+              />
+            ))}
           </div>
 
           <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_1fr]">
@@ -562,11 +595,11 @@ export function OwnerPage({ token }: { token: string }) {
 
             <section className="panel p-5">
               <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Recent activity
+                Recent activity (scans & reviews)
               </h2>
               {events.length === 0 ? (
                 <p className="mt-3 text-[12px] text-silver-500">
-                  No activity yet. Share your QR or review link to get started.
+                  No activity yet. Share your QR, menu, or review link to get started.
                 </p>
               ) : (
                 <ul className="mt-3 space-y-1.5">
@@ -630,7 +663,7 @@ export function OwnerPage({ token }: { token: string }) {
           {modules.queue ? (
             <div>
               <h2 className="mb-2 mt-4 text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Waiting list
+                Waiting list users
               </h2>
               <QueueConsole credential={credential} />
             </div>
@@ -669,5 +702,7 @@ export function OwnerPage({ token }: { token: string }) {
         </div>
       )}
     </ConsoleShell>
+      </ConfirmProvider>
+    </ToastProvider>
   );
 }

@@ -18,6 +18,9 @@ export type AppRoute =
   | { name: "changelog" }
   | { name: "demo" }
   | { name: "find"; query: string; sort: string }
+  | { name: "about" }
+  | { name: "industries" }
+  | { name: "company" }
   | { name: "not-found" };
 
 type Purpose = "review" | "menu" | "queue";

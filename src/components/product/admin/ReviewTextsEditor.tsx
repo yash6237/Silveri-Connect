@@ -11,6 +11,7 @@ import {
   type ReviewTexts,
 } from "../../../lib/app-api";
 import { RATINGS, type RatingValue } from "../../../lib/review";
+import { useConfirm } from "../../ui/ConfirmDialog";
 
 const EMPTY: ReviewTexts = { "1": [], "2": [], "3": [], "4": [], "5": [] };
 
@@ -22,6 +23,7 @@ type Props = {
 };
 
 export function ReviewTextsEditor({ scope, credential, businessId = "", onClose }: Props) {
+  const { confirm } = useConfirm();
   const [texts, setTexts] = useState<ReviewTexts>(EMPTY);
   const [rating, setRating] = useState<RatingValue>(5);
   const [source, setSource] = useState<string | null>(null);
@@ -98,7 +100,8 @@ export function ReviewTextsEditor({ scope, credential, businessId = "", onClose 
   };
 
   const reset = async () => {
-    if (!window.confirm("Replace the current texts with a freshly generated set?")) return;
+    const ok = await confirm({ title: "Replace current texts?", message: "Current review texts will be replaced with a freshly generated set.", confirmLabel: "Replace texts", danger: true });
+    if (!ok) return;
     setSaving(true);
     setError("");
     setMessage("");

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { ArrowUpRight } from "lucide-react";
-import { goals } from "../data";
+import { coreProductIds, goals } from "../data";
 import { Mockup } from "./Mockup";
 import { Reveal, Section, SectionHead } from "./ui";
 
@@ -23,14 +23,14 @@ export function Goals() {
               href="#products"
               className="inline-flex min-h-[44px] shrink-0 items-center gap-2 text-sm font-semibold text-amber-400 transition hover:text-amber-300"
             >
-              Explore all 10 tools
+              Explore all 4 products
               <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
             </a>
           </div>
         </Reveal>
 
         <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {goals.map((goal, index) => {
+          {goals.filter((g) => coreProductIds.includes(g.productId)).map((goal, index) => {
             const Icon = goal.icon;
             const feature = index === 0;
             return (

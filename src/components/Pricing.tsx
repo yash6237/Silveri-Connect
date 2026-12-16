@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ArrowRight, Check, Send, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Loader2, Send, Sparkles } from "lucide-react";
+import { submitLead } from "../lib/app-api";
 import { Badge, Reveal, Section, SectionHead } from "./ui";
 
 const inr = (value: number) => `₹${value.toLocaleString("en-IN")}`;
@@ -13,7 +14,7 @@ type Requirement = {
 
 const growthFeatures = [
   "AI review assistant + private feedback",
-  "QR digital menu with WhatsApp orders",
+  "QR digital menu (browse/share, no app)",
   "Digital rewards / loyalty cards",
   "Waiting queue with live tokens",
   "Priority WhatsApp support",
@@ -22,7 +23,7 @@ const growthFeatures = [
 const scaleFeatures = [
   "Everything in Growth",
   "Multiple outlets and staff logins",
-  "NFC review hardware credit",
+  "Multi-outlet onboarding support",
   "Custom onboarding",
   "Dedicated success manager",
 ];
@@ -30,30 +31,32 @@ const scaleFeatures = [
 export function Pricing() {
   const [form, setForm] = useState<Requirement>({ business: "", name: "", email: "", need: "" });
   const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const submitGrowth = (event: React.FormEvent) => {
+  const submitGrowth = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
     if (!form.email.trim() || !form.business.trim()) {
       setError("Business name aur email daal do, phir bhejenge.");
       return;
     }
-    // Static flow: open the visitor's own mail app with everything filled in.
-    // This keeps the form honest — no fake "request received" without a backend.
-    const subject = encodeURIComponent(`Silveri Connect Growth plan request — ${form.business}`);
-    const body = encodeURIComponent(
-      [
-        `Business: ${form.business}`,
-        `Name: ${form.name || "-"}`,
-        `Email: ${form.email}`,
-        `Why they need it: ${form.need || "-"}`,
-        "",
-        "Please suggest the right setup for waiting queue / review / rewards / digital menu.",
-      ].join("\n")
-    );
-    window.location.href = `mailto:hello@silvericonnect.com?subject=${subject}&body=${body}`;
-    setSent(true);
+    setBusy(true);
+    try {
+      await submitLead({
+        name: form.name || form.business,
+        email: form.email,
+        phone: "",
+        message: `Growth plan request. Business: ${form.business}. Need: ${form.need || "-"}`,
+        source: "pricing-growth",
+        products: ["ai-review", "qr-menu", "rewards", "waiting-queue"],
+      });
+      setSent(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send request. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -261,10 +264,11 @@ export function Pricing() {
                 <div className="sm:col-span-2">
                   <button
                     type="submit"
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 transition hover:bg-amber-400"
+                    disabled={busy}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-60"
                   >
-                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                    Send requirement
+                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
+                    {busy ? "Sending..." : sent ? "Request sent" : "Send requirement"}
                   </button>
                 </div>
               </form>

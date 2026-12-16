@@ -157,6 +157,104 @@ export function restEventPrefix(restId) {
   return `${EVENT_PREFIX}${restId}${SEP}`;
 }
 
+/* Dedicated scan log: one key per QR visit. The product and QR id live in the
+ * value; the timestamp lives in the key so prefix listing stays cheap. */
+const SCAN_PREFIX = "scan/";
+export const SCAN_ROOT = SCAN_PREFIX;
+
+function scanKey(businessId, ts, id) {
+  return `${SCAN_PREFIX}${businessId}/${pad(ts)}${SEP}${id}`;
+}
+
+function parseScanKey(key) {
+  if (!key.startsWith(SCAN_PREFIX)) return null;
+  const body = key.slice(SCAN_PREFIX.length);
+  const slash = body.indexOf("/");
+  if (slash < 1) return null;
+  const sep = body.indexOf(SEP, slash + 1);
+  if (sep < 0) return null;
+  const businessId = body.slice(0, slash);
+  const ts = Number(body.slice(slash + 1, sep));
+  if (!businessId || !Number.isFinite(ts)) return null;
+  return { key, businessId, ts, id: body.slice(sep + 1) };
+}
+
+/** Scan prefix for one business, or every business when id is blank. */
+export function scanPrefix(businessId = "") {
+  return businessId ? `${SCAN_PREFIX}${businessId}/` : SCAN_PREFIX;
+}
+
+export async function recordScan(
+  businessId,
+  { qrId = "", product = "review", userAgent = "", sessionId = "", deviceId = "", ts = Date.now(), id = "" } = {}
+) {
+  if (!businessId) return null;
+  // A caller-supplied id makes migrations idempotent (same source key → same
+  // scan key), while live traffic keeps a random suffix.
+  const safeId = String(id || "").replace(/[~]/g, "").slice(0, 40) || suffix();
+  const key = scanKey(businessId, ts, safeId);
+  await dbSet(key, {
+    id: key.slice(key.lastIndexOf(SEP) + 1),
+    businessId,
+    qrId: String(qrId || "").slice(0, 80),
+    product: ["review", "menu", "queue"].includes(product) ? product : "review",
+    userAgent: String(userAgent || "").slice(0, 300),
+    sessionId: String(sessionId || "").slice(0, 80),
+    deviceId: String(deviceId || "").slice(0, 80),
+    ts: Number(ts) || Date.now(),
+    createdAt: new Date(ts).toISOString(),
+  });
+  return key;
+}
+
+/** Cheap count from keys only; no value reads. */
+export async function scanStats({ businessId = "", from = "", to = "" } = {}) {
+  const keys = await dbList(scanPrefix(businessId));
+  let total = 0;
+  let firstTs = 0;
+  let lastTs = 0;
+  const byProduct = { review: 0, menu: 0, queue: 0 };
+  for (const key of keys) {
+    const parsed = parseScanKey(key);
+    if (!parsed) continue;
+    const day = new Date(parsed.ts).toISOString().slice(0, 10);
+    if (from && day < from) continue;
+    if (to && day > to) continue;
+    total += 1;
+    firstTs = firstTs ? Math.min(firstTs, parsed.ts) : parsed.ts;
+    lastTs = Math.max(lastTs, parsed.ts);
+  }
+  // Product breakdown needs values, but only for the capped window used by the
+  // dashboard. Large exports use readScans instead.
+  const window = keys.slice(-500);
+  const values = await Promise.all(window.map((key) => dbGet(key)));
+  for (const value of values) {
+    if (!value) continue;
+    if (byProduct[value.product] != null) byProduct[value.product] += 1;
+  }
+  return {
+    total,
+    byProduct,
+    firstAt: firstTs ? new Date(firstTs).toISOString() : null,
+    lastAt: lastTs ? new Date(lastTs).toISOString() : null,
+  };
+}
+
+/** Newest-first scan rows, capped. Admin keeps raw fields; owner strips them. */
+export async function readScans({ businessId = "", from = "", to = "", limit = 100 } = {}) {
+  const keys = (await dbList(scanPrefix(businessId)))
+    .map(parseScanKey)
+    .filter(Boolean)
+    .filter((item) => {
+      const day = new Date(item.ts).toISOString().slice(0, 10);
+      return (!from || day >= from) && (!to || day <= to);
+    })
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, Math.min(Math.max(1, limit), 500));
+  const values = await Promise.all(keys.map((key) => dbGet(key.key)));
+  return keys.map((key, index) => ({ ...(values[index] || {}), ...key }));
+}
+
 /** Single pass over an already-listed event array. */
 export function summarize(events) {
   const totals = blankStats();

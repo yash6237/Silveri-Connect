@@ -33,6 +33,8 @@ function formatWhen(iso: string): string {
  * allows them to see — name, phone, visit counts and review status. Device ID,
  * IP and browser data stay in the admin console.
  */
+type View = "reviews" | "queue";
+
 export function CustomersPanel({ credential }: { credential: string }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -43,6 +45,7 @@ export function CustomersPanel({ credential }: { credential: string }) {
   const [data, setData] = useState<VisitorList | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [view, setView] = useState<View>("reviews");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -97,6 +100,11 @@ export function CustomersPanel({ credential }: { credential: string }) {
       </section>
 
       <section className="panel p-4">
+        <div className="mb-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setView("reviews")} className={clsx("rounded-lg border px-3 py-1.5 text-[11px] font-semibold", view === "reviews" ? "border-amber-400/40 bg-amber-400/10 text-amber-200" : "border-white/10 text-silver-400 hover:text-white")}>Customer reviews</button>
+          <button type="button" onClick={() => setView("queue")} className={clsx("rounded-lg border px-3 py-1.5 text-[11px] font-semibold", view === "queue" ? "border-amber-400/40 bg-amber-400/10 text-amber-200" : "border-white/10 text-silver-400 hover:text-white")}>Waiting list users</button>
+        </div>
+        <p className="mb-3 text-[11px] text-silver-500">{view === "reviews" ? "Customer reviews (who rated / gave feedback)." : "Waiting list users (queue guests with name/phone when available)."}</p>
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative min-w-[200px] flex-1">
             <Search
@@ -157,7 +165,7 @@ export function CustomersPanel({ credential }: { credential: string }) {
             <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
             Loading customers…
           </div>
-        ) : users.length === 0 ? (
+        ) : (view==="reviews"?users.filter(u=>u.reviews>0):users.filter(u=>u.name||u.phone)).length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center">
             <Users className="mx-auto h-6 w-6 text-silver-600" aria-hidden="true" />
             <p className="mt-2 text-[12.5px] text-silver-400">
@@ -180,7 +188,7 @@ export function CustomersPanel({ credential }: { credential: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((user) => (
+                  {(view==="reviews"?users.filter(u=>u.reviews>0):users.filter(u=>u.name||u.phone)).map((user) => (
                     <tr key={user.id} className="rounded-lg bg-ink-950/50 text-[11px] text-silver-300">
                       <td className="max-w-[240px] rounded-l-lg px-2 py-2">
                         <span className="block truncate text-[12px] font-semibold text-white">
@@ -220,7 +228,7 @@ export function CustomersPanel({ credential }: { credential: string }) {
             </div>
 
             <ul className="space-y-2 sm:hidden">
-              {users.map((user) => (
+              {(view==="reviews"?users.filter(u=>u.reviews>0):users.filter(u=>u.name||u.phone)).map((user) => (
                 <li key={user.id} className="rounded-xl border border-white/10 bg-ink-950/50 p-3">
                   <p className="truncate text-[12.5px] font-semibold text-white">
                     {user.name || (user.known ? "Saved customer" : "Anonymous visitor")}

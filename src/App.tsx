@@ -14,6 +14,9 @@ const ChangelogPage = lazy(() =>
 const DemoHubPage = lazy(() =>
   import("./components/DemoHubPage").then((module) => ({ default: module.DemoHubPage }))
 );
+const PlaceholderPage = lazy(() =>
+  import("./components/PlaceholderPage").then((module) => ({ default: module.PlaceholderPage }))
+);
 const NotFoundPage = lazy(() =>
   import("./components/NotFoundPage").then((module) => ({ default: module.NotFoundPage }))
 );
@@ -61,9 +64,7 @@ const BrandFinderPage = lazy(() =>
     default: module.BrandFinderPage,
   }))
 );
-const FindPage = lazy(() =>
-  import("./components/product/FindPage").then((module) => ({ default: module.FindPage }))
-);
+
 const ShortLinkPage = lazy(() =>
   import("./components/product/ShortLinkPage").then((module) => ({
     default: module.ShortLinkPage,
@@ -178,8 +179,13 @@ export default function App() {
     page = <ChangelogPage />;
   } else if (route.name === "demo") {
     page = <DemoHubPage />;
+  // REMOVED per client 13-Dec: /find and /search hidden. Keep landing redirect.
   } else if (route.name === "find") {
-    page = <FindPage initialQuery={route.query} initialSort={route.sort} />;
+    page = <LandingPage />;
+  } else if (route.name === "about" || route.name === "company") {
+    page = <PlaceholderPage title={route.name === "company" ? "Company" : "About Silveri"} subtitle="Content coming soon. We are keeping this page simple for now." />;
+  } else if (route.name === "industries") {
+    page = <PlaceholderPage title="Industries" subtitle="Restaurants, caf?s, salons, retail shops and clinics use Silveri Connect. Full content coming soon." />;
   } else if (route.name === "not-found") {
     page = <NotFoundPage />;
   } else {

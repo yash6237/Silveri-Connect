@@ -28,6 +28,9 @@ const env = {
   PORT: String(port),
   QUEUE_OTP_MODE: "dev",
   ADMIN_PASSWORD: password,
+  // All suites share one loopback IP; the tighter production auth cap is not
+  // what these tests are verifying.
+  AUTH_RATE_LIMIT: "300",
   SMOKE_BASE: base,
   STORE_DRIVER: "sqlite",
   LOCAL_DB_FILE: dbFile,
@@ -119,6 +122,7 @@ try {
   results.push(run("smoke-sitemap.mjs"));
   results.push(run("smoke-mail.mjs"));
   results.push(run("smoke-signup.mjs"));
+  results.push(run("smoke-dec13.mjs"));
   results.push(run("smoke-mirror.mjs"));
 } catch (error) {
   console.error(String(error.message || error));

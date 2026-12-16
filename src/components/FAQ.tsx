@@ -35,7 +35,7 @@ export function FAQ() {
                 href="#start"
                 className="mt-3 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.03] px-3.5 text-[12.5px] font-semibold text-silver-200 transition hover:border-amber-500/30 hover:text-amber-300"
               >
-                Book a demo
+                Start now
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             </div>

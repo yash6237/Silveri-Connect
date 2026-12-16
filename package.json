@@ -13,6 +13,7 @@
     "deploy": "npm run build && node scripts/deploy.mjs",
     "mirror": "node scripts/mirror-local.mjs",
     "db": "node scripts/db-shell.mjs",
+    "migrate:dec13": "node scripts/migrate-2026-12-15.mjs",
     "test:smoke": "node scripts/smoke/run-all.mjs"
   },
   "dependencies": {

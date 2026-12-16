@@ -122,6 +122,38 @@ The first time the SQLite driver opens an empty database and finds the old
   `GET /api/public/sitemap.xml`, `POST /api/events`, `POST /api/feedback`,
   menu `GET`, queue `GET`, `POST /api/public/queue/:slug/otp` + `join`
 
+## 13-Dec backend foundation
+
+The client-requested foundation adds four new key families and one scheduled job.
+None of the frozen review-flow keys (`ev/`, `fb/`) changed shape:
+
+| Key | Purpose |
+| --- | --- |
+| `activity/<paddedTs>~<id>` | Append-only admin/owner action log (`server/activity.js`) |
+| `scan/<businessId>/<paddedTs>~<id>` | Dedicated QR-visit log with product + QR id (`server/events.js`) |
+| `leads/<id>` | Pricing / "Talk to us" requirement requests (`server/leads.js`) |
+| `reminder/<businessId>/<date>` | Same-day renewal-mail guard |
+
+Business docs now persist `status` (`pending/approved/rejected/active/disabled/expired`),
+`subscription.planId`, `subscription.status` and a `features[]` allow-list. Old
+fields stay untouched. Run `npm run migrate:dec13` once after pulling this change;
+it is idempotent and also copies legacy `ev/...~scan~...` events into `scan/`.
+
+New admin endpoints: `GET /api/admin/summary`, `GET /api/admin/scans`,
+`GET /api/admin/activity`, `GET/PATCH /api/admin/leads`, and
+`POST /api/admin/expire-subscriptions`. Owner scans come from
+`GET /api/owner/scans` with device/browser/session fields removed server-side.
+Disabled, pending, rejected and expired stores return a clear 403 on public
+review/menu/queue/store endpoints and disappear from search, brand pages and the sitemap.
+
+Mail stays in draft-copy mode unless `RESEND_API_KEY` or `MAIL_WEBHOOK_URL` is set.
+`ADMIN_EMAIL` receives signup confirmations once a provider exists. Approval and
+reset links remain single-use and expire in 15 minutes.
+
+Daily expiry runs at 00:00 UTC through `netlify/functions/expire-subscriptions.js`
+(`schedule` in `netlify.toml`). Set `CRON_SECRET` in Netlify env to also trigger it
+manually with `?secret=...`; never commit that value.
+
 ## Queue OTP and notifications
 
 - `QUEUE_OTP_MODE=auto` (default) turns mobile verification on as soon as an SMS or

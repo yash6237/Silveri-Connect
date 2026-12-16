@@ -23,6 +23,7 @@ import {
   type OwnerQueue,
   type QueueEntry,
 } from "../../../lib/app-api";
+import { useConfirm } from "../../ui/ConfirmDialog";
 
 function time(iso?: string | null): string {
   if (!iso) return "—";
@@ -32,6 +33,7 @@ function time(iso?: string | null): string {
 }
 
 export function QueueConsole({ credential }: { credential: string }) {
+  const { confirm } = useConfirm();
   const [data, setData] = useState<OwnerQueue | null>(null);
   const [busy, setBusy] = useState(true);
   const [acting, setActing] = useState("");
@@ -200,8 +202,9 @@ export function QueueConsole({ credential }: { credential: string }) {
           <button
             type="button"
             disabled={Boolean(acting)}
-            onClick={() => {
-              if (!window.confirm("Clear today's queue? Every token will start again from 1.")) return;
+            onClick={async () => {
+              const ok = await confirm({ title: "Reset today's queue?", message: "Every token will start again from 1. This can't be undone.", confirmLabel: "Reset queue", danger: true });
+              if (!ok) return;
               void run("reset", () => queueReset(credential));
             }}
             className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-red-500/40 hover:text-red-300 disabled:opacity-40"

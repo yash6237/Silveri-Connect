@@ -11,15 +11,28 @@ import {
   readEventEntries,
   readEvents,
   readFeedback,
+  readScans,
   recordEvent,
   recordFeedback,
+  recordScan,
   restEventPrefix,
+  scanStats,
   summarize,
 } from "./events.js";
 import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, savePlans } from "./plans.js";
 import { buildSitemap } from "./sitemap.js";
-import { mailStatus, renewalMail, sendMail } from "./mail.js";
+import {
+  leadMail,
+  mailStatus,
+  renewalMail,
+  sendMail,
+  signupApprovedMail,
+  signupRejectedMail,
+} from "./mail.js";
+import { logActivity, listActivity } from "./activity.js";
+import { createLead, listLeads, updateLead } from "./leads.js";
+import { expireSubscriptions } from "./expiry.js";
 import {
   approveSignup,
   consumePasswordReset,
@@ -655,8 +668,12 @@ function makeRateLimit(maxRequests, windowMs = 60_000) {
   };
 }
 
-/** Login and lead form: tight. */
-const rateLimit = makeRateLimit(30);
+/** Login and lead form: tight. Smoke runs share one IP, so it can raise the cap. */
+const AUTH_RATE_LIMIT = Math.min(
+  1000,
+  Math.max(1, Number(process.env.AUTH_RATE_LIMIT) || 30)
+);
+const rateLimit = makeRateLimit(AUTH_RATE_LIMIT);
 
 /**
  * Analytics writes: generous. A whole cafe can share one public IP (venue wifi),
@@ -742,6 +759,93 @@ async function scopedEvents(scope) {
   const prefix = scope.restaurantId ? restEventPrefix(scope.restaurantId) : undefined;
   return filterEventsByDate(await readEvents(prefix), scope.from, scope.to);
 }
+
+app.get("/api/admin/activity", requireAdmin, async (req, res) => {
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
+  res.json({ activity: await listActivity(limit) });
+});
+
+/* Aggregated counters for one StatCard-driven dashboard. Every number comes
+ * from a prefix-scoped read; the browser never counts rows itself. */
+app.get("/api/admin/summary", requireAdmin, async (req, res) => {
+  const scope = eventScopeFromQuery(req);
+  const businesses = scope.restaurantId
+    ? [await getBusiness(scope.restaurantId)].filter(Boolean)
+    : await listBusinesses();
+  const events = summarize(await scopedEvents(scope));
+  const scans = await scanStats(scope);
+  const leads = await listLeads();
+  const signups = await listSignups();
+  const activity = await listActivity(200);
+  const today = todayISO();
+  const soon = businesses.filter((business) => {
+    const end = String(business.subscription?.endDate || "").slice(0, 10);
+    if (!end || end < today) return false;
+    const days = Math.ceil((Date.parse(`${end}T23:59:59Z`) - Date.now()) / 86400000);
+    return days <= 20;
+  });
+  const expired = businesses.filter(
+    (business) => business.status === "expired" || business.subscription?.status === "expired"
+  );
+
+  res.json({
+    businesses: businesses.length,
+    statuses: {
+      active: businesses.filter((b) => b.status === "active").length,
+      disabled: businesses.filter((b) => b.status === "disabled").length,
+      pending: businesses.filter((b) => b.status === "pending").length,
+      rejected: businesses.filter((b) => b.status === "rejected").length,
+      expired: expired.length,
+    },
+    modules: {
+      review: businesses.filter((b) => b.modules?.review).length,
+      menu: businesses.filter((b) => b.modules?.menu).length,
+      queue: businesses.filter((b) => b.modules?.queue).length,
+    },
+    qrCodes: businesses.reduce((sum, b) => sum + (Array.isArray(b.qrs) ? b.qrs.length : 0), 0),
+    scans,
+    ratings: events.totals.byRating,
+    events: events.totals,
+    leads: leads.length,
+    newLeads: leads.filter((lead) => lead.status === "new").length,
+    pendingSignups: signups.filter((signup) => signup.status === "pending").length,
+    expiringSoon: soon.map((business) => ({
+      id: business.id,
+      name: business.name,
+      endDate: business.subscription?.endDate || "",
+      daysLeft: business.subscription?.daysLeft ?? null,
+    })),
+    activityCount: activity.length,
+  });
+});
+
+app.get("/api/admin/scans", requireAdmin, async (req, res) => {
+  const scope = eventScopeFromQuery(req);
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+  const businessId = scope.restaurantId || "";
+  const rows = await readScans({ ...scope, businessId, limit });
+  res.json({
+    stats: await scanStats({ ...scope, businessId }),
+    scans: rows.map(({ userAgent, sessionId, deviceId, ...safe }) => ({
+      ...safe,
+      // Owner-safe default; admin keeps the raw fields below.
+      adminOnly: { userAgent, sessionId, deviceId },
+    })),
+  });
+});
+
+app.get("/api/owner/scans", async (req, res) => {
+  const business = req.ownerBusiness;
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+  const from = typeof req.query.from === "string" ? req.query.from.slice(0, 10) : "";
+  const to = typeof req.query.to === "string" ? req.query.to.slice(0, 10) : "";
+  const rows = await readScans({ businessId: business.id, from, to, limit });
+  res.json({
+    stats: await scanStats({ businessId: business.id, from, to }),
+    // No device/browser/session fields leave this endpoint.
+    scans: rows.map(({ userAgent, sessionId, deviceId, ...safe }) => safe),
+  });
+});
 
 app.get("/api/admin/overview", requireAdmin, async (req, res) => {
   const scope = eventScopeFromQuery(req);
@@ -830,7 +934,10 @@ const createRestaurantSchema = z.object({
   amount: z.number().min(0).max(10000000).optional(),
   startDate: z.string().trim().max(10).optional().default(""),
   endDate: z.string().trim().max(10).optional().default(""),
-  status: z.enum(["active", "disabled"]).optional().default("active"),
+  status: z
+    .enum(["pending", "approved", "rejected", "active", "disabled", "expired"])
+    .optional()
+    .default("active"),
 });
 
 const LEGACY_PLAN_MONTHS = { "1m": 1, "2m": 2, "3m": 3, "12m": 12 };
@@ -902,6 +1009,15 @@ function ownerAccessError(business, graceDays = 0) {
   if (!business) return "Missing or invalid access token.";
   if (business.status === "disabled") {
     return "This business has been disabled. Please contact Silveri Connect.";
+  }
+  if (business.status === "pending") {
+    return "Your account is waiting for admin approval.";
+  }
+  if (business.status === "rejected") {
+    return "This account was not approved. Please contact Silveri Connect.";
+  }
+  if (business.status === "expired") {
+    return "Your plan has expired, please renew.";
   }
   if (business.subscription?.status === "expired") {
     const daysLeft =
@@ -1050,6 +1166,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     category: parsed.data.category || type,
     services: parsed.data.services ?? [],
     status: parsed.data.status || "active",
+    features: cataloguePlan?.features || ["review", "menu", "queue"].filter((key) => modules[key]),
     subscription: {
       plan,
       planLabel: cataloguePlan?.label || "",
@@ -1104,6 +1221,14 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
       note: "Plan started",
     });
   }
+  await logActivity({
+    type: "business_added",
+    businessId: id,
+    actorId: "admin",
+    actorRole: "admin",
+    message: `Business added: ${name}`,
+    meta: { plan: business.subscription?.plan || "", status: business.status },
+  });
 
   res.status(201).json({
     restaurant: {
@@ -1225,7 +1350,8 @@ const updateRestaurantSchema = z
     amount: z.number().min(0).max(10000000),
     startDate: z.string().trim().max(10),
     endDate: z.string().trim().max(10),
-    status: z.enum(["active", "disabled"]),
+    status: z.enum(["pending", "approved", "rejected", "active", "disabled", "expired"]),
+    features: z.array(z.enum(["review", "menu", "queue", "rewards"])).max(4),
     modules: z.object({
       review: z.boolean().optional(),
       menu: z.boolean().optional(),
@@ -1276,6 +1402,7 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
       .slice(0, 12);
   }
   if (patch.status) next.status = patch.status;
+  if (patch.features !== undefined) next.features = patch.features;
   if (patch.demoRating !== undefined) next.demoRating = patch.demoRating;
   if (patch.geo) next.geo = { lat: patch.geo.lat ?? null, lng: patch.geo.lng ?? null };
   if (patch.modules) next.modules = { ...next.modules, ...patch.modules };
@@ -1343,6 +1470,7 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
       startDate: plan ? startDate : "",
       endDate: plan ? endDate : "",
     };
+    if (cataloguePlan?.features) next.features = cataloguePlan.features;
     if (plan && (patch.plan !== undefined || patch.amount !== undefined)) {
       payment = await recordPayment(business.id, {
         plan,
@@ -1359,6 +1487,18 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
     await closeRenewalRequests(saved.id, "done");
   }
   const summary = summarize(await readEvents(restEventPrefix(saved.id)));
+  if (patch.status === "disabled" && business.status !== "disabled") {
+    await logActivity({
+      type: "business_disabled",
+      businessId: saved.id,
+      actorId: "admin",
+      actorRole: "admin",
+      message: `Business disabled: ${saved.name}`,
+    });
+  }
+  if (touchesPlan || patch.modules) {
+    await logActivity({ type: "plan_changed", businessId: saved.id, actorId: "admin", actorRole: "admin", message: `Plan updated: ${saved.name} (${saved.subscription?.planLabel || saved.subscription?.plan || "no plan"})`, meta:{plan:saved.subscription?.plan,endDate:saved.subscription?.endDate,status:saved.subscription?.status} });
+  }
   res.json({ restaurant: withAnalytics(saved, summary), payment });
 });
 
@@ -1393,6 +1533,7 @@ const planCatalogueSchema = z.object({
         label: z.string().trim().min(1, "Plan name is required.").max(40),
         months: z.number().int().min(1).max(60),
         price: z.number().min(0).max(10000000).optional().default(0),
+        features: z.array(z.enum(["review", "menu", "queue", "rewards"])).max(4).optional(),
         active: z.boolean().optional().default(true),
         order: z.number().int().min(0).max(64).optional(),
       })
@@ -1414,6 +1555,12 @@ app.put("/api/admin/plans", requireAdmin, async (req, res) => {
     order: item.order ?? index,
   }));
   const doc = await savePlans(items);
+  await logActivity({
+    type: "plans_updated",
+    actorId: "admin",
+    actorRole: "admin",
+    message: `Plan catalogue updated (${doc.items.length} plans)`,
+  });
   res.json({ plans: doc.items, updatedAt: doc.updatedAt });
 });
 
@@ -1626,6 +1773,21 @@ app.post("/api/admin/restaurants/:id/review-texts/reset", requireAdmin, async (r
 });
 
 /* Renewal mail: draft always works, sending starts when a provider is set. */
+/** Copy-mode by default; real send only when a provider + admin inbox exist. */
+async function notifyAdmin(draft) {
+  const to = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const status = mailStatus();
+  if (!to || !status.configured) {
+    return { sent: false, provider: status.provider, drafted: true };
+  }
+  try {
+    const result = await sendMail({ to, subject: draft.subject, body: draft.body });
+    return { ...result, drafted: false };
+  } catch {
+    return { sent: false, provider: status.provider, drafted: true, error: "Mail delivery failed." };
+  }
+}
+
 app.get("/api/admin/mail/status", requireAdmin, async (_req, res) => {
   res.json({ mail: mailStatus() });
 });
@@ -1659,6 +1821,7 @@ app.post("/api/admin/restaurants/:id/send-renewal-mail", requireAdmin, async (re
     draft.to = req.body.to.trim().toLowerCase().slice(0, 160);
   }
   const result = await sendMail({ to: draft.to, subject: draft.subject, body: draft.body });
+  await logActivity({ type: "renewal_mail", businessId: business.id, actorId: "admin", actorRole: "admin", message: `Renewal mail ${result.sent ? "sent" : "drafted"}: ${business.name}`, meta:{to:draft.to,status,sent:!!result.sent} });
   res.json({ draft, mail: mailStatus(), result });
 });
 
@@ -1686,6 +1849,7 @@ app.delete("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
   for (const key of keys) await dbDel(key);
   await removeRenewalRequests(business.id);
 
+  await logActivity({ type: "business_deleted", businessId: business.id, actorId: "admin", actorRole: "admin", message: `Business deleted: ${business.name}` });
   res.json({ ok: true, removed: keys.length });
 });
 
@@ -1709,9 +1873,21 @@ app.post("/api/signup", rateLimit, async (req, res) => {
       return;
     }
     const entry = await createSignupRequest(req.body ?? {});
+    const adminMail = signupApprovalMail(entry);
+    await logActivity({
+      type: "signup_submitted",
+      businessId: "",
+      actorId: entry.email || "visitor",
+      actorRole: "visitor",
+      message: `Signup submitted: ${entry.businessName || entry.email}`,
+      meta: { email: entry.email, status: entry.status },
+    });
+    // Draft mode is the default. If a provider + admin inbox are configured,
+    // the same draft is delivered without changing the client response.
+    await notifyAdmin(adminMail);
     res.status(201).json({
       request: entry,
-      adminMail: signupApprovalMail(entry),
+      adminMail,
       expiresIn: signupExpiryLabel(),
     });
   } catch (error) {
@@ -1743,6 +1919,16 @@ app.post("/api/admin/signups/:id/approve", requireAdmin, async (req, res) => {
       business = await createBusinessFromSignup(approved, secret.passHash);
       await setSignupBusinessId(approved.id, business.id);
     }
+    await logActivity({ type: "signup_approved", businessId: business?.id || "", actorId: "admin", actorRole: "admin", message: `Signup approved: ${approved.businessName || approved.email}`, meta:{email:approved.email} });
+    const ownerMail = signupApprovedMail(approved);
+    await notifyAdmin(ownerMail);
+    if (approved.email && mailStatus().configured) {
+      try {
+        await sendMail({ to: approved.email, subject: ownerMail.subject, body: ownerMail.body });
+      } catch {
+        console.warn("[signup] owner approval mail failed");
+      }
+    }
     res.json({ ok: true, signup: approved, restaurantId: business?.id || "" });
   } catch (error) {
     res.status(error.status || 400).json({ error: error.message || "Could not approve signup." });
@@ -1752,6 +1938,16 @@ app.post("/api/admin/signups/:id/approve", requireAdmin, async (req, res) => {
 app.post("/api/admin/signups/:id/reject", requireAdmin, async (req, res) => {
   try {
     const rejected = await rejectSignup(req.params.id);
+    await logActivity({ type: "signup_rejected", businessId: rejected.businessId || "", actorId: "admin", actorRole: "admin", message: `Signup rejected: ${rejected.businessName || rejected.email}`, meta:{email:rejected.email} });
+    const rejection = signupRejectedMail(rejected);
+    await notifyAdmin(rejection);
+    if (rejected.email && mailStatus().configured) {
+      try {
+        await sendMail({ to: rejected.email, subject: rejection.subject, body: rejection.body });
+      } catch {
+        console.warn("[signup] rejection mail failed");
+      }
+    }
     res.json({ ok: true, signup: rejected });
   } catch (error) {
     res.status(error.status || 400).json({ error: error.message || "Could not reject signup." });
@@ -1949,6 +2145,23 @@ app.post("/api/owner/renew-request", rateLimit, async (req, res) => {
   res.status(created ? 201 : 200).json({ ok: true, request, created });
 });
 
+
+app.post("/api/owner/change-password", rateLimit, async (req, res) => {
+  const business = req.ownerBusiness;
+  if (!business) { res.status(401).json({ error: "Unauthorized." }); return; }
+  const current = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+  const next = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+  if (next.length < 6) { res.status(400).json({ error: "New password must be at least 6 characters." }); return; }
+  if (!verifyPassword(current, business.owner?.passHash)) { res.status(400).json({ error: "Current password is wrong." }); return; }
+  const stores = business.owner?.email ? await listOwnerBusinesses(business.owner.email) : [business];
+  for (const store of stores) {
+    store.owner = { ...store.owner, passHash: hashPassword(next) };
+    // eslint-disable-next-line no-await-in-loop
+    await saveBusiness(store);
+  }
+  await logActivity({ type: "owner_password_changed", businessId: business.id, actorId: business.owner?.email || "owner", actorRole: "owner", message: `Password changed: ${business.name}` });
+  res.json({ ok: true });
+});
 app.get("/api/owner/stores", async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
@@ -2252,6 +2465,7 @@ app.get("/api/public/restaurant/:slug", async (req, res) => {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   if (!business.modules.review) {
     res.status(404).json({ error: "This business does not have the review page enabled." });
     return;
@@ -2320,6 +2534,7 @@ app.get("/api/public/review-texts/:slug", async (req, res) => {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   if (!business.modules?.review) {
     res.status(404).json({ error: "This business does not have the review page enabled." });
     return;
@@ -2499,7 +2714,8 @@ app.get("/api/public/search", async (req, res) => {
   const sort = SEARCH_SORTS.has(String(req.query.sort)) ? String(req.query.sort) : "rating";
   const limit = Math.min(Math.max(Number(req.query.limit) || 40, 1), 100);
 
-  const [businesses, ratings] = await Promise.all([listBusinesses(), publicRatings()]);
+  const [allBusinesses, ratings] = await Promise.all([listBusinesses(), publicRatings()]);
+  const businesses = allBusinesses.filter((doc) => !publicUnavailableError(doc));
 
   const stores = businesses.map((doc) => ({
     ...publicStore(doc),
@@ -2589,6 +2805,7 @@ app.get("/api/public/resolve/:code", async (req, res) => {
       res.status(404).json({ error: "This code is not active." });
       return;
     }
+    if (sendPublicUnavailable(res, business)) return;
     res.json({
       code: raw,
       purpose: "store",
@@ -2603,6 +2820,7 @@ app.get("/api/public/resolve/:code", async (req, res) => {
     res.status(404).json({ error: "This QR code points to a removed store." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   const purpose = map.purpose === "menu" || map.purpose === "queue" ? map.purpose : "review";
   res.json({
     code,
@@ -2630,6 +2848,7 @@ app.get("/api/public/store/:code", async (req, res) => {
     res.status(404).json({ error: "Store not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   res.json({
     store: {
       ...publicStore(business),
@@ -2646,12 +2865,14 @@ app.get("/api/public/brand/:brandId", async (req, res) => {
     listBrandStores(brandId),
     publicRatings(),
   ]);
-  if (!brand && stores.length === 0) {
+  // Disabled, pending and expired stores disappear from brand discovery.
+  const liveStores = stores.filter((doc) => !publicUnavailableError(doc));
+  if (!brand && liveStores.length === 0) {
     res.status(404).json({ error: "Brand not found." });
     return;
   }
-  const scores = stores.map((doc) => ratingFor(ratings, doc));
-  const rows = stores.map((doc, index) => ({
+  const scores = liveStores.map((doc) => ratingFor(ratings, doc));
+  const rows = liveStores.map((doc, index) => ({
     ...publicStore(doc),
     links: storeLinks(doc),
     rating: publicRating(scores[index]),
@@ -2677,7 +2898,8 @@ app.get("/api/public/sitemap.xml", async (_req, res) => {
 });
 
 app.get("/api/public/brands", async (_req, res) => {
-  const [businesses, ratings] = await Promise.all([listBusinesses(), publicRatings()]);
+  const [allBusinesses, ratings] = await Promise.all([listBusinesses(), publicRatings()]);
+  const businesses = allBusinesses.filter((doc) => !publicUnavailableError(doc));
   const map = new Map();
   for (const doc of businesses) {
     const entry = map.get(doc.brandId) || {
@@ -2782,6 +3004,8 @@ app.post("/api/events", eventLimit, async (req, res) => {
     res.status(404).json({ error: "Restaurant not found." });
     return;
   }
+  const business = await getBusiness(restId);
+  if (sendPublicUnavailable(res, business)) return;
 
   await recordEvent(restId, {
     type,
@@ -2796,6 +3020,18 @@ app.post("/api/events", eventLimit, async (req, res) => {
     clicked,
     category,
   });
+  if (type === "scan") {
+    const qr = Array.isArray(business.qrs)
+      ? business.qrs.find((item) => item.id === qrId || item.qrId === qrId)
+      : null;
+    await recordScan(restId, {
+      qrId,
+      product: qr?.purpose || "review",
+      sessionId,
+      deviceId,
+      userAgent: clientUserAgent(req) || userAgent,
+    });
+  }
 
   // A fresh star must show up in the public rating immediately, not after the
   // cache window — the guest often reloads the page to check.
@@ -2839,6 +3075,8 @@ app.post("/api/feedback", eventLimit, async (req, res) => {
     res.status(404).json({ error: "Restaurant not found." });
     return;
   }
+  const feedbackBusiness = await getBusiness(restId);
+  if (sendPublicUnavailable(res, feedbackBusiness)) return;
   const ip = clientIp(req);
   const ua = clientUserAgent(req) || userAgent;
 
@@ -3462,6 +3700,22 @@ app.post("/api/admin/migrate", requireAdmin, async (_req, res) => {
   res.json({ ok: true, ...result, schemaVersion: 3 });
 });
 
+/** Manual trigger for the same job the Netlify schedule runs daily. */
+app.post("/api/admin/expire-subscriptions", requireAdmin, async (req, res) => {
+  const dryRun = req.body?.dryRun === true;
+  const result = await expireSubscriptions({ actorId: "admin", dryRun });
+  if (!dryRun && result.expired > 0) {
+    await logActivity({
+      type: "expiry_job",
+      actorId: "admin",
+      actorRole: "admin",
+      message: `Expiry job marked ${result.expired} subscription(s) expired`,
+      meta: { ...result },
+    });
+  }
+  res.json({ ok: true, ...result });
+});
+
 /**
  * Every key in the store, in stable pages, for the local mirror.
  *
@@ -3501,6 +3755,24 @@ app.get("/api/admin/export", requireAdmin, async (req, res) => {
 /* Public: digital menu                                                */
 /* ------------------------------------------------------------------ */
 
+
+function publicUnavailableError(business) {
+  if (!business) return "Store not found.";
+  if (["pending", "rejected", "disabled", "expired"].includes(business.status)) {
+    return "This service is currently unavailable.";
+  }
+  if (business.subscription?.status === "expired") {
+    return "This service is currently unavailable.";
+  }
+  return "";
+}
+
+function sendPublicUnavailable(res, business) {
+  const error = publicUnavailableError(business);
+  if (!error) return false;
+  res.status(403).json({ error, unavailable: true });
+  return true;
+}
 function publicBusinessView(business) {
   return {
     ...publicStore(business),
@@ -3530,6 +3802,7 @@ app.get("/api/public/menu/:slug", async (req, res) => {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   if (!business.modules.menu) {
     res.status(404).json({ error: "This business does not have a digital menu." });
     return;
@@ -3743,6 +4016,7 @@ app.post("/api/orders", async (req, res) => {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   if (!business.modules?.menu) {
     res.status(404).json({ error: "This business does not take menu orders." });
     return;
@@ -4107,6 +4381,7 @@ app.get("/api/public/queue/:slug", async (req, res) => {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   if (!business.modules.queue) {
     res.status(404).json({ error: "This business does not have a queue." });
     return;
@@ -4153,6 +4428,7 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   if (!business.modules.queue) {
     res.status(404).json({ error: "This business does not have a queue." });
     return;
@@ -4284,6 +4560,7 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   if (!business.modules.queue) {
     res.status(404).json({ error: "This business does not have a queue." });
     return;
@@ -4394,6 +4671,7 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  if (sendPublicUnavailable(res, business)) return;
   if (!business.modules.queue) {
     res.status(404).json({ error: "This business does not have a queue." });
     return;
@@ -4608,6 +4886,95 @@ app.post("/api/owner/queue/open", async (req, res) => {
 });
 
 /* ------------------------------------------------------------------ */
+/* Admin: live waiting queue across businesses                         */
+/* ------------------------------------------------------------------ */
+
+/* Q12 in the 13-Dec plan had no column spec. Best judgment: one row per guest
+ * token, scoped by day and paginated, so a busy chain cannot stall the admin
+ * console. Admin-only: the raw guest contact/device fields stay visible here. */
+app.get("/api/admin/queue", requireAdmin, async (req, res) => {
+  const validDay = (value) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : "";
+  const requestedDay = validDay(req.query.day);
+  const from = validDay(req.query.from) || requestedDay || queueToday();
+  const to = validDay(req.query.to) || requestedDay || from;
+  const page = Math.max(1, Number.parseInt(String(req.query.page || "1"), 10) || 1);
+  const parsedSize = Number.parseInt(String(req.query.pageSize || "20"), 10);
+  const pageSize = [10, 20, 50, 100, 500, 1000].includes(parsedSize) ? parsedSize : 20;
+  const businessId = String(req.query.businessId || "");
+
+  const businesses = await listBusinesses();
+  const names = new Map(businesses.map((business) => [business.id, business.name || ""]));
+  const all = [];
+
+  for (const key of await dbList("queue/")) {
+    // eslint-disable-next-line no-await-in-loop
+    const match = /^queue\/([^/]+)\/(\d{4}-\d{2}-\d{2})\//.exec(key);
+    if (!match) continue;
+    const [, id, day] = match;
+    if (day < from || day > to) continue;
+    if (businessId && id !== businessId) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const entry = await dbGet(key);
+    if (!entry || !entry.id) continue;
+    all.push({
+      id: entry.id,
+      businessId: id,
+      businessName: names.get(id) || "Unknown business",
+      token: entry.token ?? null,
+      name: entry.name || "",
+      phone: entry.phone || "",
+      partySize: entry.partySize ?? null,
+      status: entry.status || "waiting",
+      day,
+      joinedAt: entry.joinedAt || "",
+      joinedAtMs: Number(entry.joinedAtMs || 0),
+      deviceId: entry.deviceId || "",
+      ip: entry.ip || "",
+      userAgent: entry.userAgent || "",
+    });
+  }
+
+  all.sort(
+    (a, b) =>
+      b.joinedAtMs - a.joinedAtMs || String(a.id).localeCompare(String(b.id))
+  );
+  const stats = all.reduce(
+    (acc, row) => {
+      acc[row.status] = (acc[row.status] || 0) + 1;
+      return acc;
+    },
+    { waiting: 0, serving: 0, done: 0, skipped: 0 }
+  );
+  const rows = all.slice((page - 1) * pageSize, page * pageSize);
+  res.json({
+    from,
+    to,
+    day: requestedDay || (from === to ? from : queueToday()),
+    total: all.length,
+    page,
+    pageSize,
+    stats,
+    rows,
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin: leads / requirements                                         */
+/* ------------------------------------------------------------------ */
+
+app.get("/api/admin/leads", requireAdmin, async (_req, res) => {
+  res.json({ leads: await listLeads() });
+});
+
+app.patch("/api/admin/leads/:id", requireAdmin, async (req, res) => {
+  const lead = await updateLead(req.params.id, req.body || {});
+  if (!lead) { res.status(404).json({ error: "Lead not found." }); return; }
+  await logActivity({ type: "lead_updated", actorId: "admin", actorRole: "admin", message: `Lead updated: ${lead.business || lead.name || lead.id}`, meta:{leadId:lead.id,status:lead.status} });
+  res.json({ lead });
+});
+
+/* ------------------------------------------------------------------ */
 /* Leads (existing)                                                    */
 /* ------------------------------------------------------------------ */
 
@@ -4615,6 +4982,7 @@ const leadSchema = z.object({
   name: z.string().trim().min(2, "Please enter your name.").max(80),
   email: z.string().trim().email("Please enter a valid email.").max(160),
   business: z.string().trim().max(80).optional().default("Other"),
+  city: z.string().trim().max(80).optional().default(""),
   phone: z
     .string()
     .trim()
@@ -4623,9 +4991,13 @@ const leadSchema = z.object({
     .optional()
     .default(""),
   tools: z.array(z.string().trim().max(80)).max(20).optional().default([]),
+  products: z.array(z.string().trim().max(60)).max(12).optional().default([]),
+  why: z.string().trim().max(800).optional().default(""),
+  message: z.string().trim().max(800).optional().default(""),
 });
 
 app.post("/api/lead", rateLimit, async (req, res) => {
+  // Validate first: an invalid form must never create a stored lead.
   const parsed = leadSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -4635,22 +5007,33 @@ app.post("/api/lead", rateLimit, async (req, res) => {
     return;
   }
 
-  const lead = {
-    id: `lead_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-    ...parsed.data,
-    createdAt: new Date().toISOString(),
-  };
-
-  leadCount += 1;
-  console.log(`[lead] received ${lead.id} (${lead.business})`);
-
+  const input = parsed.data;
+  const products = input.products.length ? input.products : input.tools;
+  let lead = await createLead({
+    ...input,
+    products,
+    message: input.message || input.why,
+  });
+  // Kept for the existing Netlify `silveri-leads` store forwarder; the canonical
+  // KV record above is what the admin Leads table reads.
   if (typeof app.locals.onLead === "function") {
     try {
       await app.locals.onLead(lead);
     } catch {
-      console.warn(`[lead] durable persistence failed for ${lead.id}`);
+      console.warn(`[lead] mirror persistence failed for ${lead.id}`);
     }
   }
+
+  leadCount += 1;
+  console.log(`[lead] received ${lead.id} (${lead.business})`);
+  await logActivity({
+    type: "lead_created",
+    actorId: lead.email || "visitor",
+    actorRole: "visitor",
+    message: `New requirement: ${lead.business || lead.name || lead.id}`,
+    meta: { leadId: lead.id, products: lead.products },
+  });
+  await notifyAdmin(leadMail(lead));
 
   const webhook = process.env.LEAD_WEBHOOK_URL;
   if (webhook) {

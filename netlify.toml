@@ -9,6 +9,11 @@
 [functions]
   node_bundler = "esbuild"
 
+# Daily expiry: mark ended subscriptions in storage + activity feed.
+# Set CRON_SECRET in Netlify env to also trigger it manually with ?secret=...
+[functions."expire-subscriptions"]
+  schedule = "0 0 * * *"
+
 [[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"

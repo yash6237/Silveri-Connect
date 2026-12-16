@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { Check, ImagePlus, Loader2, MapPin, Phone, Save, Store } from "lucide-react";
+import { Check, ImagePlus, KeyRound, Loader2, MapPin, Phone, Save, Store } from "lucide-react";
 import {
+  changeOwnerPassword,
   updateOwnerProfile,
   uploadOwnerLogo,
   type OwnerProfileInput,
@@ -35,6 +36,12 @@ export function OwnerProfilePanel({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState("");
+  const [pwNotice, setPwNotice] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -93,6 +100,37 @@ export function OwnerProfilePanel({
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const submitPassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (pwBusy) return;
+    setPwError("");
+    setPwNotice("");
+    if (!currentPassword || !newPassword) {
+      setPwError("Enter your current password and a new password.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPwError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("New passwords do not match.");
+      return;
+    }
+    setPwBusy(true);
+    try {
+      await changeOwnerPassword(credential, currentPassword, newPassword);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwNotice("Password changed.");
+    } catch (err) {
+      setPwError(err instanceof Error ? err.message : "Could not change password.");
+    } finally {
+      setPwBusy(false);
     }
   };
 
@@ -339,6 +377,62 @@ export function OwnerProfilePanel({
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
               )}
               {dirty ? "Save changes" : "Saved"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="panel p-4">
+        <div className="flex items-center gap-2">
+          <span className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-amber-400">
+            <KeyRound className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="font-display text-[15px] font-semibold text-white">Change password</h2>
+            <p className="text-[10.5px] text-silver-500">Use this when you want a new password. Forgot password still works from login.</p>
+          </div>
+        </div>
+        <form onSubmit={(event) => void submitPassword(event)} className="mt-4 grid gap-3 sm:grid-cols-3">
+          <Field label="Current password">
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              autoComplete="current-password"
+              className={inputClass}
+            />
+          </Field>
+          <Field label="New password">
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              autoComplete="new-password"
+              minLength={8}
+              className={inputClass}
+              placeholder="At least 8 characters"
+            />
+          </Field>
+          <Field label="Confirm new password">
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              autoComplete="new-password"
+              minLength={8}
+              className={inputClass}
+            />
+          </Field>
+          {pwError ? <p className="text-[11px] text-red-300 sm:col-span-3">{pwError}</p> : null}
+          {pwNotice ? <p className="text-[11px] text-emerald-300 sm:col-span-3">{pwNotice}</p> : null}
+          <div className="sm:col-span-3">
+            <button
+              type="submit"
+              disabled={pwBusy}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 px-3.5 text-[11.5px] font-semibold text-silver-200 transition hover:border-amber-400/40 hover:text-amber-200 disabled:opacity-50"
+            >
+              {pwBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />}
+              Change password
             </button>
           </div>
         </form>

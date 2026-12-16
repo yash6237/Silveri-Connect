@@ -40,12 +40,18 @@ function urlEntry(loc, { priority = 0.6, changefreq = "weekly", lastmod } = {}) 
 export async function buildSitemap() {
   const site = siteOrigin();
 
-  let businesses = [];
+  let rawBusinesses = [];
   try {
-    businesses = await listBusinesses();
+    rawBusinesses = await listBusinesses();
   } catch (error) {
     console.warn("[sitemap] could not list stores:", (error && error.message) || error);
   }
+
+  // Disabled / unapproved / expired stores must not be advertised to crawlers.
+  const businesses = rawBusinesses.filter((doc) => {
+    if (["pending", "rejected", "disabled", "expired"].includes(doc.status)) return false;
+    return doc.subscription?.status !== "expired";
+  });
 
   const entries = [
     urlEntry(`${site}/`, { priority: 1.0, changefreq: "monthly" }),

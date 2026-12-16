@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { AdminOverview, Restaurant } from "../../../lib/app-api";
+import { StatCard } from "../../ui/StatCard";
 
 /** Anything at or below this many days counts as "about to expire". */
 export const EXPIRY_WINDOW_DAYS = 20;
@@ -28,10 +29,11 @@ type Props = {
   onRemind: (business: Restaurant, status: "soon" | "expired") => void;
 };
 
+/* Kept as a named alias so existing call sites stay readable. */
 function Kpi({
   label,
   value,
-  icon: Icon,
+  icon,
   tone,
   hint,
 }: {
@@ -42,14 +44,14 @@ function Kpi({
   hint?: string;
 }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-        <Icon className={clsx("h-3.5 w-3.5", tone || "text-amber-400")} aria-hidden="true" />
-        <span className="truncate">{label}</span>
-      </div>
-      <p className="mt-1.5 font-display text-2xl font-semibold text-white">{value}</p>
-      {hint ? <p className="mt-0.5 text-[10px] text-silver-600">{hint}</p> : null}
-    </div>
+    <StatCard
+      label={label}
+      value={value}
+      icon={icon}
+      tone={tone}
+      hint={hint}
+      empty="—"
+    />
   );
 }
 

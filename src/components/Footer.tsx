@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Lock, Mail, X } from "lucide-react";
-import { goals, products } from "../data";
+import { goals, coreProducts } from "../data";
 import { Logo } from "./Nav";
 
 type LegalKey = "privacy" | "terms" | "refund";
@@ -33,12 +33,12 @@ const legalContent: Record<LegalKey, { title: string; body: string[] }> = {
     body: [
       "Free tools stay free and do not require a refund.",
       "Paid plans can be cancelled anytime. If a billing error happens, contact us within 7 days and we will review it.",
-      "Physical NFC cards and QR stands are made to order. Damaged or defective items are replaced after verification.",
+      "Physical add-ons (if ordered) are made to order. Damaged or defective items are replaced after verification.",
     ],
   },
 };
 
-const footerProducts = products.slice(0, 6);
+const footerProducts = coreProducts;
 const footerGoals = goals.slice(0, 5);
 
 export function Footer() {
@@ -95,7 +95,7 @@ export function Footer() {
             <Logo />
             <p className="mt-4 max-w-xs text-[13px] leading-relaxed text-silver-500">
               Helping Indian restaurants, shops and professionals grow digitally — QR menus,
-              smart reviews, NFC profiles and more.
+              smart reviews, menus, rewards and queues.
             </p>
             <div className="mt-5 flex gap-2">
               <a
@@ -189,7 +189,9 @@ export function Footer() {
                 </a>
               </li>
               <li>
-                <span className="text-[12.5px] text-silver-500">Live demo</span>
+                <a href="/demo" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
+                  Live demo
+                </a>
               </li>
             </ul>
 

@@ -7,9 +7,8 @@ export function AboutStrip() {
         </h2>
         <p className="mt-2 text-[12.5px] leading-relaxed text-silver-500">
           Silveri Connect helps Indian businesses create better digital customer experiences
-          with QR menus, WhatsApp ordering, Google review solutions, digital loyalty cards,
-          digital queues, appointment booking, AI review tools, NFC business profiles and QR
-          products. Start with one service and add more tools as you grow.
+          with QR review collection, digital menus, rewards/loyalty, and waiting queues.
+          Start with one product and add more as you grow.
         </p>
       </div>
     </section>

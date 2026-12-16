@@ -7,6 +7,12 @@
  * same endpoint starts sending for real - no code change needed.
  */
 
+import { passwordResetMail, signupApprovalMail } from "./signup.js";
+
+// One template surface for the five client-facing mails. The approval/reset
+// drafts stay in signup.js so existing callers and smoke tests keep working.
+export { passwordResetMail, signupApprovalMail };
+
 const MAIL_FROM = process.env.MAIL_FROM || "Silveri Connect <onboarding@resend.dev>";
 const REPLY_TO = process.env.MAIL_REPLY_TO || "";
 
@@ -81,6 +87,71 @@ export function renewalMail(business, status = "soon") {
   ];
 
   return { to, subject, body: lines.join("\n"), expired, daysLeft: Number.isFinite(daysLeft) ? daysLeft : null };
+}
+
+/** Owner copy after admin approval: login is now open. */
+export function signupApprovedMail(entry, baseUrl = "https://silveri-connect.netlify.app") {
+  const name = clean(entry?.businessName, 120) || "your business";
+  return {
+    to: clean(entry?.email, 160).toLowerCase(),
+    subject: `Silveri Connect: ${name} is approved — you can log in now`,
+    body: [
+      `Hi ${clean(entry?.ownerName, 80) || "team"},`,
+      "",
+      `Good news: ${name} has been approved. Your Login is now active.`,
+      `Use the email and password you created during signup.`,
+      "",
+      `Login: ${baseUrl.replace(/\/$/, "")}/login`,
+      "",
+      "Thank you,",
+      "Silveri Connect",
+    ].join("\n"),
+  };
+}
+
+/** Admin copy for a rejected signup. */
+export function signupRejectedMail(entry, baseUrl = "https://silveri-connect.netlify.app") {
+  const name = clean(entry?.businessName, 120) || "your request";
+  return {
+    to: clean(entry?.email, 160).toLowerCase(),
+    subject: `Silveri Connect: update on ${name}`,
+    body: [
+      `Hi ${clean(entry?.ownerName, 80) || "team"},`,
+      "",
+      `Thank you for your interest in Silveri Connect. We could not approve the request for ${name} at this time.`,
+      `If you think this was a mistake, reply to this email with the details and we will review it again.`,
+      "",
+      `Request id: ${clean(entry?.id, 40)}`,
+      `You can start a new request any time: ${baseUrl.replace(/\/$/, "")}/signup`,
+      "",
+      "Thank you,",
+      "Silveri Connect",
+    ].join("\n"),
+  };
+}
+
+/** Copy sent to the admin inbox when a pricing / Talk-to-us lead arrives. */
+export function leadMail(lead, baseUrl = "https://silveri-connect.netlify.app") {
+  const products = Array.isArray(lead?.products) && lead.products.length
+    ? lead.products.join(", ")
+    : "Not specified";
+  return {
+    to: clean(process.env.ADMIN_EMAIL, 160).toLowerCase(),
+    subject: `New Silveri Connect requirement: ${clean(lead?.business, 80) || clean(lead?.name, 80) || "lead"}`,
+    body: [
+      `A new requirement was submitted.`,
+      "",
+      `Name: ${clean(lead?.name, 120) || "-"}`,
+      `Email: ${clean(lead?.email, 160) || "-"}`,
+      `Phone: ${clean(lead?.phone, 40) || "-"}`,
+      `Business: ${clean(lead?.business, 120) || "-"}`,
+      `City: ${clean(lead?.city, 80) || "-"}`,
+      `Products: ${products}`,
+      `Message: ${clean(lead?.message || lead?.why, 800) || "-"}`,
+      "",
+      `Open Admin console → Leads to follow up: ${baseUrl.replace(/\/$/, "")}/admin`,
+    ].join("\n"),
+  };
 }
 
 async function postJson(url, headers, payload) {

@@ -16,7 +16,7 @@ const scenarios = [
     tone: "from-silver-200 to-silver-500",
     body:
       "A walk-in takes a token from the same QR stand, watches the live waiting count, and hears their token called from one counter screen.",
-    tools: ["TapQueue"],
+    tools: ["Waiting Queue"],
   },
   {
     label: "Clinic · Nagpur",
@@ -24,7 +24,7 @@ const scenarios = [
     tone: "from-[#d9b06a] to-[#8a5525]",
     body:
       "The public page shows a token and the first initial only. Full names and phone numbers stay inside the owner console.",
-    tools: ["TapQueue", "Private Feedback Inbox"],
+    tools: ["Waiting Queue", "QR Review"],
   },
 ];
 

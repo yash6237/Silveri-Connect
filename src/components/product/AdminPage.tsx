@@ -13,6 +13,7 @@ import {
   ListOrdered,
   Loader2,
   LogOut,
+  Mail,
   MessageSquare,
   Plus,
   PlusCircle,
@@ -35,6 +36,9 @@ import {
   deleteRestaurant,
   dismissRenewalRequest,
   getAdminOverview,
+  getAdminSummary,
+  listActivity,
+  listAdminScans,
   getBusinessPayments,
   getPlatformSettings,
   listPlans,
@@ -68,6 +72,15 @@ import { UsersPanel } from "./admin/UsersPanel";
 import { SignupsPanel } from "./admin/SignupsPanel";
 import { ReviewsPanel } from "./admin/ReviewsPanel";
 import { ClientProfilePanel } from "./admin/ClientProfilePanel";
+import { LeadsPanel } from "./admin/LeadsPanel";
+import { downloadCsv } from "../../lib/csv";
+import { ActivityFeed, RecentScans, ScanSummaryCards } from "./admin/AdminReports";
+import { StatCard } from "../ui/StatCard";
+import { DataTable } from "../ui/DataTable";
+import { getAdminQueue, type AdminQueueRow } from "../../lib/app-api";
+import { ConfirmProvider, useConfirm } from "../ui/ConfirmDialog";
+import { ToastProvider, useToast } from "../ui/Toast";
+import type { AdminSummary, ScanEvent } from "../../lib/app-api";
 
 const TOKEN_KEY = "silveri_admin_token";
 
@@ -80,6 +93,7 @@ type AdminView =
   | "business-menu"
   | "users-all"
   | "signups"
+  | "leads"
   | "reviews"
   | "plans"
   | "client-profile"
@@ -121,6 +135,10 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   signups: {
     title: "Signups",
     subtitle: "New business requests waiting for admin approval.",
+  },
+  leads: {
+    title: "Leads",
+    subtitle: "Website enquiries and the products each visitor asked for.",
   },
   reviews: {
     title: "Reviews",
@@ -247,25 +265,33 @@ function downloadQr(canvasId: string, name: string) {
   link.click();
 }
 
+/* Thin adapter kept for existing call sites; the visual card lives in the
+ * shared StatCard primitive so every count has loading/empty/error states. */
 function Stat({
   label,
   value,
-  icon: Icon,
+  icon,
   tone,
+  loading,
+  error,
 }: {
   label: string;
   value: number | string;
   icon: typeof Store;
   tone?: string;
+  loading?: boolean;
+  error?: string;
 }) {
   return (
-    <div className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-        <Icon className={clsx("h-3.5 w-3.5", tone || "text-amber-400")} aria-hidden="true" />
-        {label}
-      </div>
-      <p className="mt-1.5 font-display text-2xl font-semibold text-white">{value}</p>
-    </div>
+    <StatCard
+      label={label}
+      value={value}
+      icon={icon}
+      tone={tone}
+      loading={loading}
+      error={error}
+      empty="—"
+    />
   );
 }
 
@@ -285,6 +311,16 @@ function ratingTotals(stats: AdminOverview["totals"] | undefined) {
 }
 
 export function AdminPage() {
+  return (
+    <ToastProvider>
+      <ConfirmProvider>
+        <AdminConsole />
+      </ConfirmProvider>
+    </ToastProvider>
+  );
+}
+
+function AdminConsole() {
   const [token, setToken] = useState(() => {
     try {
       return localStorage.getItem(TOKEN_KEY) || "";
@@ -371,7 +407,20 @@ export function AdminPage() {
   const [settingsNotice, setSettingsNotice] = useState("");
   const [renewals, setRenewals] = useState<RenewalRequest[]>([]);
   const [renewalBusy, setRenewalBusy] = useState("");
-
+  const [adminSummary, setAdminSummary] = useState<AdminSummary | null>(null);
+  const [activity, setActivity] = useState<Array<Record<string, unknown>>>([]);
+  const [queueRows, setQueueRows] = useState<AdminQueueRow[]>([]);
+  const [queueTotal, setQueueTotal] = useState(0);
+  const [queuePage, setQueuePage] = useState(1);
+  const [queuePageSize, setQueuePageSize] = useState(20);
+  const [queueFrom, setQueueFrom] = useState("");
+  const [queueTo, setQueueTo] = useState("");
+  const [queueApplied, setQueueApplied] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [scans, setScans] = useState<ScanEvent[]>([]);
+  const [dataError, setDataError] = useState("");
+  const { toast: pushToast, success: pushSuccess, error: pushError } = useToast();
+  const { confirm } = useConfirm();
 
   const load = useCallback(
     async (authToken: string, scope: Filters = EMPTY_FILTERS) => {
@@ -380,12 +429,19 @@ export function AdminPage() {
         from: scope.from || undefined,
         to: scope.to || undefined,
       };
-      const [list, summary] = await Promise.all([
+      const [list, overviewData, summaryData, activityData, scanData] = await Promise.all([
         listRestaurants(authToken),
         getAdminOverview(authToken, query),
+        getAdminSummary(authToken, query),
+        listActivity(authToken, 40),
+        listAdminScans(authToken, { ...query, limit: 200 }),
       ]);
       setRestaurants(list);
-      setOverview(summary);
+      setOverview(overviewData);
+      setAdminSummary(summaryData);
+      setActivity(Array.isArray(activityData.activity) ? activityData.activity : []);
+      setScans(Array.isArray(scanData.scans) ? scanData.scans : []);
+      setDataError("");
     },
     []
   );
@@ -399,6 +455,7 @@ export function AdminPage() {
       } catch (err) {
         if (!alive) return;
         setError(err instanceof Error ? err.message : "Could not load dashboard.");
+        setDataError("Could not load one or more admin reports. Refresh to try again.");
         setToken("");
         try {
           localStorage.removeItem(TOKEN_KEY);
@@ -413,6 +470,40 @@ export function AdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, appliedFilters, load]);
 
+  const loadQueue = useCallback(
+    async (authToken: string) => {
+      setQueueLoading(true);
+      try {
+        const data = await getAdminQueue(authToken, {
+          from: queueApplied.from || undefined,
+          to: queueApplied.to || undefined,
+          page: queuePage,
+          pageSize: queuePageSize,
+        });
+        setQueueRows(data.rows || []);
+        setQueueTotal(Number(data.total || 0));
+      } finally {
+        setQueueLoading(false);
+      }
+    },
+    [queueApplied, queuePage, queuePageSize]
+  );
+
+  useEffect(() => {
+    if (!token || view !== "business-queue") return;
+    let alive = true;
+    (async () => {
+      try {
+        await loadQueue(token);
+      } catch (err) {
+        if (alive) setDataError("Could not load the waiting queue. Refresh to try again.");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [token, view, loadQueue]);
+
   const flash = (key: string) => {
     setCopied(key);
     window.setTimeout(() => setCopied((current) => (current === key ? "" : current)), 2000);
@@ -420,6 +511,7 @@ export function AdminPage() {
 
   const toast = (message: string) => {
     setNotice(message);
+    pushToast(message);
     window.setTimeout(() => setNotice(""), 3200);
   };
 
@@ -641,17 +733,17 @@ export function AdminPage() {
   };
 
   const handleDelete = async (rest: Restaurant) => {
-    if (
-      !window.confirm(
-        `Delete ${rest.name}? Its QR codes, scans, menu, queue and feedback will be permanently removed.`
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: "Delete this business?",
+      message: `${rest.name} and its QR codes, scans, menu, queue and feedback will be permanently removed. This cannot be undone.`,
+      confirmLabel: "Delete business",
+    });
+    if (!ok) return;
     setBusy(true);
     setError("");
     try {
       await deleteRestaurant(token, rest.id);
+      pushSuccess(`${rest.name} deleted.`);
       setRestaurants((prev) => prev.filter((item) => item.id !== rest.id));
       if (selectedId === rest.id) {
         setSelectedId("");
@@ -661,7 +753,9 @@ export function AdminPage() {
       if (editing?.id === rest.id) setEditing(null);
       if (paymentsFor === rest.id) setPaymentsFor("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete business.");
+      const message = err instanceof Error ? err.message : "Could not delete business.";
+      setError(message);
+      pushError(message);
     } finally {
       setBusy(false);
     }
@@ -719,13 +813,14 @@ export function AdminPage() {
 
   const handleToggleStatus = async (rest: Restaurant) => {
     const nextStatus = rest.status === "disabled" ? "active" : "disabled";
-    if (
-      nextStatus === "disabled" &&
-      !window.confirm(
-        `Disable ${rest.name}? The owner cannot log in and public pages will show the business as unavailable. Data is kept.`
-      )
-    ) {
-      return;
+    if (nextStatus === "disabled") {
+      const ok = await confirm({
+        title: `Disable ${rest.name}?`,
+        message: "The owner will not be able to log in and public QR/menu/queue pages will show this business as unavailable. Data is kept.",
+        confirmLabel: "Disable business",
+        danger: true,
+      });
+      if (!ok) return;
     }
     setBusy(true);
     setError("");
@@ -1130,6 +1225,7 @@ export function AdminPage() {
       items: [
         { id: "users-all", label: "All Users", icon: Users },
         { id: "signups", label: "Signups", icon: UserPlus },
+        { id: "leads", label: "Leads", icon: Mail },
       ],
     },
     {
@@ -1192,16 +1288,25 @@ export function AdminPage() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-        <Stat label="Businesses" value={overview?.restaurants ?? restaurants.length} icon={Store} />
-        <Stat label="QR codes" value={overview?.qrCodes ?? 0} icon={QrCode} />
-        <Stat label="QR scans" value={overview?.totals.scans ?? 0} icon={Users} />
-        <Stat label="Button clicks" value={overview?.totals.clicks ?? 0} icon={BarChart3} />
-        <Stat
+        <StatCard label="Businesses" value={overview?.restaurants ?? restaurants.length} icon={Store} loading={!overview && !dataError} error={dataError} />
+        <StatCard label="QR codes" value={overview?.qrCodes ?? 0} icon={QrCode} loading={!overview && !dataError} error={dataError} />
+        <StatCard label="QR scans" value={adminSummary?.scans.total ?? overview?.totals.scans ?? 0} icon={Users} loading={!adminSummary && !dataError} error={dataError} />
+        <StatCard label="Button clicks" value={overview?.totals.clicks ?? 0} icon={BarChart3} loading={!overview && !dataError} error={dataError} />
+        <StatCard
           label="Feedback"
           value={overview?.feedback ?? 0}
           icon={ShieldCheck}
           tone="text-emerald-400"
+          loading={!overview && !dataError}
+          error={dataError}
         />
+      </div>
+
+      <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <StatCard label="New leads" value={adminSummary?.newLeads ?? 0} icon={Mail} tone="text-amber-400" loading={!adminSummary && !dataError} error={dataError} />
+        <StatCard label="Pending signups" value={adminSummary?.pendingSignups ?? 0} icon={UserPlus} loading={!adminSummary && !dataError} error={dataError} />
+        <StatCard label="Expiring soon" value={adminSummary?.expiringSoon.length ?? 0} icon={CreditCard} tone="text-amber-400" loading={!adminSummary && !dataError} error={dataError} />
+        <StatCard label="Activity logged" value={adminSummary?.activityCount ?? activity.length} icon={ListOrdered} loading={!adminSummary && !dataError} error={dataError} />
       </div>
 
       {view === "business-add" ? (
@@ -1638,15 +1743,124 @@ export function AdminPage() {
                     value={stat.value}
                     icon={stat.icon}
                     tone={stat.tone}
+                    loading={!overview && !dataError}
+                    error={dataError}
                   />
                 ))}
               </div>
             </section>
           ) : null}
 
+          {businessScope === "queue" ? (
+            <section className="panel p-4">
+              <div className="mb-3">
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Waiting guests (live)
+                </h2>
+                <p className="mt-0.5 text-[11px] text-silver-500">
+                  Guest tokens across all businesses using the waiting-queue module.
+                </p>
+              </div>
+              <DataTable<AdminQueueRow>
+                rows={queueRows}
+                loading={queueLoading}
+                error={dataError}
+                empty="No guests in the selected date range."
+                rowKey={(row, index) => `${row.day}:${row.id}:${index}`}
+                columns={[
+                  { key: "business", header: "Business", cell: (row) => row.businessName },
+                  { key: "guest", header: "Guest", cell: (row) => row.name || "—" },
+                  { key: "phone", header: "Phone", cell: (row) => row.phone || "—" },
+                  { key: "token", header: "Token", cell: (row) => row.token ?? "—" },
+                  { key: "party", header: "Party", cell: (row) => row.partySize ?? "—" },
+                  { key: "status", header: "Status", cell: (row) => row.status },
+                  { key: "joined", header: "Joined", cell: (row) => row.joinedAt || "—" },
+                ]}
+                dateFilter={{
+                  from: queueFrom,
+                  to: queueTo,
+                  onFromChange: setQueueFrom,
+                  onToChange: setQueueTo,
+                  onApply: () => {
+                    setQueueApplied({ from: queueFrom, to: queueTo });
+                    setQueuePage(1);
+                  },
+                  onReset: () => {
+                    setQueueFrom("");
+                    setQueueTo("");
+                    setQueueApplied({ from: "", to: "" });
+                    setQueuePage(1);
+                  },
+                }}
+                pagination={{
+                  page: queuePage,
+                  pageSize: queuePageSize,
+                  total: queueTotal,
+                  onPageChange: setQueuePage,
+                }}
+                toolbar={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-[11px] text-silver-400">
+                      Rows
+                      <select
+                        value={queuePageSize}
+                        onChange={(event) => {
+                          setQueuePageSize(Number(event.target.value));
+                          setQueuePage(1);
+                        }}
+                        className="ml-1 min-h-[32px] rounded-lg border border-white/15 bg-ink-950/70 px-2 text-[11px] text-white"
+                        aria-label="Waiting guests rows per page"
+                      >
+                        {[10, 20, 50, 100].map((size) => (
+                          <option key={size} value={size}>{size}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const data = await getAdminQueue(token, {
+                          from: queueApplied.from || undefined,
+                          to: queueApplied.to || undefined,
+                          page: 1,
+                          pageSize: 1000,
+                        });
+                        downloadCsv("silveri-waiting-guests", data.rows || [], [
+                          { header: "Day", value: (row) => row.day },
+                          { header: "Business", value: (row) => row.businessName },
+                          { header: "Business ID", value: (row) => row.businessId },
+                          { header: "Guest", value: (row) => row.name },
+                          { header: "Phone", value: (row) => row.phone },
+                          { header: "Token", value: (row) => row.token ?? "" },
+                          { header: "Party size", value: (row) => row.partySize ?? "" },
+                          { header: "Status", value: (row) => row.status },
+                          { header: "Joined", value: (row) => row.joinedAt },
+                          { header: "Device ID", value: (row) => row.deviceId ?? "" },
+                          { header: "IP", value: (row) => row.ip ?? "" },
+                          { header: "User agent", value: (row) => row.userAgent ?? "" },
+                        ]);
+                        pushSuccess("Waiting guests exported.");
+                      } catch (err) {
+                        pushError(err instanceof Error ? err.message : "Export failed.");
+                      }
+                    }}
+                    className="inline-flex min-h-[32px] items-center rounded-lg border border-white/15 px-2.5 py-1.5 text-[10.5px] font-semibold text-silver-200 transition hover:border-white/30 hover:text-white"
+                  >
+                    Export all CSV
+                    </button>
+                  </div>
+                }
+              />
+            </section>
+          ) : null}
+
           <section className="space-y-2.5">
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => downloadCsv("silveri-businesses", visibleBusinesses, [{header:"Business",value:(r)=>r.name},{header:"Type",value:(r)=>r.type},{header:"Owner",value:(r)=>r.ownerName||""},{header:"Email",value:(r)=>r.owner?.email||""},{header:"Phone",value:(r)=>r.phone||""},{header:"Plan",value:(r)=>r.subscription?.planLabel||r.subscription?.plan||""},{header:"Status",value:(r)=>r.status},{header:"Plan status",value:(r)=>r.subscription?.status||""},{header:"Ends",value:(r)=>r.subscription?.endDate||""},{header:"QRs",value:(r)=> (r.qrs?.length||0)},{header:"Scans",value:(r)=> (r.stats?.scans||0)}])} disabled={visibleBusinesses.length===0} className="rounded-lg border border-white/15 px-2.5 py-1.5 text-[10.5px] hover:bg-white/5 disabled:opacity-40">Export CSV</button>
+                </div>
                 <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
                   {businessScope === "review"
                     ? "QR review clients"
@@ -2368,11 +2582,17 @@ export function AdminPage() {
             onRemind={(business, status) => setMailFor({ business, status })}
           />
 
+          <ScanSummaryCards summary={adminSummary} />
+
+          <ActivityFeed rows={activity} loading={!adminSummary && !dataError} error={dataError} />
+
+          <RecentScans rows={scans} />
+
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <Stat label="Positive (3–5★)" value={summary.positive} icon={Check} tone="text-emerald-400" />
-            <Stat label="Negative (1–2★)" value={summary.negative} icon={ShieldCheck} tone="text-red-400" />
-            <Stat label="Average rating" value={summary.total ? summary.average.toFixed(2) : "—"} icon={BarChart3} />
-            <Stat label="Button clicks" value={overview?.totals.clicks ?? 0} icon={ExternalLink} />
+            <Stat label="Positive (3–5★)" value={summary.positive} icon={Check} tone="text-emerald-400" loading={!overview && !dataError} error={dataError} />
+            <Stat label="Negative (1–2★)" value={summary.negative} icon={ShieldCheck} tone="text-red-400" loading={!overview && !dataError} error={dataError} />
+            <Stat label="Average rating" value={summary.total ? summary.average.toFixed(2) : "—"} icon={BarChart3} loading={!overview && !dataError} error={dataError} />
+            <Stat label="Button clicks" value={overview?.totals.clicks ?? 0} icon={ExternalLink} loading={!overview && !dataError} error={dataError} />
           </div>
 
           <section className="panel p-5">
@@ -2959,6 +3179,8 @@ export function AdminPage() {
       {view === "users-all" ? <UsersPanel token={token} restaurants={restaurants} /> : null}
 
       {view === "signups" ? <SignupsPanel token={token} /> : null}
+
+      {view === "leads" ? <LeadsPanel token={token} /> : null}
 
       {view === "reviews" ? <ReviewsPanel token={token} restaurants={restaurants} /> : null}
 

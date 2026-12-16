@@ -32,7 +32,7 @@ function readStack(): string[] {
 const benefits = [
   "Go live in minutes, not weeks",
   "No app needed for your customers",
-  "Start free, upgrade only when ready",
+  "Start now, upgrade only when ready",
 ];
 
 export function StartCTA() {

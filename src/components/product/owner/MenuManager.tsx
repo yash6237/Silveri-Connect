@@ -17,12 +17,14 @@ import {
   type MenuSection,
 } from "../../../lib/app-api";
 import { compressImage } from "../../../lib/image";
+import { useConfirm } from "../../ui/ConfirmDialog";
 
 function newId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
 export function MenuManager({ credential }: { credential: string }) {
+  const { confirm } = useConfirm();
   const [sections, setSections] = useState<MenuSection[]>([]);
   const [busy, setBusy] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -57,8 +59,9 @@ export function MenuManager({ credential }: { credential: string }) {
     setMessage("");
   };
 
-  const removeSection = (id: string) => {
-    if (!window.confirm("Remove this section and all its items?")) return;
+  const removeSection = async (id: string) => {
+    const ok = await confirm({ title: "Remove this section?", message: "This section and all its items will be removed. Save menu to apply.", confirmLabel: "Remove section", danger: true });
+    if (!ok) return;
     setSections((prev) => prev.filter((section) => section.id !== id));
     setMessage("");
   };
@@ -174,6 +177,10 @@ export function MenuManager({ credential }: { credential: string }) {
 
   return (
     <div className="space-y-3">
+      <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3">
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Demo tip — menu kaise dale</p>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) “Section” dabao (jaise Starters). 2) “Add item” me naam, price, photo daalo. 3) “Save menu” dabao. Customer ke phone me wahi menu dikhega. (Demo account me save permanent nahi hota.)</p>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11.5px] text-silver-500">
           Sections and items appear on the public menu page. Toggle an item off to hide it without

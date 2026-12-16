@@ -107,6 +107,7 @@ export type PlanOption = {
   price: number;
   active: boolean;
   order: number;
+  features?: Array<"review" | "menu" | "queue" | "rewards">;
 };
 
 export type Restaurant = {
@@ -131,7 +132,9 @@ export type Restaurant = {
   ownerName?: string;
   category?: string;
   services?: string[];
-  status?: "active" | "disabled";
+  status?: "pending" | "approved" | "rejected" | "active" | "disabled" | "expired";
+  features?: string[];
+  enabledProducts?: string[];
   subscription?: Subscription;
   geo?: { lat: number | null; lng: number | null };
   modules?: BusinessModules;
@@ -394,6 +397,10 @@ export async function copyText(text: string): Promise<boolean> {
 function ownerHeaders(credential: string): Record<string, string> {
   // Signed session tokens contain a dot; legacy access links do not.
   return credential.includes(".") ? { Authorization: `Bearer ${credential}` } : {};
+}
+
+function adminHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}` };
 }
 
 function ownerQuery(credential: string): string {
@@ -1276,7 +1283,7 @@ export async function getPublicMenu(slug: string): Promise<MenuPayload> {
 
 /**
  * Topic-filtered review drafts. `category` is the chip label ("Food",
- * "Service", …); "All" is served from the neutral pool the page already has.
+ * "Service", â€¦); "All" is served from the neutral pool the page already has.
  */
 export async function getReviewTexts(
   slug: string,
@@ -1731,4 +1738,163 @@ export function getCustomerId(): string {
   } catch {
     return "";
   }
+}
+
+export async function changeOwnerPassword(credential: string, currentPassword: string, newPassword: string): Promise<{ ok: boolean }> {
+  return api(`/owner/change-password${ownerQuery(credential)}`, {
+    method: "POST",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function listLeads(token: string): Promise<{ leads: Array<any> }> {
+  return api("/admin/leads", { headers: adminHeaders(token) });
+}
+
+export async function updateLeadStatus(token: string, id: string, patch: { status?: string; note?: string }): Promise<{ lead: any }> {
+  return api(`/admin/leads/${encodeURIComponent(id)}`, { method: "PATCH", headers: adminHeaders(token), body: JSON.stringify(patch) });
+}
+
+export async function listActivity(token: string, limit = 60): Promise<{ activity: Array<any> }> {
+  return api(`/admin/activity?limit=${limit}`, { headers: adminHeaders(token) });
+}
+
+/* ---------------------- 13-Dec aggregation endpoints --------------------- */
+
+export type AdminSummary = {
+  businesses: number;
+  statuses: Record<string, number>;
+  modules: { review: number; menu: number; queue: number };
+  qrCodes: number;
+  scans: {
+    total: number;
+    byProduct: { review: number; menu: number; queue: number };
+    firstAt: string | null;
+    lastAt: string | null;
+  };
+  ratings: Record<string, number>;
+  events: Stats;
+  leads: number;
+  newLeads: number;
+  pendingSignups: number;
+  expiringSoon: Array<{ id: string; name: string; endDate: string; daysLeft: number | null }>;
+  activityCount: number;
+};
+
+export async function getAdminSummary(
+  token: string,
+  filters: { restaurantId?: string; from?: string; to?: string } = {}
+): Promise<AdminSummary> {
+  const params = new URLSearchParams();
+  if (filters.restaurantId) params.set("restaurantId", filters.restaurantId);
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return api(`/admin/summary${query}`, { headers: adminHeaders(token) });
+}
+
+export type ScanEvent = {
+  id: string;
+  businessId: string;
+  qrId: string;
+  product: "review" | "menu" | "queue";
+  ts: number;
+  createdAt: string;
+  userAgent?: string;
+  sessionId?: string;
+  deviceId?: string;
+};
+
+export async function listAdminScans(
+  token: string,
+  params: { from?: string; to?: string; limit?: number } = {}
+): Promise<{ stats: AdminSummary["scans"]; scans: ScanEvent[] }> {
+  const query = new URLSearchParams();
+  if (params.from) query.set("from", params.from);
+  if (params.to) query.set("to", params.to);
+  if (params.limit) query.set("limit", String(params.limit));
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return api(`/admin/scans${suffix}`, { headers: adminHeaders(token) });
+}
+
+export async function listOwnerScans(
+  credential: string,
+  params: { from?: string; to?: string; limit?: number } = {}
+): Promise<{ stats: AdminSummary["scans"]; scans: ScanEvent[] }> {
+  const query = new URLSearchParams(ownerQuery(credential).replace(/^\?/, ""));
+  if (params.from) query.set("from", params.from);
+  if (params.to) query.set("to", params.to);
+  if (params.limit) query.set("limit", String(params.limit));
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return api(`/owner/scans${suffix}`, { headers: ownerHeaders(credential) });
+}
+
+export type AdminQueueRow = {
+  id: string;
+  businessId: string;
+  businessName: string;
+  token: number | null;
+  name: string;
+  phone: string;
+  partySize: number | null;
+  status: string;
+  day: string;
+  joinedAt: string;
+  joinedAtMs: number;
+  deviceId?: string;
+  ip?: string;
+  userAgent?: string;
+};
+
+export type AdminQueueResponse = {
+  from: string;
+  to: string;
+  day: string;
+  total: number;
+  page: number;
+  pageSize: number;
+  stats: { waiting: number; serving: number; done: number; skipped: number };
+  rows: AdminQueueRow[];
+};
+
+export async function getAdminQueue(
+  token: string,
+  params: { day?: string; from?: string; to?: string; page?: number; pageSize?: number; businessId?: string } = {}
+): Promise<AdminQueueResponse> {
+  const query = new URLSearchParams();
+  if (params.day) query.set("day", params.day);
+  if (params.from) query.set("from", params.from);
+  if (params.to) query.set("to", params.to);
+  if (params.businessId) query.set("businessId", params.businessId);
+  if (params.page) query.set("page", String(params.page));
+  if (params.pageSize) query.set("pageSize", String(params.pageSize)); // 10|20|50|100|500|1000
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return api(`/admin/queue${suffix}`, { headers: adminHeaders(token) });
+}
+
+export async function runExpiryJob(
+  token: string,
+  dryRun = false
+): Promise<{ ok: boolean; checked: number; expired: number; already: number; skipped: number }> {
+  return api("/admin/expire-subscriptions", {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: JSON.stringify({ dryRun }),
+  });
+}
+
+
+export async function submitLead(body: {
+  name: string;
+  email?: string;
+  phone?: string;
+  business?: string;
+  why?: string;
+  message?: string;
+  source?: string;
+  products?: string[];
+  tools?: string[];
+}): Promise<{ ok: boolean; id: string; message: string }> {
+  return api("/lead", { method: "POST", body: JSON.stringify(body) });
 }

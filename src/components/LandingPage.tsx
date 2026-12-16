@@ -39,6 +39,9 @@ function ScrollProgress() {
  * The marketing page is its own lazy chunk. QR routes never download the
  * animated orb, the landing sections or framer-motion.
  */
+// REMOVED per client 13-Dec: hide extra/non-core marketing sections behind a flag.
+const SHOW_LEGACY_MARKETING_SECTIONS = false;
+
 export function LandingPage() {
   return (
     <div className="relative min-h-screen overflow-x-hidden pb-24 md:pb-0">
@@ -54,15 +57,18 @@ export function LandingPage() {
         <Goals />
         <Products />
         <Journey />
-        <Industries />
+        {/* REMOVED per client 13-Dec: Industries section kept for later content/page. */}
+        {SHOW_LEGACY_MARKETING_SECTIONS ? <Industries /> : null}
         <WhyUs />
         <Testimonials />
-        <NFCShowcase />
+        {/* REMOVED per client 13-Dec: NFC/physical showcase hidden. */}
+        {SHOW_LEGACY_MARKETING_SECTIONS ? <NFCShowcase /> : null}
         <Pricing />
         <AboutStrip />
         <FAQ />
-        <DemoShowcase />
-        <ReviewStudio />
+        {SHOW_LEGACY_MARKETING_SECTIONS ? <DemoShowcase /> : null}
+        {/* REMOVED per client 13-Dec: extra review studio section hidden. */}
+        {SHOW_LEGACY_MARKETING_SECTIONS ? <ReviewStudio /> : null}
         <StartCTA />
       </main>
 

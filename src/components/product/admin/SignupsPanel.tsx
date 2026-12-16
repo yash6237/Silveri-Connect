@@ -20,6 +20,8 @@ import {
   type SignupRequest,
   type SignupStatus,
 } from "../../../lib/app-api";
+import { downloadCsv } from "../../../lib/csv";
+import { useConfirm } from "../../ui/ConfirmDialog";
 
 const STATUS_TABS: { id: "all" | SignupStatus; label: string }[] = [
   { id: "all", label: "All" },
@@ -68,6 +70,11 @@ export function SignupsPanel({ token }: { token: string }) {
   const [acting, setActing] = useState("");
   const [mail, setMail] = useState<{ id: string; draft: MailDraft } | null>(null);
   const [copied, setCopied] = useState("");
+  const { confirm } = useConfirm();
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -96,16 +103,41 @@ export function SignupsPanel({ token }: { token: string }) {
     const needle = query.trim().toLowerCase();
     return rows.filter((row) => {
       if (status !== "all" && row.status !== status) return false;
+      const t = new Date(row.createdAt || 0).getTime();
+      if (fromDate) {
+        const start = Date.parse(fromDate + "T00:00:00");
+        if (Number.isFinite(start) && t < start) return false;
+      }
+      if (toDate) {
+        const end = Date.parse(toDate + "T23:59:59.999");
+        if (Number.isFinite(end) && t > end) return false;
+      }
       if (!needle) return true;
       return [row.businessName, row.ownerName, row.email, row.phone, row.city]
         .join(" ")
         .toLowerCase()
         .includes(needle);
     });
-  }, [rows, status, query]);
+  }, [rows, status, query, fromDate, toDate]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [status, query, fromDate, toDate, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paged = visible.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const decide = async (row: SignupRequest, action: "approve" | "reject") => {
-    if (action === "reject" && !window.confirm(`Reject ${row.businessName}?`)) return;
+    if (action === "reject") {
+      const ok = await confirm({
+        title: "Reject this signup?",
+        message: `${row.businessName} (${row.email}) will be marked rejected. They can submit a new request later.`,
+        confirmLabel: "Reject signup",
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setActing(row.id);
     setError("");
     setNotice("");
@@ -189,6 +221,9 @@ export function SignupsPanel({ token }: { token: string }) {
             )}
             Refresh
           </button>
+          <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="min-h-[36px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white" aria-label="From date" />
+          <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="min-h-[36px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white" aria-label="To date" />
+          <button type="button" onClick={() => downloadCsv("silveri-signups", visible, [{ header: "Business", value: (r) => r.businessName },{ header: "Owner", value: (r) => r.ownerName || "" },{ header: "Email", value: (r) => r.email },{ header: "Phone", value: (r) => r.phone || "" },{ header: "City", value: (r) => r.city || "" },{ header: "Status", value: (r) => r.status },{ header: "Created", value: (r) => r.createdAt }])} disabled={visible.length === 0} className="inline-flex min-h-[36px] items-center rounded-lg border border-white/15 px-3 text-[11px] font-semibold text-silver-300 transition hover:bg-white/5 disabled:opacity-40">Export CSV</button>
         </div>
       </div>
 
@@ -224,7 +259,23 @@ export function SignupsPanel({ token }: { token: string }) {
         </p>
       ) : null}
 
-      <div className="overflow-x-auto rounded-2xl border border-white/10 bg-ink-900/40 p-2">
+      <div className="space-y-2">
+        {visible.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-silver-500">
+            <span>Showing {paged.length} of {visible.length} filtered ({rows.length} total)</span>
+            <div className="flex items-center gap-2">
+              <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="rounded border border-white/10 bg-ink-950/70 px-2 py-1 text-white">
+                <option value={10}>10 / page</option>
+                <option value={20}>20 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+              <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="rounded border border-white/10 px-2 py-1 disabled:opacity-40">Prev</button>
+              <span>Page {safePage} / {totalPages}</span>
+              <button type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="rounded border border-white/10 px-2 py-1 disabled:opacity-40">Next</button>
+            </div>
+          </div>
+        ) : null}
+        <div className="overflow-x-auto rounded-2xl border border-white/10 bg-ink-900/40 p-2">
         <table className="w-full min-w-[900px] border-separate border-spacing-y-1 px-1 text-left">
           <thead>
             <tr className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">
@@ -237,14 +288,14 @@ export function SignupsPanel({ token }: { token: string }) {
             </tr>
           </thead>
           <tbody>
-            {visible.length === 0 ? (
+            {paged.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-2 py-8 text-center text-[12px] text-silver-500">
-                  {busy ? "Loading…" : "No signup requests here yet."}
+                  {busy ? "Loading..." : "No signup requests here yet."}
                 </td>
               </tr>
             ) : (
-              visible.map((row) => (
+              paged.map((row) => (
                 <tr key={row.id} className="rounded-lg bg-ink-950/50 text-[11px] text-silver-300">
                   <td className="rounded-l-lg px-2 py-2">
                     <p className="font-semibold text-white">{row.businessName}</p>
@@ -322,6 +373,7 @@ export function SignupsPanel({ token }: { token: string }) {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {mail ? (

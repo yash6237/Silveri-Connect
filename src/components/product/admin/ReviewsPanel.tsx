@@ -19,18 +19,17 @@ import {
 import {
   createReviewCategory,
   deleteReviewCategory,
-  getAdminEntries,
   listAdminReviews,
   listReviewCategories,
   updateReviewCategory,
   type AdminReviewList,
   type AdminReviewRow,
-  type RecentEvent,
   type Restaurant,
   type ReviewCategory,
   type ReviewParams,
 } from "../../../lib/app-api";
-import { EntriesTable } from "./EntriesTable";
+import { downloadCsv } from "../../../lib/csv";
+import { useConfirm } from "../../ui/ConfirmDialog";
 
 type CategoryType = "restaurant" | "salon" | "shop";
 
@@ -101,7 +100,7 @@ export function ReviewsPanel({
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [tab, setTab] = useState<"reviews" | "categories" | "history">("reviews");
+  const [tab, setTab] = useState<"reviews" | "categories">("reviews");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -154,7 +153,6 @@ export function ReviewsPanel({
           [
             { id: "reviews", label: "Reviews" },
             { id: "categories", label: "Review categories" },
-            { id: "history", label: "History" },
           ] as const
         ).map((item) => (
           <button
@@ -340,6 +338,26 @@ export function ReviewsPanel({
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv("silveri-reviews", rows, [
+                { header: "When", value: (r) => r.ts },
+                { header: "Business", value: (r) => r.businessName },
+                { header: "Customer", value: (r) => r.customerName || "" },
+                { header: "Phone", value: (r) => r.customerPhone || "" },
+                { header: "Rating", value: (r) => r.rating || "" },
+                { header: "Type", value: (r) => r.type },
+                { header: "Category", value: (r) => r.category || "" },
+                { header: "Review", value: (r) => r.review || "" },
+                { header: "Posted", value: (r) => (r.posted ? "yes" : "no") },
+              ])
+            }
+            disabled={rows.length === 0}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white disabled:opacity-40"
+          >
+            Export CSV
+          </button>
           <button
             type="button"
             onClick={() => void load()}
@@ -534,7 +552,6 @@ export function ReviewsPanel({
 
       {tab === "categories" ? <CategoryManager token={token} /> : null}
 
-      {tab === "history" ? <HistoryPanel token={token} restaurants={restaurants} /> : null}
 
       {detail ? <ReviewDetail row={detail} onClose={() => setDetail(null)} /> : null}
     </div>
@@ -545,105 +562,6 @@ export function ReviewsPanel({
  * History = every tracked action (QR scan, review click, queue join) with date
  * filters, so "kab scan hua, kitne scan hue" is answerable from Reviews itself.
  */
-function HistoryPanel({ token, restaurants }: { token: string; restaurants: Restaurant[] }) {
-  const [entries, setEntries] = useState<RecentEvent[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [businessId, setBusinessId] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-
-  useEffect(() => {
-    if (!token) return;
-    let alive = true;
-    (async () => {
-      setLoading(true);
-      setError("");
-      try {
-        const list = await getAdminEntries(token, {
-          restaurantId: businessId || undefined,
-          from: from || undefined,
-          to: to || undefined,
-          limit: 300,
-        });
-        if (alive) setEntries(list);
-      } catch (err) {
-        if (alive) setError(err instanceof Error ? err.message : "Could not load history.");
-      } finally {
-        if (alive) setLoading(false);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [token, businessId, from, to]);
-
-  return (
-    <section className="panel p-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-            Scan &amp; action history
-          </h2>
-          <p className="mt-0.5 text-[11px] text-silver-500">
-            Kab scan hua, kitne scan hue, review click aur queue joins - sab yahan.
-          </p>
-        </div>
-        <span className="text-[10.5px] text-silver-600">{loading ? "Loading…" : `${entries.length} rows`}</span>
-      </div>
-
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
-        <label className="block">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">Business</span>
-          <select
-            value={businessId}
-            onChange={(event) => setBusinessId(event.target.value)}
-            className="mt-1 min-h-[36px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="">All businesses</option>
-            {restaurants.map((rest) => (
-              <option key={rest.id} value={rest.id}>
-                {rest.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">From</span>
-          <input
-            type="date"
-            value={from}
-            onChange={(event) => setFrom(event.target.value)}
-            className="mt-1 min-h-[36px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
-          />
-        </label>
-        <label className="block">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">To</span>
-          <input
-            type="date"
-            value={to}
-            onChange={(event) => setTo(event.target.value)}
-            className="mt-1 min-h-[36px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
-          />
-        </label>
-      </div>
-
-      {error ? <p className="mt-3 text-[11.5px] text-red-300">{error}</p> : null}
-
-      <div className="mt-3">
-        {loading ? (
-          <div className="flex items-center gap-2 py-6 text-[12px] text-silver-400">
-            <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
-            History load ho rahi hai…
-          </div>
-        ) : (
-          <EntriesTable entries={entries} businesses={restaurants} />
-        )}
-      </div>
-    </section>
-  );
-}
-
 function ReviewDetail({ row, onClose }: { row: AdminReviewRow; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 p-3 backdrop-blur-sm" role="dialog" aria-modal="true">
@@ -713,6 +631,7 @@ function ReviewDetail({ row, onClose }: { row: AdminReviewRow; onClose: () => vo
 }
 
 function CategoryManager({ token }: { token: string }) {
+  const { confirm } = useConfirm();
   const [type, setType] = useState<CategoryType>("restaurant");
   const [items, setItems] = useState<ReviewCategory[]>([]);
   const [loading, setLoading] = useState(false);
@@ -800,7 +719,13 @@ function CategoryManager({ token }: { token: string }) {
   };
 
   const remove = async (item: ReviewCategory) => {
-    if (!window.confirm(`Delete "${item.label}"? Guests will no longer see it.`)) return;
+    const ok = await confirm({
+      title: "Delete this category?",
+      message: `"${item.label}" will be removed from guest choices. Existing review records stay safe.`,
+      confirmLabel: "Delete category",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(item.id);
     setError("");
     try {

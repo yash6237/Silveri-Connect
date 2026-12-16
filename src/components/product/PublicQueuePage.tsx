@@ -87,6 +87,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
   const [otpChannel, setOtpChannel] = useState("");
   const [sendingOtp, setSendingOtp] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [joining, setJoining] = useState(false);
   const [entryId, setEntryId] = useState(() => readEntryId(slug));
   const [notified, setNotified] = useState(false);
@@ -271,7 +272,12 @@ export function PublicQueuePage({ slug }: { slug: string }) {
 
   const leave = async () => {
     if (!entryId) return;
-    if (!window.confirm("Leave the queue? Your token will be cancelled.")) return;
+    setConfirmLeaveOpen(true);
+  };
+
+  const leaveConfirmed = async () => {
+    if (!entryId) return;
+    setConfirmLeaveOpen(false);
     setLeaving(true);
     setError("");
     try {
@@ -688,6 +694,44 @@ export function PublicQueuePage({ slug }: { slug: string }) {
           </a>
         </div>
       </div>
+      {confirmLeaveOpen ? (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4"
+          role="presentation"
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-white/10 bg-ink-900 p-5 shadow-2xl"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="leave-queue-title"
+            aria-describedby="leave-queue-message"
+          >
+            <h2 id="leave-queue-title" className="font-display text-lg font-semibold text-white">
+              Leave the queue?
+            </h2>
+            <p id="leave-queue-message" className="mt-1 text-[12px] text-silver-300">
+              Your token will be cancelled. You can join again with a new token.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmLeaveOpen(false)}
+                className="rounded-lg border border-white/15 px-3 py-2 text-[12px] font-semibold text-silver-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              >
+                Stay
+              </button>
+              <button
+                type="button"
+                onClick={() => void leaveConfirmed()}
+                className="rounded-lg bg-red-500 px-3 py-2 text-[12px] font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              >
+                Leave queue
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </ProductShell>
   );
 }

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  Activity,
   ArrowUpRight,
   Bell,
   CheckCircle2,
@@ -20,73 +19,112 @@ type Health = {
   service?: string;
 };
 
-type DemoCard = {
+type DemoFlow = {
   title: string;
-  href: string;
   icon: typeof QrCode;
-  body: string;
   tag: string;
-  demo: boolean;
-  featured?: boolean;
+  customer: { body: string; href: string; cta: string };
+  owner: { body: string; href: string; cta: string };
+  steps: string[];
 };
 
-const DEMOS: DemoCard[] = [
+const FLOWS: DemoFlow[] = [
   {
-    title: "Multi-store chain",
-    href: "/b/silveri-demo-kitchen",
-    icon: Store,
-    body: "One brand, three outlets. Open the finder, pick an outlet and every link keeps its own store code — the page always shows which store you are on.",
-    tag: "3 outlets · 1 brand",
-    demo: false,
-    featured: true,
-  },
-  {
-    title: "QR reviews",
-    href: "/review/silveri-demo?qr=demo",
+    title: "AI Review (QR review)",
     icon: QrCode,
-    body: "1–2★ keeps the feedback private, 3–5★ hands over a ready-to-edit draft and the Google button.",
-    tag: "No login needed",
-    demo: true,
+    tag: "Product 1",
+    customer: {
+      body: "Customer QR scan karta hai, rating deta hai, ready draft milta hai — Google pe post.",
+      href: "/review/silveri-demo?qr=demo",
+      cta: "Customer view dekho",
+    },
+    owner: {
+      body: "Owner console me review texts, ratings aur feedback dekhta/manage karta hai.",
+      href: "/owner/login",
+      cta: "Owner view dekho",
+    },
+    steps: [
+      "Customer side: rating choose karo (1–5).",
+      "3–5★ pe draft edit karo aur Google button dabao; 1–2★ pe private feedback jaata hai.",
+      "Owner side: login karke Reviews/Customers me wahi data dekho.",
+    ],
   },
   {
-    title: "Digital menu",
-    href: "/menu/silveri-demo",
+    title: "Digital QR Menu",
     icon: UtensilsCrossed,
-    body: "A customer scans one QR and gets a clean mobile menu. Owners edit sections, items and photos.",
-    tag: "No login needed",
-    demo: true,
+    tag: "Product 2",
+    customer: {
+      body: "Customer QR scan karke mobile menu dekhta hai — no app.",
+      href: "/menu/silveri-demo",
+      cta: "Customer menu dekho",
+    },
+    owner: {
+      body: "Owner Menu Manager me section/item add karta hai, price/photo dalta hai, Save karta hai.",
+      href: "/owner/login",
+      cta: "Menu kaise dale (owner)",
+    },
+    steps: [
+      "Owner login → Digital Menu tab.",
+      "“Add section” dabao, phir “Add item” me naam/price/photo daalo.",
+      "Save menu dabao — customer link pe turant dikhega.",
+    ],
   },
   {
-    title: "Queue with OTP",
-    href: "/queue/silveri-demo",
+    title: "Digital Rewards",
+    icon: Store,
+    tag: "Product 3",
+    customer: {
+      body: "Customer repeat visit pe reward/stamp collect karta hai (demo).",
+      href: "/review/silveri-demo?qr=demo",
+      cta: "Demo flow dekho",
+    },
+    owner: {
+      body: "Admin/owner side me reward setup aur customer visits ka record (demo setup).",
+      href: "/admin",
+      cta: "Admin view dekho",
+    },
+    steps: [
+      "Admin login → business/plan me Rewards enable.",
+      "Owner apne regular customers ko reward offer karta hai.",
+      "Demo me ye sample flow hai — real stamp data next config me connect hota hai.",
+    ],
+  },
+  {
+    title: "Waiting Queue",
     icon: Users,
-    body: "Verify the number, get a token, watch the live position. In demo mode the code appears on screen.",
-    tag: "Code shown on screen",
-    demo: true,
+    tag: "Product 4",
+    customer: {
+      body: "Customer QR scan karke number verify karta hai, token milta hai, live position dikhti hai.",
+      href: "/queue/silveri-demo",
+      cta: "Customer queue dekho",
+    },
+    owner: {
+      body: "Owner/Staff console se Next/Done/Skip karte hain — customer screen auto update hoti hai.",
+      href: "/owner/login",
+      cta: "Queue manage karo (owner)",
+    },
+    steps: [
+      "Customer side: naam/number daalo, demo code screen pe dikhega, token lo.",
+      "Owner login → Waiting Queue tab → Next/Done/Skip.",
+      "Customer page pe position live badlegi.",
+    ],
+  },
+];
+
+const CONSOLES = [
+  {
+    title: "Owner console (client)",
+    href: "/owner/login",
+    icon: LayoutDashboard,
+    body: "Business owner ka dashboard: reviews, menu, queue, customers, profile. Demo login: demo@silveri.menu / silveri123",
+    tag: "demo@silveri.menu",
   },
   {
     title: "Admin console",
     href: "/admin",
     icon: ShieldCheck,
-    body: "Every business, analytics events, review texts and a QR per purpose — one control room.",
-    tag: "Password protected",
-    demo: false,
-  },
-  {
-    title: "Owner console",
-    href: "/owner/login",
-    icon: LayoutDashboard,
-    body: "A scoped dashboard for one business: overview, texts, menu manager and the queue.",
-    tag: "Email + password",
-    demo: false,
-  },
-  {
-    title: "Health endpoint",
-    href: "/api/health",
-    icon: Activity,
-    body: "The raw JSON behind the status strip below — just an ok flag now; storage and channel details stay behind the admin login.",
-    tag: "JSON",
-    demo: false,
+    body: "Super admin: saare businesses, plans, signups, reviews, users, QR. Admin password aapke paas hai (demo/local me 1234).",
+    tag: "Admin demo",
   },
 ];
 
@@ -132,17 +170,18 @@ export function DemoHubPage() {
   }, []);
 
   return (
-    <ProductShell maxWidth="max-w-4xl" label="Live demo">
+    <ProductShell maxWidth="max-w-5xl" label="Live demo">
       <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-6">
         <p className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/[0.08] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-300">
-          <QrCode className="h-3 w-3" aria-hidden="true" /> Live demo
+          <QrCode className="h-3 w-3" aria-hidden="true" /> Live demo — client ko dikhane ke liye
         </p>
         <h1 className="mt-3 text-[24px] font-semibold leading-tight tracking-tight text-white sm:text-[30px]">
-          Try every flow — no setup needed.
+          Har product ka demo — customer view bhi, owner/admin view bhi.
         </h1>
-        <p className="mt-2 max-w-2xl text-[12.5px] leading-relaxed text-silver-400">
-          Every card opens a real flow. Anything you do on a demo business is not saved — no
-          analytics, no feedback, no token. The admin and owner consoles ask for their own login.
+        <p className="mt-2 max-w-3xl text-[12.5px] leading-relaxed text-silver-400">
+          Neeche har card me 2 button hain: <span className="text-silver-200">Customer jaisa dikhega</span> aur{" "}
+          <span className="text-silver-200">Owner/Admin kaise karega</span>. Demo data sample hai — real
+          data save nahi hota. Is page ko screen-share karke step-by-step samjhao.
         </p>
 
         <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -161,45 +200,67 @@ export function DemoHubPage() {
         </div>
       </div>
 
+      <div className="mt-6 grid gap-3 lg:grid-cols-2">
+        {FLOWS.map((flow) => {
+          const Icon = flow.icon;
+          return (
+            <section key={flow.title} className="rounded-2xl border border-white/[0.08] bg-ink-900/70 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-amber-300">
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-amber-300">{flow.tag}</p>
+                    <h2 className="text-[14px] font-semibold text-white">{flow.title}</h2>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">Customer ko aisa dikhega</p>
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-silver-400">{flow.customer.body}</p>
+                  <a href={flow.customer.href} className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-2 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400">
+                    {flow.customer.cta} <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">Owner/Admin kaise karega</p>
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-silver-400">{flow.owner.body}</p>
+                  <a href={flow.owner.href} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] font-semibold text-silver-200 transition hover:border-amber-500/30 hover:text-amber-300">
+                    {flow.owner.cta} <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+
+              <div className="mt-3 rounded-xl border border-dashed border-white/10 px-3 py-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">Explain kaise karo (steps)</p>
+                <ol className="mt-2 space-y-1.5">
+                  {flow.steps.map((step, i) => (
+                    <li key={step} className="flex gap-2 text-[11.5px] leading-relaxed text-silver-400">
+                      <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-amber-500/15 text-[9px] font-bold text-amber-300">{i + 1}</span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
       <div className="mt-6 grid gap-3 sm:grid-cols-2">
-        {DEMOS.map((demo) => (
-          <a
-            key={demo.title}
-            href={demo.href}
-            target={demo.href.startsWith("/api/") ? "_blank" : undefined}
-            rel={demo.href.startsWith("/api/") ? "noopener noreferrer" : undefined}
-            className={`group flex flex-col rounded-2xl border p-4 transition ${
-              demo.featured
-                ? "border-amber-500/50 bg-amber-500/[0.06] ring-1 ring-amber-500/20 hover:border-amber-500/70 hover:bg-amber-500/[0.09]"
-                : "border-white/[0.08] bg-ink-900/70 hover:border-amber-500/30 hover:bg-ink-900"
-            }`}
-          >
+        {CONSOLES.map((item) => (
+          <a key={item.title} href={item.href} className="group rounded-2xl border border-white/[0.08] bg-ink-900/70 p-4 transition hover:border-amber-500/30">
             <div className="flex items-start justify-between gap-3">
               <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-amber-300">
-                <demo.icon className="h-4 w-4" aria-hidden="true" />
+                <item.icon className="h-4 w-4" aria-hidden="true" />
               </span>
-              <div className="flex items-center gap-1.5">
-                {demo.featured ? (
-                  <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-ink-950">
-                    Start here
-                  </span>
-                ) : null}
-                {demo.demo ? (
-                  <span className="rounded-full border border-amber-500/25 bg-amber-500/[0.08] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-amber-300">
-                    Demo
-                  </span>
-                ) : null}
-                <ArrowUpRight
-                  className="h-4 w-4 text-silver-600 transition group-hover:text-amber-300"
-                  aria-hidden="true"
-                />
-              </div>
+              <span className="rounded-md border border-white/10 bg-white/[0.02] px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">{item.tag}</span>
             </div>
-            <h2 className="mt-3 text-[14px] font-semibold text-white">{demo.title}</h2>
-            <p className="mt-1 flex-1 text-[12px] leading-relaxed text-silver-400">{demo.body}</p>
-            <span className="mt-3 inline-flex w-fit rounded-md border border-white/10 bg-white/[0.02] px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-              {demo.tag}
-            </span>
+            <h2 className="mt-3 text-[14px] font-semibold text-white">{item.title}</h2>
+            <p className="mt-1 text-[12px] leading-relaxed text-silver-400">{item.body}</p>
           </a>
         ))}
       </div>

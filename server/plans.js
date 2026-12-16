@@ -44,6 +44,10 @@ function normalizePlan(raw, index) {
   const id = slugId(raw?.id || label) || `plan-${index + 1}`;
   const months = Math.round(Number(raw?.months));
   const price = Math.round(Number(raw?.price));
+  const allowed = ["review","menu","queue","rewards"];
+  const features = Array.isArray(raw?.features)
+    ? Array.from(new Set(raw.features.map((v)=>slugId(v)).filter((v)=>allowed.includes(v))))
+    : null;
   return {
     id,
     label,
@@ -51,6 +55,7 @@ function normalizePlan(raw, index) {
     price: Number.isFinite(price) ? Math.min(10000000, Math.max(0, price)) : 0,
     active: raw?.active !== false,
     order: Number.isFinite(Number(raw?.order)) ? Number(raw.order) : index,
+    features,
   };
 }
 

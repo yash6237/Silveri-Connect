@@ -265,13 +265,30 @@ export function buildVisitorProfiles(
   return rows.sort((a, b) => b.lastSeenMs - a.lastSeenMs);
 }
 
+function inDateRange(ts, from, to) {
+  const n = Number(ts || 0);
+  if (!Number.isFinite(n) || n <= 0) return false;
+  if (from) {
+    const start = Date.parse(`${from}T00:00:00`);
+    if (Number.isFinite(start) && n < start) return false;
+  }
+  if (to) {
+    const end = Date.parse(`${to}T23:59:59.999`);
+    if (Number.isFinite(end) && n > end) return false;
+  }
+  return true;
+}
+
 export function filterVisitors(rows, query = {}) {
   const search = String(query.search || "").trim().toLowerCase();
   const source = String(query.source || "all");
   const reviewed = String(query.reviewed || "all");
   const posted = String(query.posted || "all");
+  const from = String(query.from || "").slice(0, 10);
+  const to = String(query.to || "").slice(0, 10);
 
   return rows.filter((row) => {
+    if ((from || to) && !inDateRange(row.lastSeenMs, from, to)) return false;
     if (source === "qr" && row.sources.qr === 0) return false;
     if (source === "direct" && row.sources.direct === 0) return false;
     if (reviewed === "yes" && row.reviews === 0) return false;
