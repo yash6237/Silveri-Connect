@@ -38,6 +38,7 @@ import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 import { QueueConsole } from "./owner/QueueConsole";
 import { HistoryPanel } from "./owner/HistoryPanel";
 import { OwnerCategoriesPanel } from "./owner/OwnerCategoriesPanel";
+import { OwnerPlanPanel } from "./owner/OwnerPlanPanel";
 import { ConfirmProvider } from "../ui/ConfirmDialog";
 import { ToastProvider } from "../ui/Toast";
 import { StatCard } from "../ui/StatCard";
@@ -51,14 +52,29 @@ const EVENT_LABEL: Record<string, string> = {
   order: "Menu order",
 };
 
-type Tab = "overview" | "texts" | "menu" | "queue" | "customers" | "history" | "profile";
+type Tab =
+  | "overview"
+  | "my-plan"
+  | "texts"
+  | "texts-categories"
+  | "menu"
+  | "menu-activity"
+  | "queue"
+  | "queue-activity"
+  | "customers"
+  | "history"
+  | "profile";
 type ReviewSubtab = "texts" | "categories";
 
 const SECTION_LABEL: Record<Tab, string> = {
   overview: "Dashboard",
-  texts: "Reviews",
+  "my-plan": "My plan",
+  texts: "Review texts",
+  "texts-categories": "Review categories",
   menu: "Digital Menu",
+  "menu-activity": "Menu activity",
   queue: "Waiting Queue",
+  "queue-activity": "Queue activity",
   customers: "Customers",
   history: "History",
   profile: "My Profile",
@@ -104,7 +120,9 @@ export function OwnerPage({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
-  const [reviewSubtab, setReviewSubtab] = useState<ReviewSubtab>("texts");
+  // Review texts/categories are sidebar child tabs, so the active tab is the
+  // single source of truth instead of a second local state.
+  const reviewSubtab: ReviewSubtab = tab === "texts-categories" ? "categories" : "texts";
   const [filters, setFilters] = useState({ from: "", to: "" });
   const [applied, setApplied] = useState({ from: "", to: "" });
   const [renewBusy, setRenewBusy] = useState(false);
@@ -303,13 +321,17 @@ export function OwnerPage({ token }: { token: string }) {
   const featureAllowed = (key: "review" | "menu" | "queue") =>
     modules[key] && (features.length === 0 || features.includes(key));
   const activeTabAllowed =
-    tab === "overview" || tab === "customers" || tab === "history" || tab === "profile"
+    tab === "overview" ||
+    tab === "my-plan" ||
+    tab === "customers" ||
+    tab === "history" ||
+    tab === "profile"
       ? true
-      : tab === "texts"
+      : tab === "texts" || tab === "texts-categories"
         ? featureAllowed("review")
-        : tab === "menu"
+        : tab === "menu" || tab === "menu-activity"
           ? featureAllowed("menu")
-          : tab === "queue"
+          : tab === "queue" || tab === "queue-activity"
             ? featureAllowed("queue")
             : true;
   const events = (restaurant.recent ?? []).slice(0, 12);
@@ -323,16 +345,57 @@ export function OwnerPage({ token }: { token: string }) {
   const ownerNav: ConsoleNavGroup[] = [
     {
       label: "Overview",
-      items: [{ id: "overview", label: "Dashboard", icon: BarChart3 }],
+      items: [
+        {
+          id: "overview",
+          label: "Dashboard",
+          icon: BarChart3,
+          children: [{ id: "my-plan", label: "My plan" }],
+        },
+      ],
     },
     {
       label: "My business",
       items: [
         ...(modules.review
-          ? [{ id: "texts", label: `QR Review texts (${textsCount})`, icon: MessageSquare }]
+          ? [
+              {
+                id: "texts",
+                label: `QR Review texts (${textsCount})`,
+                icon: MessageSquare,
+                children: [
+                  { id: "texts", label: "Review texts" },
+                  { id: "texts-categories", label: "Categories" },
+                ],
+              },
+            ]
           : []),
-        ...(modules.menu ? [{ id: "menu", label: "Digital Menu", icon: UtensilsCrossed }] : []),
-        ...(modules.queue ? [{ id: "queue", label: "Waiting Queue", icon: Scissors }] : []),
+        ...(modules.menu
+          ? [
+              {
+                id: "menu",
+                label: "Digital Menu",
+                icon: UtensilsCrossed,
+                children: [
+                  { id: "menu", label: "Menu editor" },
+                  { id: "menu-activity", label: "Activity log" },
+                ],
+              },
+            ]
+          : []),
+        ...(modules.queue
+          ? [
+              {
+                id: "queue",
+                label: "Waiting Queue",
+                icon: Scissors,
+                children: [
+                  { id: "queue", label: "Queue console" },
+                  { id: "queue-activity", label: "Activity log" },
+                ],
+              },
+            ]
+          : []),
         { id: "customers", label: "Customers", icon: Users },
         { id: "profile", label: "My Profile", icon: Building2 },
       ],
@@ -685,7 +748,9 @@ export function OwnerPage({ token }: { token: string }) {
           restaurant={restaurant}
           onSaved={(next) => setRestaurant(next)}
         />
-      ) : tab === "texts" ? (
+      ) : tab === "my-plan" ? (
+        <OwnerPlanPanel restaurant={restaurant} />
+      ) : tab === "texts" || tab === "texts-categories" ? (
         <div className="mt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div
@@ -699,7 +764,7 @@ export function OwnerPage({ token }: { token: string }) {
                   type="button"
                   role="tab"
                   aria-selected={reviewSubtab === option}
-                  onClick={() => setReviewSubtab(option)}
+                  onClick={() => setTab(option === "texts" ? "texts" : "texts-categories")}
                   className={clsx(
                     "min-h-[32px] rounded-lg px-3 text-[11.5px] font-semibold transition",
                     reviewSubtab === option
@@ -732,11 +797,15 @@ export function OwnerPage({ token }: { token: string }) {
           )}
         </div>
       ) : tab === "history" ? (
-        <HistoryPanel credential={credential} modules={modules} />
+        <HistoryPanel key="history" credential={credential} modules={modules} />
       ) : tab === "menu" ? (
         <div className="mt-4">
           <MenuManager credential={credential} />
         </div>
+      ) : tab === "menu-activity" ? (
+        <HistoryPanel key="menu-activity" credential={credential} modules={modules} kindFilter="menu" />
+      ) : tab === "queue-activity" ? (
+        <HistoryPanel key="queue-activity" credential={credential} modules={modules} kindFilter="queue" />
       ) : (
         <div className="mt-4">
           <QueueConsole credential={credential} />

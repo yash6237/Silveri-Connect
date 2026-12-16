@@ -13,6 +13,8 @@ import { listOwnerActivity, listOwnerScans } from "../../../lib/app-api";
 type Props = {
   credential: string;
   modules: { review?: boolean; menu?: boolean; queue?: boolean };
+  /** Locks the panel to one product for a child tab (e.g. Menu → Activity). */
+  kindFilter?: Kind;
 };
 
 type ActivityRow = {
@@ -71,11 +73,11 @@ function kindFrom(type: string): Kind {
   return type.startsWith("queue_") ? "queue" : type.startsWith("menu_") ? "menu" : "scan";
 }
 
-export function HistoryPanel({ credential, modules }: Props) {
+export function HistoryPanel({ credential, modules, kindFilter }: Props) {
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
-  const [kind, setKind] = useState<"all" | Kind>("all");
+  const [kind, setKind] = useState<"all" | Kind>(kindFilter ?? "all");
   const [dates, setDates] = useState({ from: "", to: "" });
   const [applied, setApplied] = useState({ from: "", to: "" });
 
@@ -139,11 +141,13 @@ export function HistoryPanel({ credential, modules }: Props) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-300">
-              <History className="h-4 w-4 text-amber-400" aria-hidden="true" /> Activity history
+              <History className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              {kindFilter ? `${KIND_LABEL[kindFilter]} activity` : "Activity history"}
             </h2>
             <p className="mt-1 text-[11.5px] leading-relaxed text-silver-500">
-              Scans show when and which QR was used. Queue and menu entries are recorded when
-              something changes. Only this business is shown.
+              {kindFilter
+                ? `Only ${KIND_LABEL[kindFilter].toLowerCase()} events for this business are shown.`
+                : "Scans show when and which QR was used. Queue and menu entries are recorded when something changes. Only this business is shown."}
             </p>
           </div>
           <button
@@ -166,27 +170,29 @@ export function HistoryPanel({ credential, modules }: Props) {
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <div
-            role="tablist"
-            aria-label="History type"
-            className="inline-flex flex-wrap gap-1 rounded-xl border border-white/10 bg-white/[0.02] p-1"
-          >
-            {(["all", "scan", "queue", "menu"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                role="tab"
-                aria-selected={kind === option}
-                onClick={() => setKind(option)}
-                className={clsx(
-                  "min-h-[30px] rounded-lg px-2.5 text-[11px] font-semibold capitalize transition",
-                  kind === option ? "bg-white text-black" : "text-silver-400 hover:text-white"
-                )}
-              >
-                {option === "all" ? "All" : KIND_LABEL[option]}
-              </button>
-            ))}
-          </div>
+          {kindFilter ? null : (
+            <div
+              role="tablist"
+              aria-label="History type"
+              className="inline-flex flex-wrap gap-1 rounded-xl border border-white/10 bg-white/[0.02] p-1"
+            >
+              {(["all", "scan", "queue", "menu"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="tab"
+                  aria-selected={kind === option}
+                  onClick={() => setKind(option)}
+                  className={clsx(
+                    "min-h-[30px] rounded-lg px-2.5 text-[11px] font-semibold capitalize transition",
+                    kind === option ? "bg-white text-black" : "text-silver-400 hover:text-white"
+                  )}
+                >
+                  {option === "all" ? "All" : KIND_LABEL[option]}
+                </button>
+              ))}
+            </div>
+          )}
           <label className="block">
             <span className="sr-only">From date</span>
             <input

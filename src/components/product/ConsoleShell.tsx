@@ -14,10 +14,17 @@ import clsx from "clsx";
  * `data-theme`. The palette override lives in `index.css` under
  * `.console-shell[data-theme="light"]`, so public pages stay untouched.
  */
+export type ConsoleNavChild = {
+  id: string;
+  label: string;
+};
+
 export type ConsoleNavItem = {
   id: string;
   label: string;
   icon: ComponentType<{ className?: string }>;
+  /** Nested child tabs, shown indented under the parent section. */
+  children?: ConsoleNavChild[];
 };
 
 export type ConsoleNavGroup = {
@@ -113,6 +120,7 @@ export function ConsoleShell({
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = item.id === active;
+                const childActive = item.children?.some((child) => child.id === active) ?? false;
                 return (
                   <li key={item.id}>
                     <button
@@ -121,7 +129,7 @@ export function ConsoleShell({
                       aria-current={isActive ? "page" : undefined}
                       className={clsx(
                         "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium transition",
-                        isActive
+                        isActive || childActive
                           ? "bg-white text-black"
                           : "text-neutral-400 hover:bg-white/5 hover:text-white"
                       )}
@@ -129,6 +137,33 @@ export function ConsoleShell({
                       <Icon className="h-4 w-4 shrink-0" />
                       <span className="truncate">{item.label}</span>
                     </button>
+                    {item.children?.length ? (
+                      <ul
+                        aria-label={`${item.label} sections`}
+                        className="ml-3 mt-1 space-y-0.5 border-l border-white/10 pl-2"
+                      >
+                        {item.children.map((child) => {
+                          const childIsActive = child.id === active;
+                          return (
+                            <li key={child.id}>
+                              <button
+                                type="button"
+                                onClick={() => onNavigate(child.id)}
+                                aria-current={childIsActive ? "page" : undefined}
+                                className={clsx(
+                                  "flex w-full items-center rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium transition",
+                                  childIsActive
+                                    ? "bg-white/15 text-white"
+                                    : "text-neutral-500 hover:bg-white/5 hover:text-white"
+                                )}
+                              >
+                                <span className="truncate">{child.label}</span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
                   </li>
                 );
               })}

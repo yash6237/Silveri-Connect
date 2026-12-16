@@ -78,6 +78,7 @@ import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 import { UsersPanel } from "./admin/UsersPanel";
 import { SignupsPanel } from "./admin/SignupsPanel";
 import { ReviewsPanel } from "./admin/ReviewsPanel";
+import { ModuleActivityPanel } from "./admin/ModuleActivityPanel";
 import { ClientProfilePanel } from "./admin/ClientProfilePanel";
 import { LeadsPanel } from "./admin/LeadsPanel";
 import { downloadCsv } from "../../lib/csv";
@@ -96,13 +97,17 @@ type AdminView =
   | "business-all"
   | "business-add"
   | "business-queue"
+  | "business-queue-activity"
   | "business-review"
   | "business-menu"
+  | "business-menu-activity"
   | "users-all"
   | "signups"
   | "leads"
   | "reviews"
+  | "reviews-categories"
   | "plans"
+  | "plans-editable"
   | "client-profile"
   | "my-profile"
   | "settings";
@@ -127,6 +132,10 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
     title: "Waiting Queue Businesses",
     subtitle: "Clients using the walk-in waiting queue.",
   },
+  "business-queue-activity": {
+    title: "Queue activity",
+    subtitle: "Queue joins, token calls and resets across every business.",
+  },
   "business-review": {
     title: "QR Review Businesses",
     subtitle: "Clients collecting Google reviews through QR.",
@@ -134,6 +143,10 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   "business-menu": {
     title: "Digital Menu Businesses",
     subtitle: "Clients running a digital menu.",
+  },
+  "business-menu-activity": {
+    title: "Menu activity",
+    subtitle: "Menu publishes and image uploads across every business.",
   },
   "users-all": {
     title: "All Users",
@@ -151,9 +164,17 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
     title: "Reviews",
     subtitle: "Ratings, review text and Google posting across businesses.",
   },
+  "reviews-categories": {
+    title: "Review categories",
+    subtitle: "Chips guests can pick on the public review page, per business type.",
+  },
   plans: {
     title: "Plans & Subscriptions",
     subtitle: "Plan catalogue, active subscriptions and renewals.",
+  },
+  "plans-editable": {
+    title: "Editable plan",
+    subtitle: "Change live plan, amount, dates or status, including linked businesses.",
   },
   "client-profile": {
     title: "Client Profile",
@@ -1212,9 +1233,25 @@ function AdminConsole() {
       items: [
         { id: "business-all", label: "All Business", icon: Store },
         { id: "business-add", label: "Add Business", icon: PlusCircle },
-        { id: "business-queue", label: "Waiting Queue", icon: ListOrdered },
+        {
+          id: "business-queue",
+          label: "Waiting Queue",
+          icon: ListOrdered,
+          children: [
+            { id: "business-queue", label: "Businesses" },
+            { id: "business-queue-activity", label: "Activity log" },
+          ],
+        },
         { id: "business-review", label: "QR Review", icon: QrCode },
-        { id: "business-menu", label: "Digital Menu", icon: UtensilsCrossed },
+        {
+          id: "business-menu",
+          label: "Digital Menu",
+          icon: UtensilsCrossed,
+          children: [
+            { id: "business-menu", label: "Businesses" },
+            { id: "business-menu-activity", label: "Activity log" },
+          ],
+        },
       ],
     },
     {
@@ -1227,11 +1264,31 @@ function AdminConsole() {
     },
     {
       label: "Feedback",
-      items: [{ id: "reviews", label: "Reviews", icon: MessageSquare }],
+      items: [
+        {
+          id: "reviews",
+          label: "Reviews",
+          icon: MessageSquare,
+          children: [
+            { id: "reviews", label: "Reviews" },
+            { id: "reviews-categories", label: "Categories" },
+          ],
+        },
+      ],
     },
     {
       label: "Billing",
-      items: [{ id: "plans", label: "Plans & Subscriptions", icon: CreditCard }],
+      items: [
+        {
+          id: "plans",
+          label: "Plans & Subscriptions",
+          icon: CreditCard,
+          children: [
+            { id: "plans", label: "Overview" },
+            { id: "plans-editable", label: "Editable plan" },
+          ],
+        },
+      ],
     },
     {
       label: "Account",
@@ -2598,6 +2655,27 @@ function AdminConsole() {
         </div>
       ) : null}
 
+      {view === "plans-editable" ? (
+        <div className="mt-5 space-y-4">
+          <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3 py-2.5">
+            <p className="text-[11.5px] leading-relaxed text-amber-100/85">
+              Edit the live plan, amount, dates or status of any business. Stores linked by the same
+              owner email or contact phone are grouped together, and only the stores you select are
+              changed.
+            </p>
+          </div>
+          <LiveSubscriptions
+            token={token}
+            restaurants={restaurants}
+            plans={plans}
+            onUpdated={(next) =>
+              setRestaurants((prev) => prev.map((item) => (item.id === next.id ? { ...item, ...next } : item)))
+            }
+            onToast={toast}
+          />
+        </div>
+      ) : null}
+
       {view === "plans" ? (
         <div className="mt-5 space-y-4">
           {renewals.length > 0 ? (
@@ -3154,7 +3232,22 @@ function AdminConsole() {
 
       {view === "leads" ? <LeadsPanel token={token} /> : null}
 
-      {view === "reviews" ? <ReviewsPanel token={token} restaurants={restaurants} /> : null}
+      {view === "reviews" || view === "reviews-categories" ? (
+        <ReviewsPanel
+          token={token}
+          restaurants={restaurants}
+          section={view === "reviews-categories" ? "categories" : "reviews"}
+          onSectionChange={(next) => setView(next === "categories" ? "reviews-categories" : "reviews")}
+        />
+      ) : null}
+
+      {view === "business-menu-activity" ? (
+        <ModuleActivityPanel token={token} module="menu" />
+      ) : null}
+
+      {view === "business-queue-activity" ? (
+        <ModuleActivityPanel token={token} module="queue" />
+      ) : null}
 
       {selected ? (
         <p className="mt-4 text-center text-[11px] text-silver-600">

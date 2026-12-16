@@ -80,9 +80,14 @@ function initials(name: string): string {
 export function ReviewsPanel({
   token,
   restaurants,
+  section,
+  onSectionChange,
 }: {
   token: string;
   restaurants: Restaurant[];
+  /** Driven by the sidebar child tab when the parent console provides it. */
+  section?: "reviews" | "categories";
+  onSectionChange?: (section: "reviews" | "categories") => void;
 }) {
   const [data, setData] = useState<AdminReviewList | null>(null);
   const [loading, setLoading] = useState(false);
@@ -100,7 +105,12 @@ export function ReviewsPanel({
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [tab, setTab] = useState<"reviews" | "categories">("reviews");
+  const [internalTab, setInternalTab] = useState<"reviews" | "categories">("reviews");
+  const tab = section ?? internalTab;
+  const setTab = (next: "reviews" | "categories") => {
+    setInternalTab(next);
+    onSectionChange?.(next);
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
