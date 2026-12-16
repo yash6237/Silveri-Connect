@@ -109,6 +109,21 @@
   to = "/index.html"
   status = 200
 
+[[redirects]]
+  from = "/about"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/company"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/industries"
+  to = "/index.html"
+  status = 200
+
 # Built at request time from the live store list, so every outlet link is in it.
 [[redirects]]
   from = "/sitemap.xml"
@@ -230,6 +245,21 @@
 
 [[headers]]
   for = "/changelog"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/about"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/company"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/industries"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
 
