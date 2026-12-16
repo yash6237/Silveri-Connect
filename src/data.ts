@@ -483,7 +483,7 @@ export const faqs: FAQ[] = [
   {
     question: "How fast can I go live?",
     answer:
-      "A menu, review link or profile usually takes a few minutes. Physical cards and stands are dispatched after the order is confirmed.",
+      "A menu, review link, or queue page usually takes a few minutes. You can start with one product and add more later.",
   },
 ];
 

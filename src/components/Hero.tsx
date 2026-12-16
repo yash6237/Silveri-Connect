@@ -30,7 +30,7 @@ export function Hero() {
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-amber-500/25 bg-amber-500/[0.08] px-3.5 text-[11.5px] font-semibold text-amber-200 transition hover:border-amber-500/40 hover:bg-amber-500/[0.12]"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
-                Live · TapQueue shows a real token and position
+                Live · Waiting Queue shows a real token and position
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             </Reveal>
@@ -44,15 +44,15 @@ export function Hero() {
 
             <Reveal delay={0.1}>
               <p className="mt-6 max-w-xl text-base leading-relaxed text-silver-400 sm:text-lg">
-                Menus, reviews, queue tokens, loyalty and bookings — built for the way local
-                businesses actually work. Customers just scan, tap or open a link; there is
+                QR reviews, digital menus, rewards, and waiting queues — built for the way local
+                businesses actually work. Customers just scan or open a link; there is
                 nothing to install.
               </p>
             </Reveal>
 
             <Reveal delay={0.13}>
               <p className="max-w-xl text-[12.5px] font-semibold text-amber-200/80">
-                Scan a QR → review, menu or token. No app for the customer.
+                Scan a QR → review, menu, reward, or queue token. No app for the customer.
               </p>
             </Reveal>
 
@@ -64,7 +64,7 @@ export function Hero() {
                 </Btn>
                 <Btn href="#products" variant="ghost" className="w-full sm:w-auto">
                   <Play className="h-4 w-4" aria-hidden="true" />
-                  See all tools
+                  See all 4 products
                 </Btn>
                 <Btn href="#review-studio" variant="ghost" className="w-full sm:w-auto">
                   <QrCode className="h-4 w-4" aria-hidden="true" />
