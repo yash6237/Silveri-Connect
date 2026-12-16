@@ -1830,6 +1830,30 @@ export async function listOwnerScans(
   return api(`/owner/scans${suffix}`, { headers: ownerHeaders(credential) });
 }
 
+export type OwnerActivityRow = {
+  id: string;
+  type: string;
+  message: string;
+  createdAt: string;
+};
+
+export async function listOwnerActivity(
+  credential: string,
+  params: { from?: string; to?: string; limit?: number } = {}
+): Promise<{ activity: OwnerActivityRow[] }> {
+  const query = new URLSearchParams(ownerQuery(credential).replace(/^\?/, ""));
+  if (params.from) query.set("from", params.from);
+  if (params.to) query.set("to", params.to);
+  query.set("limit", String(Math.min(300, Math.max(1, params.limit ?? 200))));
+  return api(`/owner/activity?${query.toString()}`, { headers: ownerHeaders(credential) });
+}
+
+/** Read-only: categories are global per business type and managed by admin. */
+export async function getOwnerReviewCategories(credential: string): Promise<ReviewCategoryPayload> {
+  const query = ownerQuery(credential);
+  return api(`/owner/review-categories${query}`, { headers: ownerHeaders(credential) });
+}
+
 export type AdminQueueRow = {
   id: string;
   businessId: string;

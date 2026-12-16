@@ -30,7 +30,7 @@ import {
   signupApprovedMail,
   signupRejectedMail,
 } from "./mail.js";
-import { logActivity, listActivity } from "./activity.js";
+import { logActivity, listActivity, listBusinessActivity } from "./activity.js";
 import { createLead, listLeads, updateLead } from "./leads.js";
 import { expireSubscriptions } from "./expiry.js";
 import {
@@ -105,6 +105,7 @@ import {
   deleteCategory,
   ensureCategories,
   knownCategory,
+  listCategories,
   publicCategoryLabels,
   updateCategory,
 } from "./categories.js";
@@ -844,6 +845,32 @@ app.get("/api/owner/scans", async (req, res) => {
     stats: await scanStats({ businessId: business.id, from, to }),
     // No device/browser/session fields leave this endpoint.
     scans: rows.map(({ userAgent, sessionId, deviceId, ...safe }) => safe),
+  });
+});
+
+/* Owner history: scans come from /owner/scans; these are the queue/menu events
+ * written by this API. Only the resolved business is readable, even for a chain
+ * owner with several stores under the same email. */
+app.get("/api/owner/activity", async (req, res) => {
+  const validDay = (value) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : "";
+  const from = validDay(req.query.from);
+  const to = validDay(req.query.to);
+  const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 200));
+  res.json({
+    activity: await listBusinessActivity(req.ownerBusiness.id, { from, to, limit }),
+  });
+});
+
+/* Categories are global per business type, not per owner. The owner console
+ * gets a read-only view of the list their public review page actually uses. */
+app.get("/api/owner/review-categories", async (req, res) => {
+  const type = categoryType(req.ownerBusiness.type);
+  res.json({
+    type,
+    types: CATEGORY_TYPES,
+    all: ALL_CATEGORY,
+    categories: await listCategories(type),
   });
 });
 
@@ -3897,6 +3924,14 @@ app.put("/api/owner/menu", async (req, res) => {
     ...business,
     menu: { sections, updatedAt: new Date().toISOString() },
   });
+  await logActivity({
+    type: "menu_save",
+    businessId: business.id,
+    actorId: business.owner?.email || "owner",
+    actorRole: "owner",
+    message: `Menu published: ${sections.length} section${sections.length === 1 ? "" : "s"}`,
+    meta: { sections: sections.length },
+  });
   res.json({
     restaurant: publicBusinessView(updated),
     sections: updated.menu.sections,
@@ -3926,6 +3961,14 @@ app.post(
     }
     const id = `img_${randomBytes(6).toString("hex")}`;
     await dbSet(`media/${id}`, { type, data, businessId: business.id, ts: Date.now() });
+    await logActivity({
+      type: "menu_image",
+      businessId: business.id,
+      actorId: business.owner?.email || "owner",
+      actorRole: "owner",
+      message: "Menu image uploaded",
+      meta: { type },
+    });
     res.status(201).json({ url: `/api/media/${id}` });
   }
 );
@@ -4627,6 +4670,14 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     deviceId: parsed.data.deviceId || "",
   };
   await saveQueueEntry(business.id, entry);
+  await logActivity({
+    type: "queue_join",
+    businessId: business.id,
+    actorId: "public",
+    actorRole: "public",
+    message: `Guest joined queue: token ${token}`,
+    meta: { token, source: entry.deviceId ? "qr" : "public" },
+  });
 
   // Optional customer id (stored on the phone only) keeps a lightweight visit
   // history so `/c/<id>` can show past tokens without an account.
@@ -4785,6 +4836,14 @@ app.post("/api/owner/queue/add", async (req, res) => {
     source: "walkin",
   };
   await saveQueueEntry(business.id, entry);
+  await logActivity({
+    type: "queue_join",
+    businessId: business.id,
+    actorId: business.owner?.email || "owner",
+    actorRole: "owner",
+    message: `Walk-in added: token ${token}`,
+    meta: { token, source: "walkin" },
+  });
   const after = await readQueueEntries(business.id);
   res.status(201).json({
     entry: queueEntryForOwner(entry),
@@ -4814,6 +4873,16 @@ app.post("/api/owner/queue/next", async (req, res) => {
   }
   const after = await readQueueEntries(business.id);
   await notifyQueueTurn(business, after);
+  if (nextEntry) {
+    await logActivity({
+      type: "queue_next",
+      businessId: business.id,
+      actorId: business.owner?.email || "owner",
+      actorRole: "owner",
+      message: `Next token called: ${nextEntry.token}`,
+      meta: { token: nextEntry.token },
+    });
+  }
   res.json({
     current: queueEntryForOwner(nextEntry ?? null),
     waiting: after.filter((entry) => entry.status === "waiting").map(queueEntryForOwner),
@@ -4848,6 +4917,14 @@ app.post("/api/owner/queue/:entryId/:action", async (req, res) => {
     entry.finishedAt = new Date().toISOString();
   }
   await saveQueueEntry(business.id, entry);
+  await logActivity({
+    type: `queue_${action}`,
+    businessId: business.id,
+    actorId: business.owner?.email || "owner",
+    actorRole: "owner",
+    message: `Token ${entry.token} ${action === "recall" ? "recalled" : action}`,
+    meta: { token: entry.token, action },
+  });
   const after = await readQueueEntries(business.id);
   res.json({
     ok: true,
@@ -4868,6 +4945,14 @@ app.post("/api/owner/queue/reset", async (req, res) => {
     ...(await dbList(queueLegacyPrefix(business.id))),
   ];
   for (const key of keys) await dbDel(key);
+  await logActivity({
+    type: "queue_reset",
+    businessId: business.id,
+    actorId: business.owner?.email || "owner",
+    actorRole: "owner",
+    message: `Queue reset for ${queueToday()}`,
+    meta: { removed: keys.length },
+  });
   res.json({ ok: true, removed: keys.length, day: queueToday() });
 });
 
@@ -4881,6 +4966,14 @@ app.post("/api/owner/queue/open", async (req, res) => {
   const updated = await saveBusiness({
     ...business,
     queue: { ...business.queue, open },
+  });
+  await logActivity({
+    type: "queue_open",
+    businessId: business.id,
+    actorId: business.owner?.email || "owner",
+    actorRole: "owner",
+    message: `Queue ${open ? "opened" : "paused"}`,
+    meta: { open },
   });
   res.json({ ok: true, open: updated.queue.open });
 });

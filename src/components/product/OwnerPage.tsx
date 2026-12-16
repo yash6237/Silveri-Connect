@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  History,
   Loader2,
   LogOut,
   MessageSquare,
@@ -35,6 +36,8 @@ import { MenuManager } from "./owner/MenuManager";
 import { CustomersPanel } from "./owner/CustomersPanel";
 import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 import { QueueConsole } from "./owner/QueueConsole";
+import { HistoryPanel } from "./owner/HistoryPanel";
+import { OwnerCategoriesPanel } from "./owner/OwnerCategoriesPanel";
 import { ConfirmProvider } from "../ui/ConfirmDialog";
 import { ToastProvider } from "../ui/Toast";
 import { StatCard } from "../ui/StatCard";
@@ -48,7 +51,8 @@ const EVENT_LABEL: Record<string, string> = {
   order: "Menu order",
 };
 
-type Tab = "overview" | "texts" | "menu" | "queue" | "customers" | "profile";
+type Tab = "overview" | "texts" | "menu" | "queue" | "customers" | "history" | "profile";
+type ReviewSubtab = "texts" | "categories";
 
 const SECTION_LABEL: Record<Tab, string> = {
   overview: "Dashboard",
@@ -56,6 +60,7 @@ const SECTION_LABEL: Record<Tab, string> = {
   menu: "Digital Menu",
   queue: "Waiting Queue",
   customers: "Customers",
+  history: "History",
   profile: "My Profile",
 };
 
@@ -99,6 +104,7 @@ export function OwnerPage({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
+  const [reviewSubtab, setReviewSubtab] = useState<ReviewSubtab>("texts");
   const [filters, setFilters] = useState({ from: "", to: "" });
   const [applied, setApplied] = useState({ from: "", to: "" });
   const [renewBusy, setRenewBusy] = useState(false);
@@ -297,7 +303,7 @@ export function OwnerPage({ token }: { token: string }) {
   const featureAllowed = (key: "review" | "menu" | "queue") =>
     modules[key] && (features.length === 0 || features.includes(key));
   const activeTabAllowed =
-    tab === "overview" || tab === "customers" || tab === "profile"
+    tab === "overview" || tab === "customers" || tab === "history" || tab === "profile"
       ? true
       : tab === "texts"
         ? featureAllowed("review")
@@ -330,6 +336,10 @@ export function OwnerPage({ token }: { token: string }) {
         { id: "customers", label: "Customers", icon: Users },
         { id: "profile", label: "My Profile", icon: Building2 },
       ],
+    },
+    {
+      label: "Insights",
+      items: [{ id: "history", label: "History", icon: History }],
     },
   ];
 
@@ -677,21 +687,52 @@ export function OwnerPage({ token }: { token: string }) {
         />
       ) : tab === "texts" ? (
         <div className="mt-4">
-          <div className="mb-3 flex justify-end">
-            <button
-              type="button"
-              onClick={() =>
-                load(credential, applied)
-                  .then(setRestaurant)
-                  .catch((err) => setError(err instanceof Error ? err.message : "Refresh failed."))
-              }
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label="Review sections"
+              className="inline-flex rounded-xl border border-white/10 bg-white/[0.02] p-1"
             >
-              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
-            </button>
+              {(["texts", "categories"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="tab"
+                  aria-selected={reviewSubtab === option}
+                  onClick={() => setReviewSubtab(option)}
+                  className={clsx(
+                    "min-h-[32px] rounded-lg px-3 text-[11.5px] font-semibold transition",
+                    reviewSubtab === option
+                      ? "bg-white text-black"
+                      : "text-silver-400 hover:text-white"
+                  )}
+                >
+                  {option === "texts" ? "Review texts" : "Categories"}
+                </button>
+              ))}
+            </div>
+            {reviewSubtab === "texts" ? (
+              <button
+                type="button"
+                onClick={() =>
+                  load(credential, applied)
+                    .then(setRestaurant)
+                    .catch((err) => setError(err instanceof Error ? err.message : "Refresh failed."))
+                }
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
+              </button>
+            ) : null}
           </div>
-          <ReviewTextsEditor scope="owner" credential={credential} />
+          {reviewSubtab === "texts" ? (
+            <ReviewTextsEditor scope="owner" credential={credential} />
+          ) : (
+            <OwnerCategoriesPanel credential={credential} />
+          )}
         </div>
+      ) : tab === "history" ? (
+        <HistoryPanel credential={credential} modules={modules} />
       ) : tab === "menu" ? (
         <div className="mt-4">
           <MenuManager credential={credential} />
