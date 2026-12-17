@@ -1175,6 +1175,25 @@ function AdminConsole() {
     [restaurants]
   );
 
+  const loadNotifications = useCallback(async () => {
+    if (!token) return;
+    try {
+      const [leadData, signupData] = await Promise.all([listLeads(token), listSignups(token)]);
+      const leads = Array.isArray(leadData.leads) ? leadData.leads : [];
+      const signups = Array.isArray(signupData.signups) ? signupData.signups : [];
+      setNewLeadCount(leads.filter((lead) => (lead.status || "new") === "new").length);
+      setPendingSignupCount(signups.filter((entry) => (entry.status || "pending") === "pending").length);
+    } catch {
+      // Keep console usable if notification poll fails.
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadNotifications();
+    const timer = window.setInterval(() => void loadNotifications(), 30000);
+    return () => window.clearInterval(timer);
+  }, [loadNotifications, view]);
+
   /* ----------------------------- Login screen ---------------------------- */
   if (!token) {
     return (
@@ -1224,25 +1243,6 @@ function AdminConsole() {
       </ProductShell>
     );
   }
-
-  const loadNotifications = useCallback(async () => {
-    if (!token) return;
-    try {
-      const [leadData, signupData] = await Promise.all([listLeads(token), listSignups(token)]);
-      const leads = Array.isArray(leadData.leads) ? leadData.leads : [];
-      const signups = Array.isArray(signupData.signups) ? signupData.signups : [];
-      setNewLeadCount(leads.filter((lead) => (lead.status || "new") === "new").length);
-      setPendingSignupCount(signups.filter((entry) => (entry.status || "pending") === "pending").length);
-    } catch {
-      // Keep console usable if notification poll fails.
-    }
-  }, [token]);
-
-  useEffect(() => {
-    void loadNotifications();
-    const timer = window.setInterval(() => void loadNotifications(), 30000);
-    return () => window.clearInterval(timer);
-  }, [loadNotifications, view]);
 
   const adminNav: ConsoleNavGroup[] = [
     {
