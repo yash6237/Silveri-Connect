@@ -88,7 +88,7 @@ export function Pricing() {
               </p>
               <div className="mt-5 flex items-end gap-1.5">
                 <span className="font-display text-4xl font-semibold tracking-tight text-white">
-                  Custom
+                  Get quote
                 </span>
               </div>
               <p className="mt-1 text-[10.5px] text-silver-500">

@@ -43,6 +43,8 @@ import {
   getPlatformSettings,
   listPlans,
   listRenewalRequests,
+  listLeads,
+  listSignups,
   listRestaurants,
   menuLink,
   ownerLink,
@@ -1223,6 +1225,25 @@ function AdminConsole() {
     );
   }
 
+  const loadNotifications = useCallback(async () => {
+    if (!token) return;
+    try {
+      const [leadData, signupData] = await Promise.all([listLeads(token), listSignups(token)]);
+      const leads = Array.isArray(leadData.leads) ? leadData.leads : [];
+      const signups = Array.isArray(signupData.signups) ? signupData.signups : [];
+      setNewLeadCount(leads.filter((lead) => (lead.status || "new") === "new").length);
+      setPendingSignupCount(signups.filter((entry) => (entry.status || "pending") === "pending").length);
+    } catch {
+      // Keep console usable if notification poll fails.
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadNotifications();
+    const timer = window.setInterval(() => void loadNotifications(), 30000);
+    return () => window.clearInterval(timer);
+  }, [loadNotifications, view]);
+
   const adminNav: ConsoleNavGroup[] = [
     {
       label: "Main",
@@ -1258,8 +1279,8 @@ function AdminConsole() {
       label: "Users",
       items: [
         { id: "users-all", label: "All Users", icon: Users },
-        { id: "signups", label: "Signups", icon: UserPlus },
-        { id: "leads", label: "Leads", icon: Mail },
+        { id: "signups", label: "Signups", icon: UserPlus, badge: pendingSignupCount },
+        { id: "leads", label: "Leads", icon: Mail, badge: newLeadCount },
       ],
     },
     {
@@ -1314,6 +1335,21 @@ function AdminConsole() {
       }}
       actions={
         <>
+          {(newLeadCount + pendingSignupCount) > 0 ? (
+            <button
+              type="button"
+              onClick={() => setView(newLeadCount > 0 ? "leads" : "signups")}
+              className="relative inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 text-[11px] font-semibold text-red-200 transition hover:bg-red-500/15"
+              aria-label={`${newLeadCount + pendingSignupCount} new notifications`}
+              title="New signups/leads"
+            >
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
+              </span>
+              {newLeadCount + pendingSignupCount} new
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() =>

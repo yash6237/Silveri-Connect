@@ -25,6 +25,8 @@ export type ConsoleNavItem = {
   icon: ComponentType<{ className?: string }>;
   /** Nested child tabs, shown indented under the parent section. */
   children?: ConsoleNavChild[];
+  /** Optional notification count shown as a small badge/dot. */
+  badge?: number;
 };
 
 export type ConsoleNavGroup = {
@@ -136,6 +138,11 @@ export function ConsoleShell({
                     >
                       <Icon className="h-4 w-4 shrink-0" />
                       <span className="truncate">{item.label}</span>
+                      {item.badge ? (
+                        <span className="ml-auto inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-bold leading-none text-white">
+                          {item.badge > 99 ? "99+" : item.badge}
+                        </span>
+                      ) : null}
                     </button>
                     {item.children?.length ? (
                       <ul
