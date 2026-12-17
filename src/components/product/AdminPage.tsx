@@ -420,6 +420,8 @@ function AdminConsole() {
   const [retentionDraft, setRetentionDraft] = useState(0);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsNotice, setSettingsNotice] = useState("");
+  const [newLeadCount, setNewLeadCount] = useState(0);
+  const [pendingSignupCount, setPendingSignupCount] = useState(0);
   const [renewals, setRenewals] = useState<RenewalRequest[]>([]);
   const [renewalBusy, setRenewalBusy] = useState("");
   const [adminSummary, setAdminSummary] = useState<AdminSummary | null>(null);
