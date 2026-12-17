@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -19,9 +19,8 @@ function isExpiredMessage(message: string) {
 }
 
 /**
- * One login for admin and business owners, as the client asked. The server
- * decides the role: a blank email (or the admin email) is the super-admin,
- * anything else is an owner sign-in.
+ * Owner sign-in page. Admins should use /login and select "Admin".
+ * The unified endpoint still accepts admin credentials here as a convenience.
  */
 export function OwnerLoginPage() {
   const [email, setEmail] = useState("");
@@ -112,10 +111,11 @@ export function OwnerLoginPage() {
                 />
               </div>
               <span className="mt-1 block text-[10.5px] text-silver-600">
-                Use the email you registered with. For admin access, go to the{" "}
+                Admin? Use the{" "}
                 <a href="/login" className="font-semibold text-amber-300 hover:text-amber-200">
-                  login chooser
-                </a>.
+                  main sign-in page
+                </a>{" "}
+                and select Admin.
               </span>
             </label>
 
@@ -132,7 +132,7 @@ export function OwnerLoginPage() {
                   onChange={(event) => setPassword(event.target.value)}
                   autoComplete="current-password"
                   className="min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 pl-9 pr-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                  placeholder="••••••••"
+                  placeholder="Enter your password"
                 />
               </div>
             </label>
@@ -180,7 +180,7 @@ export function OwnerLoginPage() {
               className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-              {busy ? "Signing in…" : "Sign in"}
+              {busy ? "Signing in..." : "Sign in"}
             </button>
           </form>
 

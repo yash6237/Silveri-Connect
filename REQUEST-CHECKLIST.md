@@ -1,4 +1,4 @@
-# Request checklist — verification record
+﻿# Request checklist — verification record
 
 Every request sent for Silveri Connect, checked against the code on 2026-12-16.
 `PASS` means the code and smoke tests confirm it. `FIXED` means it was missing
@@ -11,13 +11,13 @@ or wrong and has been corrected in this pass.
 | A3 | Do not touch rating / 1–2★ popup / private feedback flows | PASS | No commits touched the public rating or private-feedback files after baseline `19faeb3` |
 | A4 | ADMIN sees all data, OWNER only own data | PASS | `smoke-owner-history.mjs`, `smoke-dec13.mjs` — cross-owner reads rejected |
 | A5 | New SPA routes have Netlify redirects + headers | PASS | `netlify.toml`: `/admin`, `/login`, `/contact/scale`, `/owner/*` |
-| B1 | Split `/login` into `/admin` + `/owner/login` | PASS | `routes.ts`, `LoginPage.tsx`, `OwnerLoginPage.tsx` |
+| B1 | `/login` is one page with an Admin/Owner select; selecting shows that role's login on the same page; `/admin` and `/owner/login` still work | FIXED | `LoginPage.tsx` now has a role select (Owner/Admin) and renders the selected form on the same page; `routes.ts` still serves `/admin` and `/owner/login` |
 | B2 | Scale form moved to `/contact/scale` | PASS | `Pricing.tsx` → `/contact/scale`, `ScaleContactPage.tsx` |
-| B3 | English copy on those pages | PASS | Login chooser, owner login and Scale form are English |
+| B3 | English copy on those pages | PASS | Login, owner login and Scale form are English |
 | C1 | 9 stat boxes only in QR Review | PASS | Global KPI grids removed in `43c15da`; only QR Review overview remains |
 | D1 | Signup approval window 24 hours | PASS | `server/signup.js`: `TOKEN_TTL_MINUTES` default `1440` |
 | D2 | Reset links 15 minutes | PASS | `server/signup.js`: `RESET_TOKEN_TTL_MINUTES` default `15` |
-| D3 | Leads `Need` reads `message`, `why` is fallback | FIXED | `LeadsPanel.needOf` used `why \|\| message`; now `message \|\| why` |
+| D3 | Leads `Need` reads `message`, `why` is fallback | FIXED | `LeadsPanel.needOf` used `why || message`; now `message || why` |
 | E1 | Owner History tab | PASS | `OwnerPage.tsx` → `HistoryPanel` |
 | E2 | Review categories child under Reviews | PASS | Owner `texts-categories`, Admin `reviews-categories` child tabs |
 | E3 | Owner-scoped activity + category endpoints | PASS | `server/activity.js` filters `businessId`; categories follow business type |
@@ -40,5 +40,6 @@ npm run test:smoke
 ```
 
 `smoke-request-checklist.mjs` guards the easy-to-break source details
-(TTL defaults, Leads field order, route config), `smoke-console-subtabs.mjs`
-guards the child-tab wiring, and the API suites guard auth and data scoping.
+(login selector, TTL defaults, Leads field order, route config),
+`smoke-console-subtabs.mjs` guards the child-tab wiring, and the API suites
+guard auth and data scoping.

@@ -1,4 +1,4 @@
-// Source-level guard for the high-level requests that are easy to regress.
+﻿// Source-level guard for the high-level requests that are easy to regress.
 // It does not replace the API suites; it checks the exact wiring the user asked for.
 import fs from "node:fs";
 import path from "node:path";
@@ -20,6 +20,7 @@ function check(name, ok, extra = "") {
 
 const routes = read("src/lib/routes.ts");
 const login = read("src/components/product/LoginPage.tsx");
+const ownerLogin = read("src/components/product/OwnerLoginPage.tsx");
 const pricing = read("src/components/Pricing.tsx");
 const netlify = read("netlify.toml");
 const signup = read("server/signup.js");
@@ -30,7 +31,10 @@ const owner = read("src/components/product/OwnerPage.tsx");
 check("admin route exists", routes.includes('pathPart === "admin"') && routes.includes('return { name: "admin" }'));
 check("owner login route exists", routes.includes('pathPart === "owner/login"') && routes.includes('name: "owner-login"'));
 check("Scale form route exists", routes.includes('first === "contact" && second === "scale"') && routes.includes('name: "scale-contact"'));
-check("login chooser links to /admin and /owner/login", login.includes('href: "/admin"') && login.includes('href: "/owner/login"'));
+check("login page has Admin/Owner selector on same page", login.includes('<option value="owner">Owner</option>') && login.includes('<option value="admin">Admin</option>'));
+check("owner role shows owner sign-in form on same page", login.includes('Sign in as owner') && login.includes('submitOwner'));
+check("admin role shows admin sign-in form on same page", login.includes('Sign in as admin') && login.includes('submitAdmin'));
+check("direct owner login route still points to owner sign-in page", ownerLogin.includes('Owner sign in') && ownerLogin.includes('unifiedLogin('));
 check("Scale plan points to /contact/scale", pricing.includes('href="/contact/scale"') || pricing.includes("href='/contact/scale'"));
 
 check("Netlify redirects cover /admin", netlify.includes('from = "/admin"'));

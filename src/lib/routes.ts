@@ -1,4 +1,4 @@
-export type AppRoute =
+﻿export type AppRoute =
   | { name: "landing" }
   | { name: "legacy-review"; hash: string }
   | { name: "admin" }
@@ -48,21 +48,21 @@ function segments(pathname: string): string[] {
 
 /**
  * URL map:
- *   /                         → marketing landing page
- *   /admin                    → super-admin console
- *   /login                    → login chooser (admin / owner)
- *   /owner/login              → owner email + password login
- *   /contact/scale            → Scale plan requirement form
- *   /owner/<token>            → owner dashboard (access link)
- *   /review/<businessSlug>    → public review page (?b=<id>&q=<qrId>)
- *   /menu/<businessSlug>      → public digital menu
- *   /queue/<businessSlug>     → public queue join + live token
- *   /r/<storeCode>            → same as /review/<slug>, stable code links
- *   /m/<storeCode>            → same as /menu/<slug>
- *   /q/<storeCode>            → same as /queue/<slug>
- *   /x/<shortCode>            → server-side QR mapping, redirects to a store page
- *   /b/<brandId>              → brand store finder (?purpose=review|menu|queue)
- *   /c/<customerId>           → this phone's past tokens
+ *   /                         â†’ marketing landing page
+ *   /admin                    â†’ super-admin console
+ *   /login                    â†’ login page (admin / owner select on same page)
+ *   /owner/login              â†’ owner email + password login
+ *   /contact/scale            â†’ Scale plan requirement form
+ *   /owner/<token>            â†’ owner dashboard (access link)
+ *   /review/<businessSlug>    â†’ public review page (?b=<id>&q=<qrId>)
+ *   /menu/<businessSlug>      â†’ public digital menu
+ *   /queue/<businessSlug>     â†’ public queue join + live token
+ *   /r/<storeCode>            â†’ same as /review/<slug>, stable code links
+ *   /m/<storeCode>            â†’ same as /menu/<slug>
+ *   /q/<storeCode>            â†’ same as /queue/<slug>
+ *   /x/<shortCode>            â†’ server-side QR mapping, redirects to a store page
+ *   /b/<brandId>              â†’ brand store finder (?purpose=review|menu|queue)
+ *   /c/<customerId>           â†’ this phone's past tokens
  *
  * Old hash links (#admin, #owner?token=, #r/<slug>) still resolve so QR codes
  * printed before the path migration keep working.
