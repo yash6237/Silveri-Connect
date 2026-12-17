@@ -27,7 +27,7 @@ type Lead = {
 
 /** The server stores the requirement as `message`; old records used `why`. */
 function needOf(lead: Lead): string {
-  return lead.why || lead.message || "";
+  return lead.message || lead.why || "";
 }
 
 export function LeadsPanel({ token }: { token: string }) {
