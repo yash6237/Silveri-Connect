@@ -815,6 +815,24 @@ function reviewQuery(params: ReviewParams = {}): string {
   return text ? `?${text}` : "";
 }
 
+export type OwnerReviewList = {
+  rows: Array<{
+    id: string; ts: string; category: string; rating: number | null;
+    review: string; posted: boolean; customerName: string; customerPhone: string;
+  }>;
+  page: number; pageSize: number; pages: number; total: number;
+  summary: ReviewSummary; categories: string[];
+};
+
+export async function listOwnerReviews(
+  credential: string,
+  params: ReviewParams = {}
+): Promise<OwnerReviewList> {
+  return api<OwnerReviewList>(`/owner/reviews${reviewQuery(params)}`, {
+    headers: { Authorization: `Bearer ${credential}` },
+  });
+}
+
 export async function listAdminReviews(
   token: string,
   params: ReviewParams = {}

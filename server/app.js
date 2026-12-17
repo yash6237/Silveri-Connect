@@ -3602,6 +3602,63 @@ app.get("/api/owner/users", async (req, res) => {
 /* Admin: review categories                                            */
 /* ------------------------------------------------------------------ */
 
+/* Owner-safe review list: actual customer reviews for this business only. */
+app.get("/api/owner/reviews", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const from = typeof req.query.from === "string" ? req.query.from.slice(0, 10) : "";
+  const to = typeof req.query.to === "string" ? req.query.to.slice(0, 10) : "";
+  const category = typeof req.query.category === "string" ? req.query.category : "all";
+  const rating = Number(req.query.rating) || 0;
+  const posted = typeof req.query.posted === "string" ? req.query.posted : "all";
+  const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
+  const sort = ["newest", "oldest", "rating"].includes(String(req.query.sort)) ? String(req.query.sort) : "newest";
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const pageSize = Math.min(100, Math.max(5, Number(req.query.pageSize) || 20));
+
+  const rows = (await buildReviewRows()).filter((row) => row.businessId === business.id);
+  const filtered = rows.filter((row) => {
+    const day = String(row.ts || "").slice(0, 10);
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    if (category !== "all" && row.category !== category) return false;
+    if (rating && row.rating !== rating) return false;
+    if (posted === "yes" && !row.posted) return false;
+    if (posted === "no" && row.posted) return false;
+    if (search) {
+      const hay = [row.customerName, row.customerPhone, row.review, row.category].join(" ").toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a, b) => {
+    if (sort === "oldest") return a.ts.localeCompare(b.ts);
+    if (sort === "rating") return (b.rating || 0) - (a.rating || 0) || b.ts.localeCompare(a.ts);
+    return b.ts.localeCompare(a.ts);
+  });
+
+  const total = filtered.length;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, pages);
+  const start = (safePage - 1) * pageSize;
+  const categories = [...new Set(rows.map((row) => row.category))].filter((item) => item !== ALL_CATEGORY).sort((a, b) => a.localeCompare(b));
+
+  res.json({
+    page: safePage, pageSize, pages, total,
+    summary: reviewSummary(filtered),
+    categories,
+    rows: filtered.slice(start, start + pageSize).map((row) => ({
+      id: row.id, ts: row.ts, category: row.category, rating: row.rating,
+      review: row.review, posted: row.posted,
+      customerName: row.customerName || "", customerPhone: row.customerPhone || "",
+    })),
+  });
+});
+
 app.get("/api/admin/review-categories", requireAdmin, async (req, res) => {
   const type = categoryType(req.query.type);
   const doc = await ensureCategories(type);

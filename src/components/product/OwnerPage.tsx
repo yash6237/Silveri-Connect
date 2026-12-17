@@ -38,6 +38,7 @@ import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 import { QueueConsole } from "./owner/QueueConsole";
 import { HistoryPanel } from "./owner/HistoryPanel";
 import { OwnerCategoriesPanel } from "./owner/OwnerCategoriesPanel";
+import { OwnerReviewsPanel } from "./owner/OwnerReviewsPanel";
 import { OwnerPlanPanel } from "./owner/OwnerPlanPanel";
 import { ConfirmProvider } from "../ui/ConfirmDialog";
 import { ToastProvider } from "../ui/Toast";
@@ -64,7 +65,7 @@ type Tab =
   | "customers"
   | "history"
   | "profile";
-type ReviewSubtab = "texts" | "categories";
+type ReviewSubtab = "texts" | "categories" | "feedback";
 
 const SECTION_LABEL: Record<Tab, string> = {
   overview: "Dashboard",
@@ -122,7 +123,7 @@ export function OwnerPage({ token }: { token: string }) {
   const [tab, setTab] = useState<Tab>("overview");
   // Review texts/categories are sidebar child tabs, so the active tab is the
   // single source of truth instead of a second local state.
-  const reviewSubtab: ReviewSubtab = tab === "texts-categories" ? "categories" : "texts";
+  const reviewSubtab: ReviewSubtab = tab === "texts-categories" ? "categories" : tab === "review-feedback" ? "feedback" : "texts";
   const [filters, setFilters] = useState({ from: "", to: "" });
   const [applied, setApplied] = useState({ from: "", to: "" });
   const [renewBusy, setRenewBusy] = useState(false);
@@ -808,7 +809,7 @@ export function OwnerPage({ token }: { token: string }) {
           ) : reviewSubtab === "categories" ? (
             <OwnerCategoriesPanel credential={credential} />
           ) : (
-            <CustomersPanel credential={credential} mode="reviews" />
+            <OwnerReviewsPanel credential={credential} />
           )}
         </div>
       ) : tab === "history" ? (
