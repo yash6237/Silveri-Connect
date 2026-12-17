@@ -252,6 +252,7 @@ export function QueueConsole({ credential }: { credential: string }) {
         </button>
       </form>
 
+      <p className="mt-3 text-[11px] text-silver-500">Example: Rahul Sharma • 9876543210 • waiting (position 2).</p>
       <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr]">
         <section className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4 text-center">
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-300/90">
@@ -294,7 +295,7 @@ export function QueueConsole({ credential }: { credential: string }) {
           </p>
           {waiting.length === 0 ? (
             <p className="mt-2 text-[11.5px] text-silver-500">
-              {query ? "No waiting guest matches that search." : "No one is waiting right now."}
+              {query ? "No waiting guest matches that search." : "No one is waiting right now. Example: Rahul Sharma • 9876543210."}
             </p>
           ) : (
             <ul className="mt-2 max-h-[260px] space-y-1.5 overflow-y-auto pr-0.5">

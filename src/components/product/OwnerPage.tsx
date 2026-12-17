@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   Building2,
@@ -255,7 +255,7 @@ export function OwnerPage({ token }: { token: string }) {
       <ProductShell maxWidth="max-w-md" label="Dashboard">
         <div className="mt-16 flex flex-col items-center gap-3 text-silver-400">
           <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" />
-          <p className="text-[12.5px]">Loading your dashboard…</p>
+          <p className="text-[12.5px]">Loading your dashboardâ€¦</p>
         </div>
       </ProductShell>
     );
@@ -361,11 +361,12 @@ export function OwnerPage({ token }: { token: string }) {
           ? [
               {
                 id: "texts",
-                label: `QR Review texts (${textsCount})`,
+                label: "Custom review",
                 icon: MessageSquare,
                 children: [
                   { id: "texts", label: "Review texts" },
                   { id: "texts-categories", label: "Categories" },
+                  { id: "review-feedback", label: "User reviews" },
                 ],
               },
             ]
@@ -396,7 +397,10 @@ export function OwnerPage({ token }: { token: string }) {
               },
             ]
           : []),
-        { id: "customers", label: "Customers", icon: Users },
+        { id: "customers", label: "Customer review", icon: Users, children: [
+          { id: "customers", label: "Customer review" },
+          ...(modules.queue ? [{ id: "customers-queue", label: "Waiting list" }] : []),
+        ] },
         { id: "profile", label: "My Profile", icon: Building2 },
       ],
     },
@@ -418,7 +422,7 @@ export function OwnerPage({ token }: { token: string }) {
         `/${restaurant.storeCode || restaurant.slug}`,
       ]
         .filter(Boolean)
-        .join(" · ")}
+        .join(" Â· ")}
       nav={ownerNav}
       active={tab}
       onNavigate={(id) => setTab(id as Tab)}
@@ -436,7 +440,7 @@ export function OwnerPage({ token }: { token: string }) {
         <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] p-3">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">Demo mode (for showing clients)</p>
           <p className="mt-1 text-[12px] leading-relaxed text-silver-300">
-            This is sample data — changes are not saved here. To show an owner: add or edit an item in <span className="text-white">Digital Menu</span>, press Next/Done in <span className="text-white">Waiting Queue</span>, and change a text in <span className="text-white">Reviews</span>. Open the “Review/Menu/Queue page” links above for the customer view.
+            This is sample data â€” changes are not saved here. To show an owner: add or edit an item in <span className="text-white">Digital Menu</span>, press Next/Done in <span className="text-white">Waiting Queue</span>, and change a text in <span className="text-white">Reviews</span>. Open the â€œReview/Menu/Queue pageâ€ links above for the customer view.
           </p>
         </div>
       ) : null}
@@ -460,7 +464,7 @@ export function OwnerPage({ token }: { token: string }) {
                   <option key={store.id} value={store.id} className="bg-ink-900 text-white">
                     {store.name}
                     {store.area || store.city
-                      ? ` — ${[store.area, store.city].filter(Boolean).join(", ")}`
+                      ? ` â€” ${[store.area, store.city].filter(Boolean).join(", ")}`
                       : ""}
                   </option>
                 ))}
@@ -518,7 +522,7 @@ export function OwnerPage({ token }: { token: string }) {
                 ? `It ended on ${restaurant.subscription.endDate}. `
                 : ""}
               Grace access ends in {restaurant.subscription.graceDaysLeft ?? 0} day
-              {(restaurant.subscription.graceDaysLeft ?? 0) === 1 ? "" : "s"} — request a renewal to
+              {(restaurant.subscription.graceDaysLeft ?? 0) === 1 ? "" : "s"} â€” request a renewal to
               keep the console open.
             </p>
             <button
@@ -556,7 +560,7 @@ export function OwnerPage({ token }: { token: string }) {
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
                 {summary.total ? `${summary.average.toFixed(2)} average` : "No ratings yet"}
               </span>
-              <span>{summary.positive} positive · {summary.negative} negative</span>
+              <span>{summary.positive} positive Â· {summary.negative} negative</span>
             </div>
             <label className="block">
               <span className="sr-only">From date</span>
@@ -601,8 +605,8 @@ export function OwnerPage({ token }: { token: string }) {
             {[
               { label: "QR scans", value: stats?.scans ?? 0, icon: QrCode, tone: "text-amber-400" },
               { label: "Button clicks", value: stats?.clicks ?? 0, icon: BarChart3, tone: "text-amber-400" },
-              { label: "Positive (3–5★)", value: summary.positive, icon: Check, tone: "text-emerald-400" },
-              { label: "Negative (1–2★)", value: summary.negative, icon: Star, tone: "text-red-400" },
+              { label: "Positive (3â€“5â˜…)", value: summary.positive, icon: Check, tone: "text-emerald-400" },
+              { label: "Negative (1â€“2â˜…)", value: summary.negative, icon: Star, tone: "text-red-400" },
             ].map((item) => (
               <StatCard
                 key={item.label}
@@ -657,7 +661,7 @@ export function OwnerPage({ token }: { token: string }) {
                       <li key={qr.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-ink-950/40 px-2.5 py-1.5">
                         <span className="truncate text-[11.5px] text-silver-300">{qr.label}</span>
                         <span className="shrink-0 text-[10.5px] text-silver-500">
-                          {qr.stats?.scans ?? 0} scans · {qr.stats?.clicks ?? 0} clicks
+                          {qr.stats?.scans ?? 0} scans Â· {qr.stats?.clicks ?? 0} clicks
                         </span>
                       </li>
                     ))}
@@ -696,8 +700,8 @@ export function OwnerPage({ token }: { token: string }) {
                       />
                       <span className="min-w-0 flex-1 truncate text-[11.5px] text-silver-300">
                         {EVENT_LABEL[event.type] ?? event.type}
-                        {event.rating ? ` · ${event.rating}★` : ""}
-                        {event.category && event.category !== "All" ? ` · ${event.category}` : ""}
+                        {event.rating ? ` Â· ${event.rating}â˜…` : ""}
+                        {event.category && event.category !== "All" ? ` Â· ${event.category}` : ""}
                       </span>
                       <span className="shrink-0 text-[10px] text-silver-600">{timeAgo(event.ts)}</span>
                     </li>
@@ -717,12 +721,12 @@ export function OwnerPage({ token }: { token: string }) {
                 {feedback.map((item) => (
                   <li key={item.id} className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-amber-300">{item.rating}★</span>
+                      <span className="text-[11px] font-semibold text-amber-300">{item.rating}â˜…</span>
                       <span className="text-[10px] text-silver-600">{timeAgo(item.ts)}</span>
                     </div>
                     <p className="mt-1.5 text-[12px] leading-relaxed text-silver-300">{item.message}</p>
                     <p className="mt-1 text-[9.5px] text-silver-600">
-                      Left privately · no public review
+                      Left privately Â· no public review
                     </p>
                   </li>
                 ))}
@@ -732,15 +736,11 @@ export function OwnerPage({ token }: { token: string }) {
         </>
       ) : tab === "customers" ? (
         <div className="space-y-4">
-          <CustomersPanel credential={credential} />
-          {modules.queue ? (
-            <div>
-              <h2 className="mb-2 mt-4 text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Waiting list users
-              </h2>
-              <QueueConsole credential={credential} />
-            </div>
-          ) : null}
+          <CustomersPanel credential={credential} mode="reviews" />
+        </div>
+      ) : tab === "customers-queue" ? (
+        <div className="space-y-4">
+          <CustomersPanel credential={credential} mode="queue" />
         </div>
       ) : tab === "profile" ? (
         <OwnerProfilePanel
@@ -750,7 +750,7 @@ export function OwnerPage({ token }: { token: string }) {
         />
       ) : tab === "my-plan" ? (
         <OwnerPlanPanel restaurant={restaurant} />
-      ) : tab === "texts" || tab === "texts-categories" ? (
+      ) : tab === "texts" || tab === "texts-categories" || tab === "review-feedback" ? (
         <div className="mt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div
@@ -758,13 +758,21 @@ export function OwnerPage({ token }: { token: string }) {
               aria-label="Review sections"
               className="inline-flex rounded-xl border border-white/10 bg-white/[0.02] p-1"
             >
-              {(["texts", "categories"] as const).map((option) => (
+              {(["texts", "categories", "feedback"] as const).map((option) => (
                 <button
                   key={option}
                   type="button"
                   role="tab"
                   aria-selected={reviewSubtab === option}
-                  onClick={() => setTab(option === "texts" ? "texts" : "texts-categories")}
+                  onClick={() =>
+                    setTab(
+                      option === "texts"
+                        ? "texts"
+                        : option === "categories"
+                          ? "texts-categories"
+                          : "review-feedback"
+                    )
+                  }
                   className={clsx(
                     "min-h-[32px] rounded-lg px-3 text-[11.5px] font-semibold transition",
                     reviewSubtab === option
@@ -772,7 +780,11 @@ export function OwnerPage({ token }: { token: string }) {
                       : "text-silver-400 hover:text-white"
                   )}
                 >
-                  {option === "texts" ? "Review texts" : "Categories"}
+                  {option === "texts"
+                    ? "Review texts"
+                    : option === "categories"
+                      ? "Categories"
+                      : "User reviews"}
                 </button>
               ))}
             </div>
@@ -792,8 +804,10 @@ export function OwnerPage({ token }: { token: string }) {
           </div>
           {reviewSubtab === "texts" ? (
             <ReviewTextsEditor scope="owner" credential={credential} />
-          ) : (
+          ) : reviewSubtab === "categories" ? (
             <OwnerCategoriesPanel credential={credential} />
+          ) : (
+            <CustomersPanel credential={credential} mode="reviews" />
           )}
         </div>
       ) : tab === "history" ? (
@@ -816,3 +830,4 @@ export function OwnerPage({ token }: { token: string }) {
     </ToastProvider>
   );
 }
+

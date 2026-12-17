@@ -34,7 +34,7 @@ check("Scale form route exists", routes.includes('first === "contact" && second 
 check("login page has Admin/Owner selector on same page", login.includes('<option value="owner">Owner</option>') && login.includes('<option value="admin">Admin</option>'));
 check("owner role shows owner sign-in form on same page", login.includes('Sign in as owner') && login.includes('submitOwner'));
 check("admin role shows admin sign-in form on same page", login.includes('Sign in as admin') && login.includes('submitAdmin'));
-check("direct owner login route still points to owner sign-in page", ownerLogin.includes('Owner sign in') && ownerLogin.includes('unifiedLogin('));
+check("direct owner login route uses same selector login UI with owner default", ownerLogin.includes('LoginPage') && ownerLogin.includes('defaultRole="owner"'));
 check("Scale plan points to /contact/scale", pricing.includes('href="/contact/scale"') || pricing.includes("href='/contact/scale'"));
 
 check("Netlify redirects cover /admin", netlify.includes('from = "/admin"'));

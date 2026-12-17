@@ -22,8 +22,8 @@ function isExpiredMessage(message: string) {
   return message.toLowerCase().includes("plan has expired");
 }
 
-export function LoginPage() {
-  const [role, setRole] = useState<Role>("owner");
+export function LoginPage({ defaultRole = "owner" }: { defaultRole?: Role } = {}) {
+  const [role, setRole] = useState<Role>(defaultRole);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
