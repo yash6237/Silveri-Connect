@@ -651,6 +651,11 @@ function CategoryManager({ token }: { token: string }) {
   const [editing, setEditing] = useState("");
   const [editLabel, setEditLabel] = useState("");
   const [busy, setBusy] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [categoryReviews, setCategoryReviews] = useState<AdminReviewRow[]>([]);
+  const [categoryTotal, setCategoryTotal] = useState(0);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewsError, setReviewsError] = useState("");
 
   const load = useCallback(
     async (nextType: CategoryType) => {
@@ -671,7 +676,46 @@ function CategoryManager({ token }: { token: string }) {
 
   useEffect(() => {
     void load(type);
+    setSelectedCategory("");
+    setCategoryReviews([]);
+    setCategoryTotal(0);
+    setReviewsError("");
   }, [load, type]);
+
+  const loadCategoryReviews = useCallback(
+    async (categoryLabel: string) => {
+      if (!token || !categoryLabel) {
+        setCategoryReviews([]);
+        setCategoryTotal(0);
+        return;
+      }
+      setReviewsLoading(true);
+      setReviewsError("");
+      try {
+        const result = await listAdminReviews(token, {
+          category: categoryLabel,
+          page: 1,
+          pageSize: 25,
+          sort: "newest",
+        });
+        setCategoryReviews(result.rows);
+        setCategoryTotal(result.total);
+      } catch (err) {
+        setReviewsError(
+          err instanceof Error ? err.message : "Could not load reviews for this category."
+        );
+        setCategoryReviews([]);
+        setCategoryTotal(0);
+      } finally {
+        setReviewsLoading(false);
+      }
+    },
+    [token]
+  );
+
+  useEffect(() => {
+    void loadCategoryReviews(selectedCategory);
+  }, [loadCategoryReviews, selectedCategory]);
 
   const flash = (message: string) => {
     setNotice(message);
@@ -741,6 +785,11 @@ function CategoryManager({ token }: { token: string }) {
     try {
       const result = await deleteReviewCategory(token, item.id, type);
       setItems(result.categories);
+      if (selectedCategory === item.label) {
+        setSelectedCategory("");
+        setCategoryReviews([]);
+        setCategoryTotal(0);
+      }
       flash("Category deleted.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the category.");
@@ -755,7 +804,7 @@ function CategoryManager({ token }: { token: string }) {
         <div>
           <h2 className="font-display text-[15px] font-semibold text-white">Review categories</h2>
           <p className="text-[10.5px] text-silver-500">
-            Chips shown on the public review page for each business type. &ldquo;All&rdquo; is always available.
+            Chips shown on the public review page for each business type. Select a category to see the reviews users gave in it.
           </p>
         </div>
         <div className="ml-auto flex items-center gap-1 rounded-lg border border-white/10 bg-ink-950/60 p-1">
@@ -808,98 +857,191 @@ function CategoryManager({ token }: { token: string }) {
       <div className="mt-3 space-y-1.5">
         {loading ? (
           <p className="flex items-center gap-2 text-[11.5px] text-silver-400">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" /> Loading categories…
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" /> Loading categories...
           </p>
         ) : items.length === 0 ? (
           <p className="rounded-lg border border-dashed border-white/12 p-3 text-[11.5px] text-silver-500">
             No categories yet. Add one above.
           </p>
         ) : (
-          items.map((item) => (
-            <div
-              key={item.id}
-              className={clsx(
-                "flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5",
-                item.active
-                  ? "border-white/10 bg-ink-950/50"
-                  : "border-white/[0.06] bg-ink-950/30 opacity-70"
-              )}
-            >
-              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white/[0.06] text-[9px] font-bold text-silver-300">
-                {initials(item.label)}
-              </span>
-              {editing === item.id ? (
-                <>
-                  <input
-                    value={editLabel}
-                    onChange={(event) => setEditLabel(event.target.value)}
-                    maxLength={40}
-                    autoFocus
-                    className="min-h-[30px] min-w-[140px] flex-1 rounded-md border border-white/15 bg-ink-950 px-2 text-[11.5px] text-white focus:border-white/35 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void save(item.id)}
-                    disabled={busy === item.id}
-                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-white px-2 text-[10px] font-bold text-ink-950 disabled:opacity-50"
-                  >
-                    <Check className="h-3 w-3" aria-hidden="true" /> Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditing("")}
-                    className="inline-flex min-h-[28px] items-center rounded-md border border-white/12 px-2 text-[10px] font-semibold text-silver-300"
-                  >
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-silver-200">
-                    {item.label}
-                    {item.custom ? (
-                      <span className="ml-1.5 rounded border border-amber-400/30 bg-amber-400/10 px-1 py-0.5 text-[8.5px] font-semibold uppercase tracking-wide text-amber-200">
-                        Custom
-                      </span>
-                    ) : null}
-                    {!item.active ? (
-                      <span className="ml-1.5 text-[9px] uppercase tracking-wide text-silver-600">hidden</span>
-                    ) : null}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditing(item.id);
-                      setEditLabel(item.label);
-                    }}
-                    aria-label={`Rename ${item.label}`}
-                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-white/12 px-2 text-[10px] font-semibold text-silver-300 transition hover:text-white"
-                  >
-                    <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void toggle(item)}
-                    disabled={busy === item.id}
-                    className="inline-flex min-h-[28px] items-center rounded-md border border-white/12 px-2 text-[10px] font-semibold text-silver-300 transition hover:text-white disabled:opacity-50"
-                  >
-                    {item.active ? "Hide" : "Show"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void remove(item)}
-                    disabled={busy === item.id}
-                    aria-label={`Delete ${item.label}`}
-                    className="inline-flex min-h-[28px] items-center rounded-md border border-red-400/25 px-2 text-[10px] font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-            </div>
-          ))
+          items.map((item) => {
+            const selected = selectedCategory === item.label;
+            return (
+              <div
+                key={item.id}
+                className={clsx(
+                  "flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5",
+                  selected
+                    ? "border-amber-500/40 bg-amber-500/[0.08]"
+                    : item.active
+                      ? "border-white/10 bg-ink-950/50"
+                      : "border-white/[0.06] bg-ink-950/30 opacity-70"
+                )}
+              >
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white/[0.06] text-[9px] font-bold text-silver-300">
+                  {initials(item.label)}
+                </span>
+                {editing === item.id ? (
+                  <>
+                    <input
+                      value={editLabel}
+                      onChange={(event) => setEditLabel(event.target.value)}
+                      maxLength={40}
+                      autoFocus
+                      className="min-h-[30px] min-w-[140px] flex-1 rounded-md border border-white/15 bg-ink-950 px-2 text-[11.5px] text-white focus:border-white/35 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void save(item.id)}
+                      disabled={busy === item.id}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-white px-2 text-[10px] font-bold text-ink-950 disabled:opacity-50"
+                    >
+                      <Check className="h-3 w-3" aria-hidden="true" /> Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing("")}
+                      className="inline-flex min-h-[28px] items-center rounded-md border border-white/12 px-2 text-[10px] font-semibold text-silver-300"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedCategory((current) => (current === item.label ? "" : item.label))
+                      }
+                      className="min-w-0 flex-1 truncate text-left text-[11.5px] font-medium text-silver-200 transition hover:text-white"
+                      aria-pressed={selected}
+                      title={`Show reviews for ${item.label}`}
+                    >
+                      {item.label}
+                      {item.custom ? (
+                        <span className="ml-1.5 rounded border border-amber-400/30 bg-amber-400/10 px-1 py-0.5 text-[8.5px] font-semibold uppercase tracking-wide text-amber-200">
+                          Custom
+                        </span>
+                      ) : null}
+                      {!item.active ? (
+                        <span className="ml-1.5 text-[9px] uppercase tracking-wide text-silver-600">hidden</span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedCategory((current) => (current === item.label ? "" : item.label))
+                      }
+                      className={clsx(
+                        "inline-flex min-h-[28px] items-center rounded-md border px-2 text-[10px] font-semibold transition",
+                        selected
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                          : "border-white/12 text-silver-300 hover:text-white"
+                      )}
+                    >
+                      {selected ? "Showing reviews" : "View reviews"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditing(item.id);
+                        setEditLabel(item.label);
+                      }}
+                      aria-label={`Rename ${item.label}`}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-white/12 px-2 text-[10px] font-semibold text-silver-300 transition hover:text-white"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggle(item)}
+                      disabled={busy === item.id}
+                      className="inline-flex min-h-[28px] items-center rounded-md border border-white/12 px-2 text-[10px] font-semibold text-silver-300 transition hover:text-white disabled:opacity-50"
+                    >
+                      {item.active ? "Hide" : "Show"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void remove(item)}
+                      disabled={busy === item.id}
+                      aria-label={`Delete ${item.label}`}
+                      className="inline-flex min-h-[28px] items-center rounded-md border border-red-400/25 px-2 text-[10px] font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })
         )}
+      </div>
+
+      <div className="mt-4 rounded-xl border border-white/10 bg-ink-950/40 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-silver-400">
+              Reviews in category
+            </p>
+            <p className="mt-0.5 text-[10.5px] text-silver-500">
+              {selectedCategory
+                ? `Showing reviews users gave for "${selectedCategory}".`
+                : "Select a category above to see the reviews users gave in it."}
+            </p>
+          </div>
+          {selectedCategory ? (
+            <span className="ml-auto rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+              {categoryTotal} review{categoryTotal === 1 ? "" : "s"}
+            </span>
+          ) : null}
+        </div>
+
+        {selectedCategory ? (
+          <div className="mt-3">
+            {reviewsLoading ? (
+              <p className="flex items-center gap-2 text-[11.5px] text-silver-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" /> Loading reviews...
+              </p>
+            ) : reviewsError ? (
+              <p className="rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-2 text-[11px] text-red-300">{reviewsError}</p>
+            ) : categoryReviews.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-white/12 p-3 text-[11.5px] text-silver-500">
+                No reviews received in "{selectedCategory}" yet.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {categoryReviews.map((row) => (
+                  <li key={row.id} className="rounded-lg border border-white/10 bg-ink-950/60 p-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[11.5px] font-semibold text-white">{row.businessName}</p>
+                        <p className="truncate text-[10px] text-silver-500">
+                          {(row.customerName || "Anonymous")} · {formatWhen(row.ts)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 text-[10px]">
+                        {row.rating ? (
+                          <span className="inline-flex items-center gap-0.5 text-amber-300">
+                            {row.rating}
+                            <Star className="h-3 w-3 fill-amber-300" aria-hidden="true" />
+                          </span>
+                        ) : null}
+                        <span className={row.posted ? "text-emerald-300" : "text-silver-500"}>
+                          {row.posted ? "Posted" : "Not posted"}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="mt-1.5 whitespace-pre-wrap text-[11px] leading-relaxed text-silver-300">
+                      {row.review || "No text — rating only."}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
       </div>
     </section>
   );
 }
+
