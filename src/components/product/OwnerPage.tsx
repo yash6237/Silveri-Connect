@@ -324,10 +324,11 @@ export function OwnerPage({ token }: { token: string }) {
     tab === "overview" ||
     tab === "my-plan" ||
     tab === "customers" ||
+    tab === "customers-queue" ||
     tab === "history" ||
     tab === "profile"
       ? true
-      : tab === "texts" || tab === "texts-categories"
+      : tab === "texts" || tab === "texts-categories" || tab === "review-feedback"
         ? featureAllowed("review")
         : tab === "menu" || tab === "menu-activity"
           ? featureAllowed("menu")
