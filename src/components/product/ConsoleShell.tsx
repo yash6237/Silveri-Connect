@@ -65,6 +65,9 @@ export function ConsoleShell({
 }) {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(readTheme);
+  // Child links are hover-only. Keeping the open id here means the submenu
+  // disappears as soon as the pointer leaves the parent row, on every console.
+  const [openChildren, setOpenChildren] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -124,11 +127,25 @@ export function ConsoleShell({
                 const isActive = item.id === active;
                 const childActive = item.children?.some((child) => child.id === active) ?? false;
                 return (
-                  <li key={item.id}>
+                  <li
+                    key={item.id}
+                    onMouseEnter={() => item.children?.length && setOpenChildren(item.id)}
+                    onMouseLeave={() => setOpenChildren(null)}
+                    onFocus={() => item.children?.length && setOpenChildren(item.id)}
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                        setOpenChildren(null);
+                      }
+                    }}
+                  >
                     <button
                       type="button"
-                      onClick={() => onNavigate(item.id)}
+                      onClick={() => {
+                        if (item.children?.length) setOpenChildren(item.id);
+                        onNavigate(item.id);
+                      }}
                       aria-current={isActive ? "page" : undefined}
+                      aria-expanded={item.children?.length ? openChildren === item.id : undefined}
                       className={clsx(
                         "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium transition",
                         isActive || childActive
@@ -144,7 +161,7 @@ export function ConsoleShell({
                         </span>
                       ) : null}
                     </button>
-                    {item.children?.length ? (
+                    {item.children?.length && openChildren === item.id ? (
                       <ul
                         aria-label={`${item.label} sections`}
                         className="ml-3 mt-1 space-y-0.5 border-l border-white/10 pl-2"

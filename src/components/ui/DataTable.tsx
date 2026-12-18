@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Download, Search } from "lucide-react";
 import { downloadCsv, type CsvColumn } from "../../lib/csv";
+import { QuickRangePicker } from "./QuickRangePicker";
 
 export type DataColumn<T> = {
   key: string;
@@ -22,6 +23,8 @@ type DateFilter = {
   onFromChange: (value: string) => void;
   onToChange: (value: string) => void;
   onApply?: () => void;
+  /** Preferred: apply a complete range in one go, without stale React state. */
+  onApplyRange?: (from: string, to: string) => void;
   onReset?: () => void;
 };
 
@@ -34,7 +37,14 @@ type Props<T> = {
   empty?: ReactNode;
   pagination?: Pagination;
   dateFilter?: DateFilter;
-  search?: { value: string; onChange: (value: string) => void; placeholder?: string };
+  search?: {
+    value: string;
+    onChange: (value: string) => void;
+    placeholder?: string;
+    onApply?: () => void;
+  };
+  /** Dashboard tables stay search-free; list pages keep the easy search. */
+  hideSearch?: boolean;
   csv?: { filename: string; columns: CsvColumn<T>[]; rows?: T[] };
   toolbar?: ReactNode;
 };
@@ -49,51 +59,59 @@ export function DataTable<T>({
   pagination,
   dateFilter,
   search,
+  hideSearch = false,
   csv,
   toolbar,
 }: Props<T>) {
   const totalPages = pagination ? Math.max(1, Math.ceil(pagination.total / pagination.pageSize)) : 1;
   const csvRows = csv?.rows ?? rows;
 
+  const applyRange = (from: string, to: string) => {
+    if (dateFilter?.onApplyRange) {
+      dateFilter.onApplyRange(from, to);
+      return;
+    }
+    dateFilter?.onFromChange(from);
+    dateFilter?.onToChange(to);
+    dateFilter?.onApply?.();
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        {search ? (
-          <label className="relative min-w-[12rem] flex-1">
-            <span className="sr-only">{search.placeholder || "Search"}</span>
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
-            <input
-              value={search.value}
-              onChange={(event) => search.onChange(event.target.value)}
-              placeholder={search.placeholder || "Search"}
-              className="w-full rounded-lg border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-amber-400/50"
-            />
-          </label>
+        {search && !hideSearch ? (
+          <>
+            <label className="relative min-w-[12rem] flex-1">
+              <span className="sr-only">{search.placeholder || "Search"}</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
+              <input
+                value={search.value}
+                onChange={(event) => search.onChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") search.onApply?.();
+                }}
+                placeholder={search.placeholder || "Search"}
+                className="w-full rounded-lg border border-white/10 bg-white/5 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-amber-400/50"
+              />
+            </label>
+            {search.onApply ? (
+              <button
+                type="button"
+                onClick={search.onApply}
+                className="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold text-silver-200 transition hover:bg-white/5 hover:text-white"
+              >
+                Apply
+              </button>
+            ) : null}
+          </>
         ) : null}
         {dateFilter ? (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <input
-              type="date"
-              value={dateFilter.from}
-              onChange={(event) => dateFilter.onFromChange(event.target.value)}
-              aria-label="From date"
-              className="rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-white"
-            />
-            <span className="text-silver-500">to</span>
-            <input
-              type="date"
-              value={dateFilter.to}
-              onChange={(event) => dateFilter.onToChange(event.target.value)}
-              aria-label="To date"
-              className="rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-white"
-            />
-            {dateFilter.onApply ? (
-              <button type="button" onClick={dateFilter.onApply} className="rounded-lg border border-white/15 px-2.5 py-2 hover:bg-white/5">Apply</button>
-            ) : null}
-            {dateFilter.onReset ? (
-              <button type="button" onClick={dateFilter.onReset} className="rounded-lg border border-white/15 px-2.5 py-2 hover:bg-white/5">Reset</button>
-            ) : null}
-          </div>
+          <QuickRangePicker
+            from={dateFilter.from}
+            to={dateFilter.to}
+            onApply={applyRange}
+            onReset={dateFilter.onReset}
+          />
         ) : null}
         {toolbar}
         {csv ? (
