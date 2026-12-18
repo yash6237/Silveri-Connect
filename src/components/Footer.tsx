@@ -89,8 +89,8 @@ export function Footer() {
   return (
     <footer className="relative mt-10 border-t border-white/10 bg-ink-950/80">
       <div className="container-x py-14">
-        <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr_1fr]">
-          <div>
+        <div className="grid gap-10 lg:grid-cols-3">
+          <div className="lg:col-span-3">
             <Logo />
             <p className="mt-4 max-w-xs text-[13px] leading-relaxed text-silver-500">
               Helping Indian restaurants, shops and professionals grow digitally with QR reviews, digital menus, rewards and waiting queues.
@@ -108,6 +108,24 @@ export function Footer() {
               <Lock className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
               HTTPS only | no customer app
             </p>
+          </div>
+
+          <div>
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
+              Products
+            </h3>
+            <ul className="mt-4 space-y-2.5">
+              {footerProducts.map((product) => (
+                <li key={product.id}>
+                  <a
+                    href={`/#product-${product.id}`}
+                    className="text-[12.5px] text-silver-500 transition hover:text-silver-200"
+                  >
+                    {product.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div>
@@ -144,22 +162,6 @@ export function Footer() {
                     {legalContent[key].title}
                     <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                   </button>
-                </li>
-              ))}
-            </ul>
-
-            <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
-              Products
-            </h3>
-            <ul className="mt-4 space-y-2.5">
-              {footerProducts.map((product) => (
-                <li key={product.id}>
-                  <a
-                    href={`/#product-${product.id}`}
-                    className="text-[12.5px] text-silver-500 transition hover:text-silver-200"
-                  >
-                    {product.name}
-                  </a>
                 </li>
               ))}
             </ul>
