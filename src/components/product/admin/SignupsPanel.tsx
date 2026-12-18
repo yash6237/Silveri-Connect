@@ -15,6 +15,7 @@ import {
   approveSignup,
   getSignupMail,
   listSignups,
+  markSignupsSeen,
   rejectSignup,
   type MailDraft,
   type SignupRequest,
@@ -22,6 +23,7 @@ import {
 } from "../../../lib/app-api";
 import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
+import { QuickRangePicker } from "../../ui/QuickRangePicker";
 
 const STATUS_TABS: { id: "all" | SignupStatus; label: string }[] = [
   { id: "all", label: "All" },
@@ -89,6 +91,13 @@ export function SignupsPanel({ token }: { token: string }) {
       try {
         const data = await listSignups(token);
         setRows(data.signups);
+        // Opening this screen counts as reviewing the pending requests.
+        try {
+          await markSignupsSeen(token);
+          window.dispatchEvent(new CustomEvent("silveri:seen-change"));
+        } catch {
+          // Non-fatal: the sidebar badge refreshes on its next poll.
+        }
       } catch (err) {
         if (!silent) setError(err instanceof Error ? err.message : "Could not load signups.");
       } finally {
@@ -237,8 +246,18 @@ export function SignupsPanel({ token }: { token: string }) {
             )}
             Refresh
           </button>
-          <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="min-h-[36px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white" aria-label="From date" />
-          <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="min-h-[36px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white" aria-label="To date" />
+          <QuickRangePicker
+            from={fromDate}
+            to={toDate}
+            onApply={(nextFrom, nextTo) => {
+              setFromDate(nextFrom);
+              setToDate(nextTo);
+            }}
+            onReset={() => {
+              setFromDate("");
+              setToDate("");
+            }}
+          />
           <button type="button" onClick={() => downloadCsv("silveri-signups", visible, [{ header: "Business", value: (r) => r.businessName },{ header: "Owner", value: (r) => r.ownerName || "" },{ header: "Email", value: (r) => r.email },{ header: "Phone", value: (r) => r.phone || "" },{ header: "City", value: (r) => r.city || "" },{ header: "Status", value: (r) => r.status },{ header: "Created", value: (r) => r.createdAt }])} disabled={visible.length === 0} className="inline-flex min-h-[36px] items-center rounded-lg border border-white/15 px-3 text-[11px] font-semibold text-silver-300 transition hover:bg-white/5 disabled:opacity-40">Export CSV</button>
         </div>
       </div>

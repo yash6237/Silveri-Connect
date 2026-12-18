@@ -51,9 +51,22 @@ export function LinkedBusinessEditor({
   const [bulkStart, setBulkStart] = useState("");
   const [bulkEnd, setBulkEnd] = useState("");
   const [bulkBusy, setBulkBusy] = useState("");
+  const [moduleDraft, setModuleDraft] = useState({ review: true, menu: false, queue: false });
   const [error, setError] = useState("");
 
   const groups = useMemo(() => findLinkedGroups(restaurants), [restaurants]);
+
+  // Module switches start from the first selected business so an admin can
+  // see the current state and flip only what needs changing.
+  useEffect(() => {
+    const first = restaurants.find((item) => item.id === selectedIds[0]);
+    if (!first) return;
+    setModuleDraft({
+      review: Boolean(first.modules?.review),
+      menu: Boolean(first.modules?.menu),
+      queue: Boolean(first.modules?.queue),
+    });
+  }, [restaurants, selectedIds]);
 
   useEffect(() => {
     if (bulkPlan || plans.length === 0) return;
@@ -134,6 +147,22 @@ export function LinkedBusinessEditor({
         endDate: bulkEnd || addMonths(start, plan?.months || 0),
       },
       "plan updated"
+    );
+  };
+
+  const applyBulkModules = () => {
+    if (selectedIds.length === 0) return;
+    const features = (["review", "menu", "queue", "rewards"] as const).filter(
+      (key) =>
+        key === "rewards"
+          ? restaurants.some(
+              (item) => selectedIds.includes(item.id) && (item.features || []).includes("rewards")
+            )
+          : moduleDraft[key]
+    );
+    void applyBulk(
+      { modules: { ...moduleDraft }, features: [...features] },
+      "modules updated"
     );
   };
 
@@ -235,6 +264,44 @@ export function LinkedBusinessEditor({
               >
                 Enable
               </button>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/10 pt-2">
+              <span className="text-[9.5px] uppercase tracking-[0.12em] text-silver-500">
+                Modules
+              </span>
+              {(["review", "menu", "queue"] as const).map((key) => (
+                <label
+                  key={key}
+                  className="inline-flex items-center gap-1 text-[10.5px] capitalize text-silver-300"
+                >
+                  <input
+                    type="checkbox"
+                    checked={moduleDraft[key]}
+                    onChange={(event) =>
+                      setModuleDraft((current) => ({ ...current, [key]: event.target.checked }))
+                    }
+                    className="h-3.5 w-3.5 accent-amber-500"
+                  />
+                  {key}
+                </label>
+              ))}
+              <button
+                type="button"
+                onClick={applyBulkModules}
+                disabled={bulkBusy !== ""}
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+              >
+                {bulkBusy === "modules updated" ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Save className="h-3 w-3" />
+                )}
+                Apply modules
+              </button>
+              <span className="text-[9.5px] text-silver-600">
+                Rewards stay as bought; changes apply only to the selected businesses.
+              </span>
             </div>
           </div>
         </div>

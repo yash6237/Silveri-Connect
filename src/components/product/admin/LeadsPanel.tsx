@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Inbox, Mail, RefreshCw } from "lucide-react";
 import {
   listLeads,
+  markLeadsSeen,
   updateLeadStatus,
 } from "../../../lib/app-api";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
@@ -46,6 +47,13 @@ export function LeadsPanel({ token }: { token: string }) {
     try {
       const data = await listLeads(token);
       setLeads(Array.isArray(data.leads) ? data.leads : []);
+      // This screen is where leads become "seen" — the sidebar badge clears.
+      try {
+        await markLeadsSeen(token);
+        window.dispatchEvent(new CustomEvent("silveri:seen-change"));
+      } catch {
+        // Non-fatal: badges refresh on the next poll if this call fails.
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not load leads.";
       setError(message);

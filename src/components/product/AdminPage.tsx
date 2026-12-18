@@ -30,7 +30,15 @@ import {
 } from "lucide-react";
 import {
   addQr,
-  adminLogin,
+  approveAdminApproval,
+  createAdminAccount,
+  deleteAdminAccount,
+  getAdminSession,
+  listAdminAccounts,
+  listAdminApprovals,
+  rejectAdminApproval,
+  setAdminAccountStatus,
+  unifiedLogin,
   copyText,
   createRestaurant,
   deleteRestaurant,
@@ -84,15 +92,31 @@ import { ModuleActivityPanel } from "./admin/ModuleActivityPanel";
 import { ClientProfilePanel } from "./admin/ClientProfilePanel";
 import { LeadsPanel } from "./admin/LeadsPanel";
 import { downloadCsv } from "../../lib/csv";
-import { ActivityFeed, RecentScans } from "./admin/AdminReports";
+import { ActivityFeed, RecentScans, ScanSummaryCards } from "./admin/AdminReports";
+import { RatingDonut } from "./admin/RatingDonut";
 import { StatCard } from "../ui/StatCard";
 import { DataTable } from "../ui/DataTable";
+import { QuickRangePicker } from "../ui/QuickRangePicker";
 import { getAdminQueue, type AdminQueueRow } from "../../lib/app-api";
 import { ConfirmProvider, useConfirm } from "../ui/ConfirmDialog";
 import { ToastProvider, useToast } from "../ui/Toast";
-import type { AdminSummary, ScanEvent } from "../../lib/app-api";
+import type {
+  AdminAccount,
+  AdminApproval,
+  AdminSession,
+  AdminSummary,
+  ScanEvent,
+} from "../../lib/app-api";
 
 const TOKEN_KEY = "silveri_admin_token";
+
+function safeApprovalBody(body: Record<string, unknown> | undefined): string {
+  return JSON.stringify(
+    body || {},
+    (key, value) => (/password/i.test(key) ? "[hidden]" : value),
+    2
+  );
+}
 
 type AdminView =
   | "dashboard"
@@ -111,6 +135,8 @@ type AdminView =
   | "plans"
   | "plans-editable"
   | "client-profile"
+  | "team"
+  | "approvals"
   | "my-profile"
   | "settings";
 
@@ -181,6 +207,14 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   "client-profile": {
     title: "Client Profile",
     subtitle: "Full profile of one client: contact, plan, QRs and modules.",
+  },
+  team: {
+    title: "Admin Team",
+    subtitle: "Hire admins and control their access. Super admin only.",
+  },
+  approvals: {
+    title: "Approvals",
+    subtitle: "Actions requested by admins, waiting for super-admin review.",
   },
   "my-profile": {
     title: "My Profile",
@@ -343,10 +377,16 @@ function AdminConsole() {
       return "";
     }
   });
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [view, setView] = useState<AdminView>("dashboard");
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const [adminAccounts, setAdminAccounts] = useState<AdminAccount[]>([]);
+  const [approvals, setApprovals] = useState<AdminApproval[]>([]);
+  const [teamDraft, setTeamDraft] = useState({ email: "", password: "", name: "" });
+  const [teamBusy, setTeamBusy] = useState(false);
   const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [selectedId, setSelectedId] = useState("");
@@ -395,6 +435,8 @@ function AdminConsole() {
   const [sortBy, setSortBy] = useState<BusinessSort>("newest");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [rowPlanBusy, setRowPlanBusy] = useState("");
 
   const [editing, setEditing] = useState<Restaurant | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({
@@ -436,6 +478,7 @@ function AdminConsole() {
   const [queueLoading, setQueueLoading] = useState(false);
   const [scans, setScans] = useState<ScanEvent[]>([]);
   const [dataError, setDataError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const { toast: pushToast, success: pushSuccess, error: pushError } = useToast();
   const { confirm } = useConfirm();
 
@@ -555,7 +598,11 @@ function AdminConsole() {
     setBusy(true);
     setError("");
     try {
-      const data = await adminLogin(password);
+      const data = await unifiedLogin(email.trim(), password);
+      if (data.role === "owner") {
+        setError("This email belongs to an owner. Use /login for the owner console.");
+        return;
+      }
       try {
         localStorage.setItem(TOKEN_KEY, data.token);
       } catch {
@@ -853,6 +900,23 @@ function AdminConsole() {
     }
   };
 
+  // Per-row plan assignment: linked businesses can each be on a different plan
+  // without using the bulk selector above.
+  const changeRowPlan = async (rest: Restaurant, planId: string) => {
+    setRowPlanBusy(rest.id);
+    try {
+      const updated = await updateRestaurant(token, rest.id, { plan: planId || "" });
+      setRestaurants((prev) =>
+        prev.map((item) => (item.id === updated.id ? { ...item, ...updated, stats: item.stats } : item))
+      );
+      pushToast(planId ? "Plan assigned." : "Plan removed.");
+    } catch (err) {
+      pushError(err instanceof Error ? err.message : "Could not change the plan.");
+    } finally {
+      setRowPlanBusy("");
+    }
+  };
+
   const patchPlanDraft = (index: number, patch: Partial<PlanOption>) => {
     setPlanDraft((current) =>
       current.map((item, i) => (i === index ? { ...item, ...patch } : item))
@@ -997,7 +1061,7 @@ function AdminConsole() {
   const isBusinessList = view === "business-all" || businessScope !== null;
 
   const visibleBusinesses = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = appliedSearch.trim().toLowerCase();
     const list = restaurants.filter((rest) => {
       if (businessScope && !rest.modules?.[businessScope]) return false;
       if (query) {
@@ -1043,7 +1107,7 @@ function AdminConsole() {
       }
       return String(b.createdAt).localeCompare(String(a.createdAt));
     });
-  }, [restaurants, search, statusFilter, planFilter, sortBy, businessScope]);
+  }, [restaurants, appliedSearch, statusFilter, planFilter, sortBy, businessScope]);
 
   const totalPages = Math.max(1, Math.ceil(visibleBusinesses.length / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -1183,8 +1247,14 @@ function AdminConsole() {
       const [leadData, signupData] = await Promise.all([listLeads(token), listSignups(token)]);
       const leads = Array.isArray(leadData.leads) ? leadData.leads : [];
       const signups = Array.isArray(signupData.signups) ? signupData.signups : [];
-      setNewLeadCount(leads.filter((lead) => (lead.status || "new") === "new").length);
-      setPendingSignupCount(signups.filter((entry) => (entry.status || "pending") === "pending").length);
+      // The red badge means "unseen new activity", not merely "status = new".
+      setNewLeadCount(
+        leads.filter((lead) => (lead.status || "new") === "new" && !lead.seenAt).length
+      );
+      setPendingSignupCount(
+        signups.filter((entry) => (entry.status || "pending") === "pending" && !entry.seenAt)
+          .length
+      );
     } catch {
       // Keep console usable if notification poll fails.
     }
@@ -1193,8 +1263,46 @@ function AdminConsole() {
   useEffect(() => {
     void loadNotifications();
     const timer = window.setInterval(() => void loadNotifications(), 30000);
-    return () => window.clearInterval(timer);
+    // A panel marks items seen and tells the sidebar to refresh immediately.
+    const onSeen = () => void loadNotifications();
+    window.addEventListener("silveri:seen-change", onSeen);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("silveri:seen-change", onSeen);
+    };
   }, [loadNotifications, view]);
+
+  useEffect(() => {
+    if (!token) {
+      setAdminSession(null);
+      return;
+    }
+    void getAdminSession(token).then(setAdminSession).catch(() => setAdminSession(null));
+  }, [token]);
+
+  const refreshTeamData = useCallback(async () => {
+    if (!token) return;
+    const [accounts, requests] = await Promise.allSettled([
+      listAdminAccounts(token),
+      listAdminApprovals(token),
+    ]);
+    if (accounts.status === "fulfilled") setAdminAccounts(accounts.value);
+    if (requests.status === "fulfilled") setApprovals(requests.value);
+  }, [token]);
+
+  useEffect(() => {
+    if (!token || (view !== "team" && view !== "approvals")) return;
+    void refreshTeamData();
+  }, [token, view, refreshTeamData]);
+
+  useEffect(() => {
+    const onApproval = (event: Event) => {
+      const detail = (event as CustomEvent<Error>).detail;
+      pushSuccess(detail?.message || "Sent to the super admin for approval.");
+    };
+    window.addEventListener("silveri:approval-required", onApproval);
+    return () => window.removeEventListener("silveri:approval-required", onApproval);
+  }, [pushSuccess]);
 
   /* ----------------------------- Login screen ---------------------------- */
   if (!token) {
@@ -1205,15 +1313,28 @@ function AdminConsole() {
             <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
               <ShieldCheck className="h-5 w-5" aria-hidden="true" />
             </span>
-            <h1 className="mt-4 text-xl font-semibold text-white">Super admin console</h1>
+            <h1 className="mt-4 text-xl font-semibold text-white">Admin console</h1>
             <p className="mt-1 text-[12.5px] leading-relaxed text-silver-500">
-              Sign in to manage every business, product, QR code and analytics entry.
+              Your email detects your role. Super admins manage everything; admins send changes for approval.
             </p>
 
             <form onSubmit={handleLogin} className="mt-5 space-y-3">
               <label className="block">
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                  Admin password
+                  Email
+                </span>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  autoComplete="email"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  placeholder="admin@company.com"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Password
                 </span>
                 <input
                   type="password"
@@ -1233,7 +1354,7 @@ function AdminConsole() {
 
               <button
                 type="submit"
-                disabled={busy || password.length < 1}
+                disabled={busy || !email || !password}
                 className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
@@ -1317,6 +1438,15 @@ function AdminConsole() {
       label: "Account",
       items: [
         { id: "client-profile", label: "Client Profile", icon: Building2 },
+        {
+          id: "team",
+          label: "Team & Approvals",
+          icon: ShieldCheck,
+          children: [
+            { id: "team", label: "Admin team" },
+            { id: "approvals", label: "Approvals" },
+          ],
+        },
         { id: "my-profile", label: "My Profile", icon: UserRound },
         { id: "settings", label: "Settings", icon: Settings },
       ],
@@ -1337,31 +1467,24 @@ function AdminConsole() {
       }}
       actions={
         <>
-          {(newLeadCount + pendingSignupCount) > 0 ? (
-            <button
-              type="button"
-              onClick={() => setView(newLeadCount > 0 ? "leads" : "signups")}
-              className="relative inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 text-[11px] font-semibold text-red-200 transition hover:bg-red-500/15"
-              aria-label={`${newLeadCount + pendingSignupCount} new notifications`}
-              title="New signups/leads"
-            >
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
-              </span>
-              {newLeadCount + pendingSignupCount} new
-            </button>
-          ) : null}
           <button
             type="button"
-            onClick={() =>
-              load(token, appliedFilters).catch((err) =>
-                setError(err instanceof Error ? err.message : "Refresh failed.")
-              )
-            }
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white"
+            disabled={refreshing}
+            onClick={async () => {
+              setRefreshing(true);
+              try {
+                await load(token, appliedFilters);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Refresh failed.");
+              } finally {
+                setRefreshing(false);
+              }
+            }}
+            aria-busy={refreshing}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white disabled:cursor-wait disabled:opacity-70"
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+            <RefreshCw className={clsx("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" />
+            {refreshing ? "Refreshing…" : "Refresh"}
           </button>
           <button
             type="button"
@@ -1377,6 +1500,224 @@ function AdminConsole() {
         <p role="alert" className="mb-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[12px] text-red-300">
           {error}
         </p>
+      ) : null}
+
+      {view === "team" ? (
+        <div className="mt-5 space-y-4">
+          <section className="panel p-5">
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              Hire an admin
+            </h2>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-silver-500">
+              Admins get the same console. Their email is detected on the login page, and every change
+              they make waits for your approval.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+              <label className="block">
+                <span className="text-[10px] uppercase tracking-wider text-silver-500">Name</span>
+                <input
+                  value={teamDraft.name}
+                  onChange={(event) => setTeamDraft((d) => ({ ...d, name: event.target.value }))}
+                  placeholder="Admin name"
+                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] uppercase tracking-wider text-silver-500">Email</span>
+                <input
+                  type="email"
+                  value={teamDraft.email}
+                  onChange={(event) => setTeamDraft((d) => ({ ...d, email: event.target.value }))}
+                  placeholder="admin@company.com"
+                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] uppercase tracking-wider text-silver-500">Password</span>
+                <input
+                  type="password"
+                  value={teamDraft.password}
+                  onChange={(event) => setTeamDraft((d) => ({ ...d, password: event.target.value }))}
+                  placeholder="At least 8 characters"
+                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={teamBusy || !teamDraft.email || teamDraft.password.length < 8}
+                onClick={async () => {
+                  setTeamBusy(true);
+                  try {
+                    const admin = await createAdminAccount(token, teamDraft);
+                    pushSuccess(`${admin.email} can now sign in.`);
+                    setTeamDraft({ email: "", password: "", name: "" });
+                    await refreshTeamData();
+                  } catch (err) {
+                    pushError(err instanceof Error ? err.message : "Could not hire admin.");
+                  } finally {
+                    setTeamBusy(false);
+                  }
+                }}
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
+              >
+                {teamBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />}
+                Hire admin
+              </button>
+            </div>
+          </section>
+
+          <section className="panel p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Admins
+              </h2>
+              <button type="button" onClick={() => void refreshTeamData()} className="text-[11px] text-silver-400 hover:text-white">
+                Refresh
+              </button>
+            </div>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[36rem] text-left text-[12px]">
+                <thead className="text-[10px] uppercase tracking-wider text-silver-500">
+                  <tr><th className="py-2">Admin</th><th>Status</th><th>Last sign in</th><th>Actions</th></tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {adminAccounts.map((admin) => (
+                    <tr key={admin.id}>
+                      <td className="py-2.5">
+                        <p className="font-semibold text-white">{admin.name}</p>
+                        <p className="text-[11px] text-silver-500">{admin.email}</p>
+                      </td>
+                      <td className="py-2.5 text-silver-300 capitalize">{admin.status}</td>
+                      <td className="py-2.5 text-silver-500">
+                        {admin.lastLoginAt ? new Date(admin.lastLoginAt).toLocaleString() : "Never"}
+                      </td>
+                      <td className="py-2.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await setAdminAccountStatus(token, admin.id, admin.status === "active" ? "disabled" : "active");
+                                await refreshTeamData();
+                                pushSuccess(`Admin ${admin.status === "active" ? "disabled" : "enabled"}.`);
+                              } catch (err) {
+                                pushError(err instanceof Error ? err.message : "Could not update admin.");
+                              }
+                            }}
+                            className="rounded-lg border border-white/15 px-2.5 py-1.5 text-[11px] hover:bg-white/5"
+                          >
+                            {admin.status === "active" ? "Disable" : "Enable"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await deleteAdminAccount(token, admin.id);
+                                await refreshTeamData();
+                                pushSuccess("Admin removed.");
+                              } catch (err) {
+                                pushError(err instanceof Error ? err.message : "Could not remove admin.");
+                              }
+                            }}
+                            className="rounded-lg border border-red-500/25 px-2.5 py-1.5 text-[11px] text-red-300 hover:bg-red-500/10"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {!adminAccounts.length ? (
+                    <tr><td colSpan={4} className="py-4 text-center text-silver-500">No admins hired yet.</td></tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {view === "approvals" ? (
+        <div className="mt-5 space-y-4">
+          <section className="panel p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Pending approvals
+                </h2>
+                <p className="mt-1 text-[11px] text-silver-500">
+                  {adminSession?.role === "admin"
+                    ? "Your requested changes and their current status."
+                    : "Approve or reject changes requested by your admins."}
+                </p>
+              </div>
+              <button type="button" onClick={() => void refreshTeamData()} className="text-[11px] text-silver-400 hover:text-white">
+                Refresh
+              </button>
+            </div>
+            <ul className="mt-3 space-y-2.5">
+              {approvals.map((approval) => (
+                <li key={approval.id} className="rounded-xl border border-white/10 bg-ink-950/50 p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-semibold text-white">
+                        {approval.method} {approval.path}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-silver-500">
+                        {approval.requestedBy?.name || "Admin"} · {new Date(approval.createdAt).toLocaleString()} ·{" "}
+                        <span className="capitalize">{approval.status}</span>
+                      </p>
+                    </div>
+                    {approval.status === "pending" && adminSession?.role === "super_admin" ? (
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await approveAdminApproval(token, approval.id);
+                              pushSuccess("Approved and applied.");
+                              await refreshTeamData();
+                              await load(token, appliedFilters).catch(() => {});
+                            } catch (err) {
+                              pushError(err instanceof Error ? err.message : "Could not approve.");
+                            }
+                          }}
+                          className="rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-ink-950"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await rejectAdminApproval(token, approval.id);
+                              await refreshTeamData();
+                            } catch (err) {
+                              pushError(err instanceof Error ? err.message : "Could not reject.");
+                            }
+                          }}
+                          className="rounded-lg border border-white/15 px-3 py-1.5 text-[11px]"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                  {Object.keys(approval.body || {}).length ? (
+                    <pre className="mt-2 max-h-28 overflow-auto rounded-lg bg-black/30 p-2 text-[10.5px] text-silver-400">
+                      {safeApprovalBody(approval.body)}
+                    </pre>
+                  ) : null}
+                </li>
+              ))}
+              {!approvals.length ? (
+                <li className="rounded-xl border border-dashed border-white/15 p-6 text-center text-[12px] text-silver-500">
+                  No approval requests yet.
+                </li>
+              ) : null}
+            </ul>
+          </section>
+        </div>
       ) : null}
 
       {view === "business-add" ? (
@@ -1947,19 +2288,34 @@ function AdminConsole() {
                 </span>
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto]">
-                <label className="block">
-                  <span className="sr-only">Search businesses</span>
-                  <input
-                    value={search}
-                    onChange={(event) => {
-                      setSearch(event.target.value);
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto_auto]">
+                <div className="flex gap-1.5">
+                  <label className="block min-w-0 flex-1">
+                    <span className="sr-only">Search businesses</span>
+                    <input
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          setAppliedSearch(search);
+                          setPage(1);
+                        }
+                      }}
+                      placeholder="Search name, owner, phone, city…"
+                      className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedSearch(search);
                       setPage(1);
                     }}
-                    placeholder="Search name, owner, phone, city…"
-                    className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
-                  />
-                </label>
+                    className="min-h-[38px] rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
+                  >
+                    Apply
+                  </button>
+                </div>
                 <label className="block">
                   <span className="sr-only">Filter by status</span>
                   <select
@@ -2008,21 +2364,6 @@ function AdminConsole() {
                     <option value="amount">Amount high → low</option>
                   </select>
                 </label>
-                <select
-                  aria-label="Rows per page"
-                  value={pageSize}
-                  onChange={(event) => {
-                    setPageSize(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none lg:w-auto"
-                >
-                  {[10, 25, 50].map((size) => (
-                    <option key={size} value={size}>
-                      {size} / page
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {/* Table header — hidden on phones where rows stack instead. */}
@@ -2136,6 +2477,22 @@ function AdminConsole() {
                               ? `₹${rest.subscription.amount.toLocaleString("en-IN")}`
                               : "—"}
                           </p>
+                          {view === "business-all" ? (
+                            <select
+                              aria-label={`Plan for ${rest.name}`}
+                              value={rest.subscription?.plan || ""}
+                              disabled={rowPlanBusy === rest.id}
+                              onChange={(event) => void changeRowPlan(rest, event.target.value)}
+                              className="mt-1 min-h-[28px] w-full max-w-[140px] rounded-md border border-white/10 bg-ink-950/70 px-1.5 text-[10px] text-silver-300 disabled:opacity-50"
+                            >
+                              <option value="">No plan</option>
+                              {plans.map((plan) => (
+                                <option key={plan.id} value={plan.id}>
+                                  {plan.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
                         </div>
 
                         <div className="min-w-0 space-y-1">
@@ -2261,7 +2618,7 @@ function AdminConsole() {
                               {modules.review ? (
                                 <div>
                                   <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                                    Review link · {activeQr?.label ?? "Main counter"}
+                                    Review link · {activeQr?.label ?? "Login page"}
                                   </p>
                                   <div className="mt-1 flex items-center gap-2">
                                     <p className="min-w-0 flex-1 break-all text-[11px] text-silver-300">
@@ -2575,6 +2932,21 @@ function AdminConsole() {
                   >
                     Next
                   </button>
+                  <select
+                    aria-label="Rows per page"
+                    value={pageSize}
+                    onChange={(event) => {
+                      setPageSize(Number(event.target.value));
+                      setPage(1);
+                    }}
+                    className="min-h-[32px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[10.5px] text-white focus:border-white/30 focus:outline-none"
+                  >
+                    {[10, 25, 50].map((size) => (
+                      <option key={size} value={size}>
+                        {size} / page
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
             ) : null}
@@ -2586,109 +2958,72 @@ function AdminConsole() {
         <div className="mt-5 space-y-4">
           {/* Filters */}
           <section className="panel p-4">
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
-              <label className="block">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                  Business
-                </span>
-                <select
-                  value={filters.restaurantId}
-                  onChange={(event) => setFilters((f) => ({ ...f, restaurantId: event.target.value }))}
-                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
-                >
-                  <option value="">All businesses</option>
-                  {restaurants.map((rest) => (
-                    <option key={rest.id} value={rest.id}>
-                      {rest.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                  From
-                </span>
-                <input
-                  type="date"
-                  value={filters.from}
-                  onChange={(event) => setFilters((f) => ({ ...f, from: event.target.value }))}
-                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
-                />
-              </label>
-              <label className="block">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                  To
-                </span>
-                <input
-                  type="date"
-                  value={filters.to}
-                  onChange={(event) => setFilters((f) => ({ ...f, to: event.target.value }))}
-                  className="mt-1 min-h-[40px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
-                />
-              </label>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setAppliedFilters(filters)}
-                  className="inline-flex min-h-[40px] items-center rounded-xl bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400"
-                >
-                  Apply
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilters(EMPTY_FILTERS);
-                    setAppliedFilters(EMPTY_FILTERS);
-                  }}
-                  className="inline-flex min-h-[40px] items-center rounded-xl border border-white/10 px-3 text-[11.5px] font-semibold text-silver-300 transition hover:border-white/20"
-                >
-                  Reset
-                </button>
-              </div>
+            <QuickRangePicker
+              from={appliedFilters.from}
+              to={appliedFilters.to}
+              onApply={(from, to) => {
+                const next = { ...filters, from, to };
+                setFilters(next);
+                setAppliedFilters(next);
+              }}
+              onReset={() => {
+                setFilters(EMPTY_FILTERS);
+                setAppliedFilters(EMPTY_FILTERS);
+              }}
+              leading={
+                <label className="block">
+                  <span className="sr-only">Business</span>
+                  <select
+                    value={filters.restaurantId}
+                    onChange={(event) => {
+                      const next = { ...filters, restaurantId: event.target.value };
+                      setFilters(next);
+                      setAppliedFilters(next);
+                    }}
+                    className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+                  >
+                    <option value="">All businesses</option>
+                    {restaurants.map((rest) => (
+                      <option key={rest.id} value={rest.id}>
+                        {rest.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              }
+            />
+          </section>
+
+          {/* Upper half: activity feed + last scan, side by side. */}
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+            <ActivityFeed rows={activity} loading={!adminSummary && !dataError} error={dataError} />
+            <RecentScans rows={scans} />
+          </div>
+
+          {/* Lower half: rating breakdown + scan snapshot, side by side. */}
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+            <RatingDonut byRating={overview?.totals.byRating} />
+            <div className="space-y-4">
+              <section className="panel p-5">
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Scan snapshot
+                </h2>
+                <p className="mt-1 text-[11px] text-silver-500">QR usage across every module</p>
+                <div className="mt-3">
+                  <ScanSummaryCards summary={adminSummary} />
+                </div>
+              </section>
+              <DashboardBoxes
+                restaurants={restaurants}
+                onOpen={(business) => {
+                  setProfileId(business.id);
+                  setView("client-profile");
+                }}
+                onRenew={openEdit}
+                onRemind={(business, status) => setMailFor({ business, status })}
+              />
             </div>
-          </section>
-
-          <DashboardBoxes
-            restaurants={restaurants}
-            onOpen={(business) => {
-              setProfileId(business.id);
-              setView("client-profile");
-            }}
-            onRenew={openEdit}
-            onRemind={(business, status) => setMailFor({ business, status })}
-          />
-
-          <ActivityFeed rows={activity} loading={!adminSummary && !dataError} error={dataError} />
-
-          <RecentScans rows={scans} />
-
-          <section className="panel p-5">
-            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-              Rating breakdown
-            </h2>
-            <ul className="mt-3 space-y-2.5">
-              {[5, 4, 3, 2, 1].map((value) => {
-                const count = Number(overview?.totals.byRating?.[String(value)] ?? 0);
-                const max = Math.max(1, ...Object.values(overview?.totals.byRating ?? {}).map(Number));
-                const pct = Math.round((count / max) * 100);
-                return (
-                  <li key={value} className="flex items-center gap-3">
-                    <span className="w-8 shrink-0 text-[11.5px] font-semibold text-silver-300">{value}★</span>
-                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
-                      <span
-                        className={clsx(
-                          "block h-full rounded-full",
-                          value >= 3 ? "bg-emerald-400/80" : "bg-red-400/70"
-                        )}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </span>
-                    <span className="w-8 shrink-0 text-right text-[11px] text-silver-500">{count}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          </div>
 
         </div>
       ) : null}

@@ -31,6 +31,7 @@ import {
 } from "../../../lib/app-api";
 import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
+import { QuickRangePicker } from "../../ui/QuickRangePicker";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -69,6 +70,36 @@ function displayName(user: VisitorUser): string {
   return user.known ? "Saved customer" : "Anonymous visitor";
 }
 
+const FEATURE_LABELS = {
+  review: "Review",
+  menu: "Menu",
+  queue: "Queue",
+  rewards: "Rewards",
+} as const;
+
+function planFor(business: Restaurant | undefined): string {
+  if (!business) return "—";
+  return business.subscription?.planLabel || business.subscription?.plan || "No plan";
+}
+
+function featuresFor(business: Restaurant | undefined): string {
+  if (!business) return "—";
+  // Rewards can live on a feature list or on a module flag on older records.
+  const flags = (business.modules ?? {}) as {
+    review?: boolean;
+    menu?: boolean;
+    queue?: boolean;
+    rewards?: boolean;
+  };
+  const listed = [...(business.features ?? []), ...(business.enabledProducts ?? [])].map((item) =>
+    item.toLowerCase()
+  );
+  const labels = (Object.keys(FEATURE_LABELS) as Array<keyof typeof FEATURE_LABELS>)
+    .filter((key) => Boolean(flags[key]) || listed.includes(key))
+    .map((key) => FEATURE_LABELS[key]);
+  return labels.length ? labels.join(", ") : "—";
+}
+
 type Draft = {
   search: string;
   businessId: string;
@@ -101,7 +132,7 @@ export function UsersPanel({
   restaurants: Restaurant[];
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<VisitorList | null>(null);
   const [loading, setLoading] = useState(false);
@@ -114,14 +145,9 @@ export function UsersPanel({
   const [notice, setNotice] = useState("");
   const { confirm } = useConfirm();
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(draft.search.trim()), 350);
-    return () => window.clearTimeout(timer);
-  }, [draft.search]);
-
   const params = useMemo<VisitorParams>(
     () => ({
-      search,
+      search: appliedSearch,
       businessId: draft.businessId || undefined,
       source: draft.source,
       reviewed: draft.reviewed,
@@ -132,7 +158,7 @@ export function UsersPanel({
       from: draft.from || undefined,
       to: draft.to || undefined,
     }),
-    [search, draft, page]
+    [appliedSearch, draft, page]
   );
 
   const load = useCallback(async () => {
@@ -152,6 +178,11 @@ export function UsersPanel({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const applySearch = () => {
+    setAppliedSearch(draft.search.trim());
+    setPage(1);
+  };
 
   const openDetail = useCallback(
     async (user: VisitorUser) => {
@@ -217,6 +248,11 @@ export function UsersPanel({
     () => restaurants.slice().sort((a, b) => a.name.localeCompare(b.name)),
     [restaurants]
   );
+  const restaurantsById = useMemo(
+    () => new Map(restaurants.map((restaurant) => [restaurant.id, restaurant])),
+    [restaurants]
+  );
+  const detailBusiness = detail ? restaurantsById.get(detail.businessId) : undefined;
 
   return (
     <div className="mt-5 space-y-4">
@@ -229,7 +265,6 @@ export function UsersPanel({
           { label: "Posted on Google", value: summary?.posted ?? 0, icon: Send },
           { label: "From QR", value: summary?.qr ?? 0, icon: QrCode },
           { label: "Direct link", value: summary?.direct ?? 0, icon: Monitor },
-          { label: "Orders", value: summary?.orders ?? 0, icon: Users },
         ].map((card) => (
           <div key={card.label} className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
@@ -239,44 +274,6 @@ export function UsersPanel({
             <p className="mt-1.5 font-display text-2xl font-semibold text-white">{card.value}</p>
           </div>
         ))}
-      </section>
-
-      <section className="panel p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-[12.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-              Users by business
-            </h2>
-            <p className="mt-0.5 text-[10.5px] text-silver-500">
-              How many users each business has, and how many businesses use the menu and queue modules.
-            </p>
-          </div>
-          <div className="flex gap-1.5 text-[10px] text-silver-400">
-            <span className="rounded-md border border-white/12 px-2 py-1">
-              Digital menu: {restaurants.filter((rest) => rest.modules?.menu).length}
-            </span>
-            <span className="rounded-md border border-white/12 px-2 py-1">
-              Waiting queue: {restaurants.filter((rest) => rest.modules?.queue).length}
-            </span>
-          </div>
-        </div>
-        {summary?.byBusiness?.length ? (
-          <ul className="mt-2.5 flex gap-1.5 overflow-x-auto pb-1">
-            {summary.byBusiness.map((row) => (
-              <li
-                key={row.id}
-                className="shrink-0 rounded-xl border border-white/[0.08] bg-ink-950/50 px-2.5 py-2"
-              >
-                <p className="max-w-[160px] truncate text-[11.5px] font-semibold text-white">{row.name}</p>
-                <p className="text-[10px] text-silver-500">
-                  {row.visitors} users · {row.reviewed} reviews · {row.orders} orders
-                </p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-[11.5px] text-silver-500">No users found for any business yet.</p>
-        )}
       </section>
 
       <section className="panel p-4">
@@ -290,12 +287,21 @@ export function UsersPanel({
               value={draft.search}
               onChange={(event) => {
                 setDraft((current) => ({ ...current, search: event.target.value }));
-                setPage(1);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") applySearch();
               }}
               placeholder="Search name, phone, device, IP or business"
               className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
             />
           </label>
+          <button
+            type="button"
+            onClick={applySearch}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white"
+          >
+            <Search className="h-3.5 w-3.5" aria-hidden="true" /> Apply
+          </button>
           <select
             value={draft.businessId}
             onChange={(event) => {
@@ -383,9 +389,39 @@ export function UsersPanel({
               </option>
             ))}
           </select>
-          <input type="date" value={draft.from} onChange={(e)=>{ setDraft((c)=>({...c, from:e.target.value})); setPage(1); }} className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none" />
-          <input type="date" value={draft.to} onChange={(e)=>{ setDraft((c)=>({...c, to:e.target.value})); setPage(1); }} className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none" />
-          <button type="button" onClick={() => downloadCsv('silveri-users', users, [{header:'Name',value:(r)=>r.name||''},{header:'Phone',value:(r)=>r.phone||''},{header:'Email',value:(r)=>r.email||''},{header:'Business',value:(r)=>r.businessName},{header:'Scans',value:(r)=>r.scans},{header:'Reviews',value:(r)=>r.reviews},{header:'Posted',value:(r)=>r.posted},{header:'Orders',value:(r)=>r.orders},{header:'Last seen',value:(r)=>r.lastSeen}])} disabled={users.length===0} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white disabled:opacity-40">Export CSV</button>
+          <QuickRangePicker
+            from={draft.from}
+            to={draft.to}
+            onApply={(from, to) => {
+              setDraft((current) => ({ ...current, from, to }));
+              setPage(1);
+            }}
+            onReset={() => {
+              setDraft((current) => ({ ...current, from: "", to: "" }));
+              setPage(1);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv("silveri-users", users, [
+                { header: "Name", value: (row) => row.name || "" },
+                { header: "Phone", value: (row) => row.phone || "" },
+                { header: "Email", value: (row) => row.email || "" },
+                { header: "Business", value: (row) => row.businessName },
+                { header: "Plan", value: (row) => planFor(restaurantsById.get(row.businessId)) },
+                { header: "Features", value: (row) => featuresFor(restaurantsById.get(row.businessId)) },
+                { header: "Scans", value: (row) => row.scans },
+                { header: "Reviews", value: (row) => row.reviews },
+                { header: "Posted", value: (row) => row.posted },
+                { header: "Last seen", value: (row) => row.lastSeen },
+              ])
+            }
+            disabled={users.length === 0}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white disabled:opacity-40"
+          >
+            Export CSV
+          </button>
           <button
             type="button"
             onClick={() => void load()}
@@ -420,17 +456,18 @@ export function UsersPanel({
           <>
             {/* Desktop table */}
             <div className="-mx-1 hidden overflow-x-auto lg:block">
-              <table className="w-full min-w-[1040px] border-separate border-spacing-y-1 px-1 text-left">
+              <table className="w-full min-w-[1240px] border-separate border-spacing-y-1 px-1 text-left">
                 <thead>
                   <tr className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">
                     <th className="px-2 py-1">Customer</th>
                     <th className="px-2 py-1">Business</th>
+                    <th className="px-2 py-1">Plan</th>
+                    <th className="px-2 py-1">Features</th>
                     <th className="px-2 py-1">Device / IP</th>
                     <th className="px-2 py-1">First / last seen</th>
                     <th className="px-2 py-1">Scans</th>
                     <th className="px-2 py-1">Review</th>
                     <th className="px-2 py-1">Google</th>
-                    <th className="px-2 py-1">Orders</th>
                     <th className="px-2 py-1 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -450,6 +487,12 @@ export function UsersPanel({
                         <span className="block truncate text-[10px] text-silver-500">
                           {user.location || "—"}
                         </span>
+                      </td>
+                      <td className="px-2 py-2 text-silver-200">
+                        {planFor(restaurantsById.get(user.businessId))}
+                      </td>
+                      <td className="px-2 py-2 text-silver-300">
+                        {featuresFor(restaurantsById.get(user.businessId))}
                       </td>
                       <td className="px-2 py-2 font-mono text-[10px] text-silver-400">
                         <span className="block">{shortDevice(user.deviceId)}</span>
@@ -481,7 +524,6 @@ export function UsersPanel({
                           <span className="text-silver-500">Not posted</span>
                         )}
                       </td>
-                      <td className="px-2 py-2 text-silver-300">{user.orders}</td>
                       <td className="whitespace-nowrap rounded-r-lg px-2 py-2 text-right">
                         <button
                           type="button"
@@ -522,6 +564,16 @@ export function UsersPanel({
                     <div>
                       <dt className="text-silver-600">Business</dt>
                       <dd className="truncate text-silver-300">{user.businessName}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-silver-600">Plan</dt>
+                      <dd className="text-silver-300">{planFor(restaurantsById.get(user.businessId))}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-silver-600">Bought features</dt>
+                      <dd className="text-silver-300">
+                        {featuresFor(restaurantsById.get(user.businessId))}
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-silver-600">Last seen</dt>
@@ -666,14 +718,29 @@ export function UsersPanel({
                   </div>
                 </dl>
               </div>
+
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                  Plan &amp; features
+                </p>
+                <dl className="mt-2 space-y-1 text-[11.5px]">
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-silver-500">Plan</dt>
+                    <dd className="text-right text-silver-200">{planFor(detailBusiness)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-silver-500">Bought features</dt>
+                    <dd className="text-right text-silver-200">{featuresFor(detailBusiness)}</dd>
+                  </div>
+                </dl>
+              </div>
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {[
                 { label: "Scans", value: detail.scans },
                 { label: "Reviews", value: detail.reviews },
                 { label: "Posted", value: detail.posted },
-                { label: "Orders", value: detail.orders },
               ].map((item) => (
                 <div key={item.label} className="rounded-lg border border-white/10 bg-ink-950/60 p-2.5">
                   <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">

@@ -30,6 +30,8 @@ import {
 } from "../../../lib/app-api";
 import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
+import { HoverTabs } from "../../ui/HoverTabs";
+import { QuickRangePicker } from "../../ui/QuickRangePicker";
 
 type CategoryType = "restaurant" | "salon" | "shop";
 
@@ -158,30 +160,15 @@ export function ReviewsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Reviews sections">
-        {(
-          [
-            { id: "reviews", label: "Reviews" },
-            { id: "categories", label: "Review categories" },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === item.id}
-            onClick={() => setTab(item.id)}
-            className={clsx(
-              "min-h-[34px] rounded-lg border px-3 text-[11.5px] font-semibold transition",
-              tab === item.id
-                ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
-                : "border-white/10 text-silver-400 hover:border-white/25 hover:text-white"
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <HoverTabs
+        label="Reviews sections"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: "reviews", label: "Reviews" },
+          { id: "categories", label: "Review categories" },
+        ]}
+      />
 
       {tab === "reviews" ? (
         <>
@@ -222,49 +209,20 @@ export function ReviewsPanel({
               className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
             />
           </label>
-          <label className="flex items-center gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-              From
-            </span>
-            <input
-              type="date"
-              value={from}
-              onChange={(event) => {
-                setFrom(event.target.value);
-                setPage(1);
-              }}
-              aria-label="Reviews from date"
-              className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
-            />
-          </label>
-          <label className="flex items-center gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-              To
-            </span>
-            <input
-              type="date"
-              value={to}
-              onChange={(event) => {
-                setTo(event.target.value);
-                setPage(1);
-              }}
-              aria-label="Reviews to date"
-              className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white focus:border-white/30 focus:outline-none"
-            />
-          </label>
-          {from || to ? (
-            <button
-              type="button"
-              onClick={() => {
-                setFrom("");
-                setTo("");
-                setPage(1);
-              }}
-              className="min-h-[38px] rounded-lg border border-white/10 px-2.5 text-[11px] font-semibold text-silver-400 transition hover:border-white/30 hover:text-white"
-            >
-              Clear dates
-            </button>
-          ) : null}
+          <QuickRangePicker
+            from={from}
+            to={to}
+            onApply={(nextFrom, nextTo) => {
+              setFrom(nextFrom);
+              setTo(nextTo);
+              setPage(1);
+            }}
+            onReset={() => {
+              setFrom("");
+              setTo("");
+              setPage(1);
+            }}
+          />
           <select
             value={businessId}
             onChange={(event) => {

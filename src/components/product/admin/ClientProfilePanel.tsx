@@ -11,7 +11,6 @@ import {
   Star,
   Store,
   Users,
-  UtensilsCrossed,
 } from "lucide-react";
 import {
   listAdminReviews,
@@ -31,6 +30,29 @@ const PLAN_LABEL: Record<string, string> = {
   "3m": "3 months",
   "12m": "1 year",
 };
+
+const FEATURE_LABELS = {
+  review: "Review",
+  menu: "Menu",
+  queue: "Queue",
+  rewards: "Rewards",
+} as const;
+
+function boughtFeatures(business: Restaurant): string[] {
+  // Rewards can live on a feature list or on a module flag on older records.
+  const flags = (business.modules ?? {}) as {
+    review?: boolean;
+    menu?: boolean;
+    queue?: boolean;
+    rewards?: boolean;
+  };
+  const listed = [...(business.features ?? []), ...(business.enabledProducts ?? [])].map((item) =>
+    item.toLowerCase()
+  );
+  return (Object.keys(FEATURE_LABELS) as Array<keyof typeof FEATURE_LABELS>)
+    .filter((key) => Boolean(flags[key]) || listed.includes(key))
+    .map((key) => FEATURE_LABELS[key]);
+}
 
 const BUSINESS_TYPES = [
   { id: "restaurant", label: "Restaurant" },
@@ -192,6 +214,7 @@ export function ClientProfilePanel({
   };
 
   const subscription = business?.subscription;
+  const bought = business ? boughtFeatures(business) : [];
   const menuSections = business?.menu?.sections ?? [];
   const menuItems = menuSections.flatMap((section) => section.items ?? []);
   const visitors = activity.users;
@@ -371,6 +394,24 @@ export function ClientProfilePanel({
               </div>
             </dl>
 
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
+              <span className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-600">
+                Bought features
+              </span>
+              {bought.length ? (
+                bought.map((feature) => (
+                  <span
+                    key={feature}
+                    className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[9.5px] font-semibold text-emerald-300"
+                  >
+                    {feature}
+                  </span>
+                ))
+              ) : (
+                <span className="text-[11px] text-silver-500">No features enabled</span>
+              )}
+            </div>
+
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 type="button"
@@ -418,13 +459,12 @@ export function ClientProfilePanel({
               ) : null}
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
                 { icon: Users, label: "Customers", value: visitors?.summary.visitors ?? 0 },
                 { icon: ShieldCheck, label: "Scans", value: business.stats?.scans ?? 0 },
                 { icon: MessageSquare, label: "Reviews", value: business.stats?.selects ?? 0 },
                 { icon: Star, label: "Posted", value: visitors?.summary.posted ?? 0 },
-                { icon: UtensilsCrossed, label: "Orders", value: visitors?.summary.orders ?? 0 },
               ].map((card) => (
                 <div
                   key={card.label}
