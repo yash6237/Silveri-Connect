@@ -31,11 +31,11 @@ feedback flows stay frozen.
 - [x] Shared components reused so pages stay identical
 
 ## Phase 5 — Counter / public
-- [ ] Counter page replaced by login page
-- [ ] Copy + Share buttons in fixed order: QR, dashboard link, review, menu… gated by bought plan
-- [ ] Dashboard link click opens the real dashboard
-- [ ] Each tab shows only its own module info; add any new element to every tab symmetrically
-- [ ] Search only on QR review; QR keeps an active log
+- [x] Counter page replaced by login page
+- [x] Copy + Share buttons in fixed order: QR, dashboard link, review, menu… gated by bought plan
+- [x] Dashboard link click opens the real dashboard
+- [x] Each tab shows only its own module info; add any new element to every tab symmetrically
+- [x] Search only on QR review; QR keeps an active log
 
 ## Phase 6 — Users and leads
 - [x] All users: remove "user by business"; add Apply to search
@@ -44,8 +44,8 @@ feedback flows stay frozen.
 - [x] Lead red icon only on genuinely new activity; mark as seen clears it
 
 ## Phase 7 — Finish
-- [ ] Consistency sweep for duplicated UI across pages
-- [ ] `npm run -s typecheck`
-- [ ] `npm run -s build`
-- [ ] `npm run -s test:smoke`
-- [ ] Commit, push, deploy, live route/flow verification
+- [x] Consistency sweep for duplicated UI across pages
+- [x] `npm run -s typecheck`
+- [x] `npm run -s build`
+- [x] `npm run -s test:smoke`
+- [x] Commit, push, deploy, live route/flow verification
