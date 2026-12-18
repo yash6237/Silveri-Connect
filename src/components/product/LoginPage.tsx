@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+﻿import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Building2,
@@ -9,7 +9,7 @@ import {
   Mail,
   ShieldCheck,
 } from "lucide-react";
-import { requestRenewal, unifiedLogin } from "../../lib/app-api";
+import { lookupLoginRole, requestRenewal, unifiedLogin, type RolePreview } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
 
 const ADMIN_TOKEN_KEY = "silveri_admin_token";
@@ -27,8 +27,28 @@ export function LoginPage() {
   const [error, setError] = useState("");
   const [renewBusy, setRenewBusy] = useState(false);
   const [renewNotice, setRenewNotice] = useState("");
+  const [rolePreview, setRolePreview] = useState<RolePreview | "">("");
 
   const expired = isExpiredMessage(error);
+  const emailLooksComplete = email.includes("@") && /\.[a-z]{2,}$/i.test(email.trim());
+
+  useEffect(() => {
+    const value = email.trim();
+    if (!value || !value.includes("@")) {
+      setRolePreview("");
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void lookupLoginRole(value).then((role) => {
+        if (!cancelled) setRolePreview(role);
+      });
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [email]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -94,8 +114,34 @@ export function LoginPage() {
 
           <form onSubmit={submit} className="mt-5 space-y-3">
             <label className="block">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Email
+              <span className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Email
+                </span>
+                {rolePreview ? (
+                  <span
+                    role="status"
+                    className={
+                      rolePreview === "super_admin"
+                        ? "rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300"
+                        : rolePreview === "admin"
+                          ? "rounded-full border border-sky-400/40 bg-sky-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-300"
+                          : rolePreview === "owner"
+                            ? "rounded-full border border-emerald-400/40 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300"
+                            : emailLooksComplete
+                              ? "rounded-full border border-white/10 bg-white/[0.06] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-silver-400"
+                              : "hidden"
+                    }
+                  >
+                    {rolePreview === "super_admin"
+                      ? "super admin"
+                      : rolePreview === "admin"
+                        ? "admin"
+                        : rolePreview === "owner"
+                          ? "owner"
+                          : "invalid"}
+                  </span>
+                ) : null}
               </span>
               <div className="relative mt-1.5">
                 <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />

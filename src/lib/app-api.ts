@@ -1299,6 +1299,22 @@ export async function unifiedLogin(email: string, password: string): Promise<Uni
   });
 }
 
+export type RolePreview = "super_admin" | "admin" | "owner" | "invalid";
+
+/** Email-only role check for the login badge. Never sends a password. */
+export async function lookupLoginRole(email: string): Promise<RolePreview> {
+  const trimmed = email.trim();
+  if (!trimmed || !trimmed.includes("@")) return "invalid";
+  try {
+    const data = await api<{ role: RolePreview }>(
+      `/auth/role?email=${encodeURIComponent(trimmed)}`
+    );
+    return data.role || "invalid";
+  } catch {
+    return "invalid";
+  }
+}
+
 export type SignupStatus = "pending" | "approved" | "rejected" | "expired";
 
 export type SignupRequest = {

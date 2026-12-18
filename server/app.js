@@ -2535,6 +2535,42 @@ app.post("/api/owner/login", rateLimit, async (req, res) => {
 });
 
 /**
+ * Role preview for the login email box. No password needed. Returns one of
+ * super_admin | admin | owner | invalid so the UI can show a small badge
+ * beside the email field as the user types.
+ */
+app.get("/api/auth/role", rateLimit, async (req, res) => {
+  const email = typeof req.query?.email === "string" ? req.query.email.trim().toLowerCase() : "";
+  if (!email || !email.includes("@")) {
+    res.json({ role: "invalid", label: "invalid" });
+    return;
+  }
+  try {
+    if (email === ADMIN_EMAIL) {
+      res.json({ role: "super_admin", label: "super admin" });
+      return;
+    }
+    if (await findAdminAccount(email)) {
+      res.json({ role: "admin", label: "admin" });
+      return;
+    }
+    const business = await getBusinessByOwnerEmail(email);
+    if (business) {
+      res.json({ role: "owner", label: "owner" });
+      return;
+    }
+    const signup = await findSignupByEmail(email);
+    if (signup) {
+      res.json({ role: "owner", label: "owner" });
+      return;
+    }
+    res.json({ role: "invalid", label: "invalid" });
+  } catch {
+    res.json({ role: "invalid", label: "invalid" });
+  }
+});
+
+/**
  * Unified login: one form for admin and business owners. A blank email (or the
  * configured admin email) means "admin"; any other email is an owner sign-in.
  * The response tells the client which console to open.
