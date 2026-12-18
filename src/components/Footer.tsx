@@ -89,8 +89,8 @@ export function Footer() {
   return (
     <footer className="relative mt-10 border-t border-white/10 bg-ink-950/80">
       <div className="container-x py-14">
-        <div className="grid gap-10 lg:grid-cols-3">
-          <div className="lg:col-span-3">
+        <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+          <div>
             <Logo />
             <p className="mt-4 max-w-xs text-[13px] leading-relaxed text-silver-500">
               Helping Indian restaurants, shops and professionals grow digitally with QR reviews, digital menus, rewards and waiting queues.
