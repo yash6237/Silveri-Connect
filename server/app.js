@@ -2168,6 +2168,13 @@ app.post("/api/admin/restaurants/:id/pool/refresh", requireAdmin, async (req, re
   const next = { ...built, generatedAt: new Date().toISOString() };
   await dbSet(`pool/${business.id}`, next);
   const updated = await seedReviewTexts(business.id, next);
+  await logActivity({
+    type: "review_pool",
+    businessId: business.id,
+    actorId: req.adminPayload?.email || "admin",
+    actorRole: "admin",
+    message: `Review pool refreshed: ${business.name}`,
+  });
 
   res.json({
     pool: updated?.review.texts ?? next.byRating,
@@ -2200,6 +2207,13 @@ app.put("/api/admin/restaurants/:id/review-texts", requireAdmin, async (req, res
   }
   const texts = sanitizeReviewTexts(req.body?.texts ?? req.body ?? {});
   const updated = await updateReviewTexts(business.id, texts, "manual");
+  await logActivity({
+    type: "review_texts",
+    businessId: business.id,
+    actorId: req.adminPayload?.email || "admin",
+    actorRole: "admin",
+    message: `Review texts saved: ${business.name}`,
+  });
   res.json({ texts: updated.review.texts, poolSource: updated.review.poolSource });
 });
 
@@ -2213,6 +2227,13 @@ app.post("/api/admin/restaurants/:id/review-texts/reset", requireAdmin, async (r
   const next = { ...built, generatedAt: new Date().toISOString() };
   await dbSet(`pool/${business.id}`, next);
   const updated = await seedReviewTexts(business.id, next);
+  await logActivity({
+    type: "review_texts_reset",
+    businessId: business.id,
+    actorId: req.adminPayload?.email || "admin",
+    actorRole: "admin",
+    message: `Review texts reset: ${business.name}`,
+  });
   res.json({ texts: updated.review.texts, poolSource: next.source });
 });
 
@@ -4099,6 +4120,12 @@ app.post("/api/admin/review-categories", requireAdmin, async (req, res) => {
   }
   try {
     const doc = await addCategory(parsed.data.type, parsed.data.label);
+    await logActivity({
+      type: "review_category_add",
+      actorId: req.adminPayload?.email || "admin",
+      actorRole: "admin",
+      message: `Review category added: ${parsed.data.label} (${parsed.data.type})`,
+    });
     res.status(201).json({ type: doc.type, categories: doc.items });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Could not add the category." });
@@ -4113,6 +4140,12 @@ app.patch("/api/admin/review-categories/:id", requireAdmin, async (req, res) => 
   }
   try {
     const doc = await updateCategory(parsed.data.type, req.params.id, parsed.data);
+    await logActivity({
+      type: "review_category_update",
+      actorId: req.adminPayload?.email || "admin",
+      actorRole: "admin",
+      message: `Review category updated (${parsed.data.type})`,
+    });
     res.json({ type: doc.type, categories: doc.items });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Could not update the category." });
@@ -4122,6 +4155,12 @@ app.patch("/api/admin/review-categories/:id", requireAdmin, async (req, res) => 
 app.delete("/api/admin/review-categories/:id", requireAdmin, async (req, res) => {
   try {
     const doc = await deleteCategory(req.query.type, req.params.id);
+    await logActivity({
+      type: "review_category_delete",
+      actorId: req.adminPayload?.email || "admin",
+      actorRole: "admin",
+      message: `Review category deleted (${String(req.query.type || "")})`,
+    });
     res.json({ type: doc.type, categories: doc.items });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Could not delete the category." });

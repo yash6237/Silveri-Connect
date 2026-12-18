@@ -252,6 +252,14 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                 {data.restaurant.address || "Digital menu"}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => void load()}
+              aria-label="Refresh"
+              className="ml-auto grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-silver-400 transition-transform duration-150 hover:text-amber-300 active:scale-90"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
 
           <StoreIdentity store={data.restaurant} purpose="menu" label={data.restaurant.name} />

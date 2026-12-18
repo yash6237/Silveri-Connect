@@ -5,16 +5,16 @@ import { ActivityFeed } from "./AdminReports";
 type ActivityRow = Record<string, unknown> & { type?: string };
 
 /**
- * Activity child tab for Digital Menu and Waiting Queue. It reads the same
- * admin activity endpoint as the dashboard and filters by event prefix, so no
- * extra API or extra data exposure is introduced.
+ * Activity child tab for QR Review, Digital Menu and Waiting Queue. It reads
+ * the same admin activity endpoint as the dashboard and filters by event
+ * prefix, so no extra API or extra data exposure is introduced.
  */
 export function ModuleActivityPanel({
   token,
   module,
 }: {
   token: string;
-  module: "menu" | "queue";
+  module: "menu" | "queue" | "review";
 }) {
   const [rows, setRows] = useState<ActivityRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,7 +48,9 @@ export function ModuleActivityPanel({
         <p className="text-[11.5px] leading-relaxed text-silver-400">
           {module === "menu"
             ? "Menu publishes and image uploads, newest first. Recorded from now on; older events are not reconstructed."
-            : "Queue joins, token calls, resets and open/pause changes, newest first. Recorded from now on; older events are not reconstructed."}
+            : module === "review"
+              ? "Review pool refreshes, saved review texts and category changes, newest first. Recorded from now on; older events are not reconstructed."
+              : "Queue joins, token calls, resets and open/pause changes, newest first. Recorded from now on; older events are not reconstructed."}
         </p>
       </div>
       <ActivityFeed rows={rows} loading={loading} error={error} />

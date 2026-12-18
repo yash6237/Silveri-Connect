@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import clsx from "clsx";
 import { ChevronDown } from "lucide-react";
 
@@ -19,15 +19,35 @@ type Props<T extends string> = {
 export function HoverTabs<T extends string>({ options, value, onChange, label }: Props<T>) {
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.id === value) ?? options[0];
+  // Small open/close delays + a fade-slide transition so the child list
+  // feels soft instead of popping in abruptly on every hover.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimer = () => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  };
+
+  const scheduleOpen = () => {
+    clearTimer();
+    timer.current = setTimeout(() => setOpen(true), 120);
+  };
+
+  const scheduleClose = () => {
+    clearTimer();
+    timer.current = setTimeout(() => setOpen(false), 180);
+  };
 
   return (
     <div
       className="relative inline-block"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
+      onMouseEnter={scheduleOpen}
+      onMouseLeave={scheduleClose}
+      onFocus={scheduleOpen}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleClose();
       }}
     >
       <button
@@ -55,6 +75,7 @@ export function HoverTabs<T extends string>({ options, value, onChange, label }:
           role="tablist"
           aria-label={label}
           className="absolute left-0 top-full z-30 mt-1 flex min-w-[11rem] flex-col gap-0.5 rounded-xl border border-white/10 bg-ink-900 p-1 shadow-2xl"
+          style={{ animation: "silveri-hover-tabs-in 150ms ease-out" }}
         >
           {options.map((option) => (
             <button

@@ -404,6 +404,14 @@ export function PublicReviewPage({
           <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">
             <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Verified
           </span>
+          <button
+            type="button"
+            onClick={() => void load()}
+            aria-label="Refresh"
+            className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-silver-400 transition-transform duration-150 hover:text-amber-300 active:scale-90"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
 
         <StoreIdentity

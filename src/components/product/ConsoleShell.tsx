@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { ArrowLeft, Menu, Moon, Sun, X } from "lucide-react";
 import clsx from "clsx";
 
@@ -65,9 +65,23 @@ export function ConsoleShell({
 }) {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(readTheme);
-  // Child links are hover-only. Keeping the open id here means the submenu
-  // disappears as soon as the pointer leaves the parent row, on every console.
+  // Child links are hover-only. A short close delay plus a fade-slide
+  // animation keeps the submenu from vanishing the instant the pointer
+  // slips off the parent row, on every console.
   const [openChildren, setOpenChildren] = useState<string | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openKids = (id: string | null) => {
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    if (id) {
+      setOpenChildren(id);
+      return;
+    }
+    closeTimer.current = setTimeout(() => setOpenChildren(null), 160);
+  };
 
   useEffect(() => {
     try {
@@ -129,19 +143,19 @@ export function ConsoleShell({
                 return (
                   <li
                     key={item.id}
-                    onMouseEnter={() => item.children?.length && setOpenChildren(item.id)}
-                    onMouseLeave={() => setOpenChildren(null)}
-                    onFocus={() => item.children?.length && setOpenChildren(item.id)}
+                    onMouseEnter={() => item.children?.length && openKids(item.id)}
+                    onMouseLeave={() => openKids(null)}
+                    onFocus={() => item.children?.length && openKids(item.id)}
                     onBlur={(event) => {
                       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                        setOpenChildren(null);
+                        openKids(null);
                       }
                     }}
                   >
                     <button
                       type="button"
                       onClick={() => {
-                        if (item.children?.length) setOpenChildren(item.id);
+                        if (item.children?.length) openKids(item.id);
                         onNavigate(item.id);
                       }}
                       aria-current={isActive ? "page" : undefined}
@@ -165,6 +179,7 @@ export function ConsoleShell({
                       <ul
                         aria-label={`${item.label} sections`}
                         className="ml-3 mt-1 space-y-0.5 border-l border-white/10 pl-2"
+                        style={{ animation: "silveri-hover-tabs-in 150ms ease-out" }}
                       >
                         {item.children.map((child) => {
                           const childIsActive = child.id === active;

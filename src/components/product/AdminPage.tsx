@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  Star,
   Store,
   Trash2,
   UserPlus,
@@ -125,6 +126,7 @@ type AdminView =
   | "business-queue"
   | "business-queue-activity"
   | "business-review"
+  | "business-review-activity"
   | "business-menu"
   | "business-menu-activity"
   | "users-all"
@@ -167,6 +169,10 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   "business-review": {
     title: "QR Review Businesses",
     subtitle: "Clients collecting Google reviews through QR.",
+  },
+  "business-review-activity": {
+    title: "Review activity",
+    subtitle: "Review pool, text and category changes across every business.",
   },
   "business-menu": {
     title: "Digital Menu Businesses",
@@ -1307,7 +1313,7 @@ function AdminConsole() {
   /* ----------------------------- Login screen ---------------------------- */
   if (!token) {
     return (
-      <ProductShell maxWidth="max-w-md" label="Console">
+      <ProductShell maxWidth="max-w-md" label="Console" showDemo={false}>
         <div className="mx-auto mt-8 w-full max-w-sm">
           <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
             <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
@@ -1386,7 +1392,15 @@ function AdminConsole() {
             { id: "business-queue-activity", label: "Activity log" },
           ],
         },
-        { id: "business-review", label: "QR Review", icon: QrCode },
+        {
+          id: "business-review",
+          label: "QR Review",
+          icon: QrCode,
+          children: [
+            { id: "business-review", label: "Businesses" },
+            { id: "business-review-activity", label: "Activity log" },
+          ],
+        },
         {
           id: "business-menu",
           label: "Digital Menu",
@@ -1481,10 +1495,10 @@ function AdminConsole() {
               }
             }}
             aria-busy={refreshing}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white disabled:cursor-wait disabled:opacity-70"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition-transform duration-150 hover:border-white/30 hover:text-white active:scale-90 disabled:cursor-wait disabled:opacity-70"
           >
-            <RefreshCw className={clsx("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" />
-            {refreshing ? "Refreshing…" : "Refresh"}
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Refresh
           </button>
           <button
             type="button"
@@ -2994,8 +3008,58 @@ function AdminConsole() {
             />
           </section>
 
+          {/* Rating strip, same look as the owner dashboard. */}
+          {(() => {
+            const byRating = overview?.totals?.byRating ?? {};
+            const positive =
+              Number(byRating["3"] || 0) + Number(byRating["4"] || 0) + Number(byRating["5"] || 0);
+            const negative = Number(byRating["1"] || 0) + Number(byRating["2"] || 0);
+            const total = positive + negative;
+            const average = total
+              ? (Number(byRating["1"] || 0) * 1 +
+                  Number(byRating["2"] || 0) * 2 +
+                  Number(byRating["3"] || 0) * 3 +
+                  Number(byRating["4"] || 0) * 4 +
+                  Number(byRating["5"] || 0) * 5) /
+                total
+              : 0;
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[11px] text-silver-500">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                      {total ? `${average.toFixed(2)} average` : "No ratings yet"}
+                    </span>
+                    <span>
+                      {positive} positive · {negative} negative
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {[
+                    { label: "QR scans", value: overview?.totals?.scans ?? 0, icon: QrCode, tone: "text-amber-400" },
+                    { label: "Button clicks", value: overview?.totals?.clicks ?? 0, icon: BarChart3, tone: "text-amber-400" },
+                    { label: "Positive (3–5★)", value: positive, icon: Check, tone: "text-emerald-400" },
+                    { label: "Negative (1–2★)", value: negative, icon: Star, tone: "text-red-400" },
+                  ].map((item) => (
+                    <Stat
+                      key={item.label}
+                      label={item.label}
+                      value={item.value}
+                      icon={item.icon}
+                      tone={item.tone}
+                      loading={!overview && !dataError}
+                      error={dataError}
+                    />
+                  ))}
+                </div>
+              </>
+            );
+          })()}
+
           {/* Upper half: activity feed + last scan, side by side. */}
-          <div className="grid items-start gap-4 xl:grid-cols-2">
+          <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
             <ActivityFeed rows={activity} loading={!adminSummary && !dataError} error={dataError} />
             <RecentScans rows={scans} />
           </div>
@@ -3620,6 +3684,10 @@ function AdminConsole() {
 
       {view === "business-queue-activity" ? (
         <ModuleActivityPanel token={token} module="queue" />
+      ) : null}
+
+      {view === "business-review-activity" ? (
+        <ModuleActivityPanel token={token} module="review" />
       ) : null}
 
       {selected ? (

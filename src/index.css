@@ -2,6 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Soft fade-slide for hover child lists (sidebar + HoverTabs). */
+@keyframes silveri-hover-tabs-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @layer base {
   :root {
     --ink: #080604;

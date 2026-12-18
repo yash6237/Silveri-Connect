@@ -184,7 +184,7 @@ export function OrdersPanel({ credential }: { credential: string }) {
           <button
             type="button"
             onClick={() => void load()}
-            className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:text-amber-300"
+            className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition-transform duration-150 hover:border-white/25 hover:text-amber-300 active:scale-90"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
           </button>

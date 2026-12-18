@@ -101,7 +101,7 @@ export function LoginPage() {
   };
 
   return (
-    <ProductShell maxWidth="max-w-md" label="Sign in">
+    <ProductShell maxWidth="max-w-md" label="Sign in" showDemo={false}>
       <div className="mx-auto mt-8 w-full max-w-sm">
         <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-7">
           <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
@@ -118,21 +118,31 @@ export function LoginPage() {
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
                   Email
                 </span>
-                {rolePreview ? (
+                {rolePreview && (rolePreview !== "invalid" || emailLooksComplete) ? (
                   <span
                     role="status"
-                    className={
+                    className={`inline-flex items-center gap-1.5 rounded-full py-0.5 pl-2 pr-2.5 text-[11px] font-medium ring-1 ring-inset transition-colors ${
                       rolePreview === "super_admin"
-                        ? "rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300"
+                        ? "bg-amber-400/[0.08] text-amber-200 ring-amber-300/25"
                         : rolePreview === "admin"
-                          ? "rounded-full border border-sky-400/40 bg-sky-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-300"
+                          ? "bg-sky-400/[0.08] text-sky-200 ring-sky-300/25"
                           : rolePreview === "owner"
-                            ? "rounded-full border border-emerald-400/40 bg-emerald-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-300"
-                            : emailLooksComplete
-                              ? "rounded-full border border-white/10 bg-white/[0.06] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-silver-400"
-                              : "hidden"
-                    }
+                            ? "bg-emerald-400/[0.08] text-emerald-200 ring-emerald-300/25"
+                            : "bg-white/[0.03] text-silver-400 ring-white/10"
+                    }`}
                   >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        rolePreview === "super_admin"
+                          ? "bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.9)]"
+                          : rolePreview === "admin"
+                            ? "bg-sky-300 shadow-[0_0_6px_rgba(125,211,252,0.9)]"
+                            : rolePreview === "owner"
+                              ? "bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]"
+                              : "bg-silver-500"
+                      }`}
+                    />
                     {rolePreview === "super_admin"
                       ? "super admin"
                       : rolePreview === "admin"

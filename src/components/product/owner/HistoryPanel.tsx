@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ClipboardList,
   History,
-  Loader2,
   RefreshCw,
   ScanLine,
   Settings2,
@@ -165,13 +164,9 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
             type="button"
             onClick={() => void load()}
             disabled={busy}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/10 px-3 text-[11px] font-semibold text-silver-300 transition hover:text-white disabled:opacity-60"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/10 px-3 text-[11px] font-semibold text-silver-300 transition-transform duration-150 hover:text-white active:scale-90 disabled:opacity-60"
           >
-            {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Refresh
           </button>
         </div>

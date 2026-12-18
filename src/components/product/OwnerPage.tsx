@@ -522,6 +522,7 @@ export function OwnerPage({ token }: { token: string }) {
           </p>
         </div>
       ) : null}
+      {stores.length > 1 ? (
       <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {stores.length > 1 ? (
@@ -650,6 +651,7 @@ export function OwnerPage({ token }: { token: string }) {
           </div>
         </div>
       </div>
+      ) : null}
 
       {restaurant.subscription?.inGrace ? (
         <div className="mt-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] px-3.5 py-2.5">
@@ -940,7 +942,7 @@ export function OwnerPage({ token }: { token: string }) {
                     .then(setRestaurant)
                     .catch((err) => setError(err instanceof Error ? err.message : "Refresh failed."))
                 }
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition-transform duration-150 hover:border-white/20 hover:text-amber-300 active:scale-90"
               >
                 <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
               </button>
@@ -1003,6 +1005,19 @@ export function OwnerPage({ token }: { token: string }) {
             onCopy={handleCopy}
             openLabel="Open menu"
           />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                load(credential, applied)
+                  .then(setRestaurant)
+                  .catch((err) => setError(err instanceof Error ? err.message : "Refresh failed."))
+              }
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition-transform duration-150 hover:border-white/20 hover:text-amber-300 active:scale-90"
+            >
+              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
+            </button>
+          </div>
           <MenuManager credential={credential} />
         </div>
       ) : (
@@ -1016,6 +1031,19 @@ export function OwnerPage({ token }: { token: string }) {
             onCopy={handleCopy}
             openLabel="Open queue"
           />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                load(credential, applied)
+                  .then(setRestaurant)
+                  .catch((err) => setError(err instanceof Error ? err.message : "Refresh failed."))
+              }
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition-transform duration-150 hover:border-white/20 hover:text-amber-300 active:scale-90"
+            >
+              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
+            </button>
+          </div>
           <QueueConsole credential={credential} />
         </div>
       )}
