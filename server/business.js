@@ -135,6 +135,7 @@ export function normalizeBusiness(raw, pool = null) {
     review: doc.modules?.review !== false,
     menu: doc.modules?.menu !== false,
     queue: doc.modules?.queue === true,
+    rewards: doc.modules?.rewards === true,
   };
   // Plan features are stored as a small string array. Older documents have no
   // array, so derive the four product flags from the module switches instead of
@@ -148,7 +149,7 @@ export function normalizeBusiness(raw, pool = null) {
             .filter((value) => allowedFeatures.includes(value))
         )
       ).slice(0, 12)
-    : ["review", "menu", "queue"].filter((key) => modules[key]);
+    : allowedFeatures.filter((key) => modules[key]);
 
   return {
     ...doc,
@@ -187,8 +188,6 @@ export function normalizeBusiness(raw, pool = null) {
       : [],
     // Status lifecycle: pending/approved/rejected/active/disabled/expired.
     status: ["pending","approved","rejected","active","disabled","expired"].includes(doc.status) ? doc.status : "active",
-    // Feature flags (plan-derived or admin-set). Null = derive from modules.
-    features: Array.isArray(doc.features) ? Array.from(new Set(doc.features.map((v) => cleanText(v, 40)).filter(Boolean))).slice(0, 12) : null,
     subscription: {
       plan,
       planId,

@@ -148,6 +148,38 @@ check(
   JSON.stringify(untouchedC.json?.subscription)
 );
 
+/* ---------------------------- Rewards module ----------------------------- */
+
+const rewardsBulk = await call("/api/admin/restaurants/bulk", {
+  method: "POST",
+  token,
+  body: {
+    ids: [storeA.id],
+    patch: {
+      modules: { rewards: true },
+      features: ["review", "menu", "queue", "rewards"],
+    },
+  },
+});
+check(
+  "bulk modules accepts rewards",
+  rewardsBulk.status === 200 && rewardsBulk.json?.updated === 1,
+  JSON.stringify(rewardsBulk.json)
+);
+const afterRewards = await call("/api/admin/restaurants", { token });
+const rewardsById = new Map((afterRewards.json?.restaurants || []).map((row) => [row.id, row]));
+const rewarded = rewardsById.get(storeA.id);
+check(
+  "rewards module and feature persist on the selected store",
+  rewarded?.modules?.rewards === true && (rewarded?.features || []).includes("rewards"),
+  JSON.stringify({ modules: rewarded?.modules, features: rewarded?.features })
+);
+check(
+  "sibling store keeps rewards off",
+  rewardsById.get(storeB.id)?.modules?.rewards !== true,
+  JSON.stringify(rewardsById.get(storeB.id)?.modules)
+);
+
 /* --------------------------- Selective disable --------------------------- */
 
 const disableB = await call("/api/admin/restaurants/bulk", {

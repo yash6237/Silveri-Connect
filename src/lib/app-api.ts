@@ -55,6 +55,8 @@ export type BusinessModules = {
   review: boolean;
   menu: boolean;
   queue: boolean;
+  // Older records only carry rewards in features, so this stays optional.
+  rewards?: boolean;
 };
 
 export type MenuItem = {

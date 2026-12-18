@@ -51,7 +51,7 @@ export function LinkedBusinessEditor({
   const [bulkStart, setBulkStart] = useState("");
   const [bulkEnd, setBulkEnd] = useState("");
   const [bulkBusy, setBulkBusy] = useState("");
-  const [moduleDraft, setModuleDraft] = useState({ review: true, menu: false, queue: false });
+  const [moduleDraft, setModuleDraft] = useState({ review: true, menu: false, queue: false, rewards: false });
   const [error, setError] = useState("");
 
   const groups = useMemo(() => findLinkedGroups(restaurants), [restaurants]);
@@ -65,6 +65,7 @@ export function LinkedBusinessEditor({
       review: Boolean(first.modules?.review),
       menu: Boolean(first.modules?.menu),
       queue: Boolean(first.modules?.queue),
+      rewards: Boolean(first.modules?.rewards) || (first.features || []).includes("rewards"),
     });
   }, [restaurants, selectedIds]);
 
@@ -152,13 +153,10 @@ export function LinkedBusinessEditor({
 
   const applyBulkModules = () => {
     if (selectedIds.length === 0) return;
+    // Every checkbox in the draft becomes a feature for all selected rows — one
+    // explicit switch per module, no silent propagation from a neighbour row.
     const features = (["review", "menu", "queue", "rewards"] as const).filter(
-      (key) =>
-        key === "rewards"
-          ? restaurants.some(
-              (item) => selectedIds.includes(item.id) && (item.features || []).includes("rewards")
-            )
-          : moduleDraft[key]
+      (key) => moduleDraft[key]
     );
     void applyBulk(
       { modules: { ...moduleDraft }, features: [...features] },
@@ -270,7 +268,7 @@ export function LinkedBusinessEditor({
               <span className="text-[9.5px] uppercase tracking-[0.12em] text-silver-500">
                 Modules
               </span>
-              {(["review", "menu", "queue"] as const).map((key) => (
+              {(["review", "menu", "queue", "rewards"] as const).map((key) => (
                 <label
                   key={key}
                   className="inline-flex items-center gap-1 text-[10.5px] capitalize text-silver-300"

@@ -1448,6 +1448,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     review: parsed.data.modules?.review ?? Boolean(googleUrl),
     menu: parsed.data.modules?.menu ?? type === "restaurant",
     queue: parsed.data.modules?.queue ?? type === "salon",
+    rewards: parsed.data.modules?.rewards ?? false,
   };
 
   if (modules.review && googleUrl.length < 6) {
@@ -1609,7 +1610,12 @@ async function createBusinessFromSignup(entry, passHash) {
   const ownerToken = randomBytes(18).toString("base64url");
   const now = new Date().toISOString();
   const selection = signupSelection(entry);
-  const modules = { review: !!selection.review, menu: !!selection.menu, queue: !!selection.queue };
+  const modules = {
+    review: !!selection.review,
+    menu: !!selection.menu,
+    queue: !!selection.queue,
+    rewards: !!selection.rewards,
+  };
   const features = ["review", "menu", "queue", "rewards"].filter((k) => selection[k]);
   const plan = selection.plan || "starter";
 
@@ -1712,6 +1718,7 @@ const updateRestaurantSchema = z
       review: z.boolean().optional(),
       menu: z.boolean().optional(),
       queue: z.boolean().optional(),
+      rewards: z.boolean().optional(),
     }),
   })
   .partial();
