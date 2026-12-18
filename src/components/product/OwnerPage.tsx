@@ -41,6 +41,8 @@ import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 import { QueueConsole } from "./owner/QueueConsole";
 import { HistoryPanel } from "./owner/HistoryPanel";
 import { HoverTabs } from "../ui/HoverTabs";
+import { QuickRangePicker } from "../ui/QuickRangePicker";
+import { RatingDonut } from "./admin/RatingDonut";
 import { OwnerCategoriesPanel } from "./owner/OwnerCategoriesPanel";
 import { OwnerReviewsPanel } from "./owner/OwnerReviewsPanel";
 import { OwnerPlanPanel } from "./owner/OwnerPlanPanel";
@@ -64,9 +66,7 @@ type Tab =
   | "texts-categories"
   | "review-feedback"
   | "menu"
-  | "menu-activity"
   | "queue"
-  | "queue-activity"
   | "rewards"
   | "customers"
   | "customers-queue"
@@ -81,9 +81,7 @@ const SECTION_LABEL: Record<Tab, string> = {
   "texts-categories": "Review categories",
   "review-feedback": "User reviews",
   menu: "Digital Menu",
-  "menu-activity": "Menu activity",
   queue: "Waiting Queue",
-  "queue-activity": "Queue activity",
   rewards: "Digital Rewards",
   customers: "Customers",
   "customers-queue": "Waiting list",
@@ -271,10 +269,6 @@ export function OwnerPage({ token }: { token: string }) {
 
   const stats = restaurant?.stats;
   const summary = ratingTotals(stats);
-  const maxRating = useMemo(() => {
-    const values = Object.values(stats?.byRating ?? {}).map((n) => Number(n) || 0);
-    return Math.max(1, ...values);
-  }, [stats]);
 
   const ownerDashboardLink = useMemo(() => {
     if (credential) return ownerLink(credential);
@@ -402,16 +396,15 @@ export function OwnerPage({ token }: { token: string }) {
   const activeTabAllowed =
     tab === "overview" ||
     tab === "my-plan" ||
-    tab === "customers" ||
     tab === "customers-queue" ||
     tab === "history" ||
     tab === "profile"
       ? true
-      : tab === "texts" || tab === "texts-categories" || tab === "review-feedback"
+      : tab === "texts" || tab === "texts-categories" || tab === "review-feedback" || tab === "customers"
         ? featureAllowed("review")
-        : tab === "menu" || tab === "menu-activity"
+        : tab === "menu"
           ? featureAllowed("menu")
-          : tab === "queue" || tab === "queue-activity"
+          : tab === "queue"
             ? featureAllowed("queue")
             : tab === "rewards"
               ? featureAllowed("rewards")
@@ -456,10 +449,6 @@ export function OwnerPage({ token }: { token: string }) {
                 id: "menu",
                 label: "Digital Menu",
                 icon: UtensilsCrossed,
-                children: [
-                  { id: "menu", label: "Menu editor" },
-                  { id: "menu-activity", label: "Activity log" },
-                ],
               },
             ]
           : []),
@@ -469,10 +458,6 @@ export function OwnerPage({ token }: { token: string }) {
                 id: "queue",
                 label: "Waiting Queue",
                 icon: Scissors,
-                children: [
-                  { id: "queue", label: "Queue console" },
-                  { id: "queue-activity", label: "Activity log" },
-                ],
               },
             ]
           : []),
@@ -486,10 +471,14 @@ export function OwnerPage({ token }: { token: string }) {
               },
             ]
           : []),
-        { id: "customers", label: "Customer review", icon: Users, children: [
+        ...(featureAllowed("review")
+          ? [{ id: "customers", label: "Customer review", icon: Users, children: [
           { id: "customers", label: "Customer review" },
           ...(featureAllowed("queue") ? [{ id: "customers-queue", label: "Waiting list" }] : []),
-        ] },
+        ] }]
+          : featureAllowed("queue")
+            ? [{ id: "customers-queue", label: "Waiting list", icon: Users }]
+            : []),
         { id: "profile", label: "My Profile", icon: Building2 },
       ],
     },
@@ -529,13 +518,12 @@ export function OwnerPage({ token }: { token: string }) {
         <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] p-3">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">Demo mode (for showing clients)</p>
           <p className="mt-1 text-[12px] leading-relaxed text-silver-300">
-            This is sample data — changes are not saved here. To show an owner: add or edit an item in <span className="text-white">Digital Menu</span>, press Next/Done in <span className="text-white">Waiting Queue</span>, and change a text in <span className="text-white">Reviews</span>. Open the “Review/Menu/Queue page” links above for the customer view.
+            This is sample data — changes are not saved here. To show an owner: add or edit an item in <span className="text-white">Digital Menu</span>, press Next/Done in <span className="text-white">Waiting Queue</span>, and change a text in <span className="text-white">Reviews</span>. Each section has its own copy/open link card.
           </p>
         </div>
       ) : null}
       <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">Links</p>
           {stores.length > 1 ? (
             <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] pl-2.5 pr-1.5 text-[11px] font-semibold text-silver-300">
               {switching ? (
@@ -561,9 +549,9 @@ export function OwnerPage({ token }: { token: string }) {
             </label>
           ) : null}
         </div>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="mt-2 hidden">
           {featureAllowed("review") ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-ink-950/40 px-2.5 py-2">
+            <div className="hidden">
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold text-white">QR review link</p>
                 <p className="truncate text-[10px] text-silver-500">Customer review page</p>
@@ -704,7 +692,7 @@ export function OwnerPage({ token }: { token: string }) {
         </div>
       ) : tab === "overview" ? (
         <>
-          <div className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[11px] text-silver-500">
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5">
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
@@ -712,43 +700,18 @@ export function OwnerPage({ token }: { token: string }) {
               </span>
               <span>{summary.positive} positive · {summary.negative} negative</span>
             </div>
-            <label className="block">
-              <span className="sr-only">From date</span>
-              <input
-                type="date"
-                value={filters.from}
-                onChange={(event) => setFilters((f) => ({ ...f, from: event.target.value }))}
-                className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[11.5px] text-white focus:border-amber-500/50 focus:outline-none"
-              />
-            </label>
-            <div className="flex gap-1.5">
-              <label className="block">
-                <span className="sr-only">To date</span>
-                <input
-                  type="date"
-                  value={filters.to}
-                  onChange={(event) => setFilters((f) => ({ ...f, to: event.target.value }))}
-                  className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[11.5px] text-white focus:border-amber-500/50 focus:outline-none"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => setApplied(filters)}
-                className="inline-flex min-h-[38px] items-center rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
-              >
-                Apply
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFilters({ from: "", to: "" });
-                  setApplied({ from: "", to: "" });
-                }}
-                className="inline-flex min-h-[38px] items-center rounded-lg border border-white/10 px-2.5 text-[11px] font-semibold text-silver-300"
-              >
-                Reset
-              </button>
-            </div>
+            <QuickRangePicker
+              from={filters.from}
+              to={filters.to}
+              onApply={(from, to) => {
+                setFilters({ from, to });
+                setApplied({ from, to });
+              }}
+              onReset={() => {
+                setFilters({ from: "", to: "" });
+                setApplied({ from: "", to: "" });
+              }}
+            />
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -771,59 +734,15 @@ export function OwnerPage({ token }: { token: string }) {
             ))}
           </div>
 
-          <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_1fr]">
+          {/* Upper half: activity feed + latest scans, side by side. */}
+          <div className="mt-5 grid items-start gap-5 lg:grid-cols-[1fr_1fr]">
             <section className="panel p-5">
-              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Rating split
-              </h2>
-              <ul className="mt-3 space-y-2.5">
-                {[5, 4, 3, 2, 1].map((value) => {
-                  const count = Number(stats?.byRating?.[String(value)] ?? 0);
-                  const pct = Math.round((count / maxRating) * 100);
-                  return (
-                    <li key={value} className="flex items-center gap-3">
-                      <span className="flex w-10 shrink-0 items-center gap-1 text-[11.5px] font-semibold text-silver-300">
-                        {value}
-                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
-                      </span>
-                      <span className="h-2 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
-                        <span
-                          className={clsx(
-                            "block h-full rounded-full",
-                            value >= 3 ? "bg-emerald-400/80" : "bg-red-400/70"
-                          )}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </span>
-                      <span className="w-7 shrink-0 text-right text-[11px] text-silver-500">{count}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              {featureAllowed("review") ? (
-                <div className="mt-5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                    QR codes
-                  </h3>
-                  <ul className="mt-2 space-y-1.5">
-                    {(restaurant.qrs ?? []).map((qr) => (
-                      <li key={qr.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-ink-950/40 px-2.5 py-1.5">
-                        <span className="truncate text-[11.5px] text-silver-300">{qr.label}</span>
-                        <span className="shrink-0 text-[10.5px] text-silver-500">
-                          {qr.stats?.scans ?? 0} scans · {qr.stats?.clicks ?? 0} clicks
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </section>
-
-            <section className="panel p-5">
-              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Recent activity (scans & reviews)
-              </h2>
+              <div className="mb-3 flex items-center gap-2">
+                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                  Activity feed
+                </h2>
+                <span className="ml-auto text-[10.5px] text-silver-500">Latest {events.length} actions</span>
+              </div>
               {events.length === 0 ? (
                 <p className="mt-3 text-[12px] text-silver-500">
                   No activity yet. Share your QR, menu, or review link to get started.
@@ -859,6 +778,95 @@ export function OwnerPage({ token }: { token: string }) {
                 </ul>
               )}
             </section>
+
+            <section className="panel p-5">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Latest scans
+              </h2>
+              <p className="mt-1 text-[11px] text-silver-500">Every QR scan on this outlet</p>
+              {events.filter((event) => event.type === "scan").length === 0 ? (
+                <p className="mt-3 text-[12px] text-silver-500">No scans yet.</p>
+              ) : (
+                <ul className="mt-3 space-y-1.5">
+                  {events
+                    .filter((event) => event.type === "scan")
+                    .slice(0, 12)
+                    .map((event, index) => (
+                      <li
+                        key={`${event.ts}-${index}`}
+                        className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-ink-950/40 px-2.5 py-1.5"
+                      >
+                        <QrCode className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate text-[11.5px] text-silver-300">
+                          QR scan
+                          {event.category && event.category !== "All" ? ` · ${event.category}` : ""}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-silver-600">{timeAgo(event.ts)}</span>
+                      </li>
+                    ))}
+                </ul>
+              )}
+              {(restaurant.qrs ?? []).length > 0 ? (
+                <div className="mt-5">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                    QR codes
+                  </h3>
+                  <ul className="mt-2 space-y-1.5">
+                    {(restaurant.qrs ?? []).map((qr) => (
+                      <li key={qr.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-ink-950/40 px-2.5 py-1.5">
+                        <span className="truncate text-[11.5px] text-silver-300">{qr.label}</span>
+                        <span className="shrink-0 text-[10.5px] text-silver-500">
+                          {qr.stats?.scans ?? 0} scans · {qr.stats?.clicks ?? 0} clicks
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
+          </div>
+
+          {/* Lower half: bought products + rating breakdown, side by side. */}
+          <div className="mt-5 grid items-start gap-5 lg:grid-cols-[1fr_1fr]">
+            <section className="panel p-5">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                My products
+              </h2>
+              <p className="mt-1 text-[11px] text-silver-500">
+                {restaurant.subscription?.planLabel || restaurant.subscription?.plan
+                  ? `Plan: ${restaurant.subscription.planLabel || restaurant.subscription.plan}`
+                  : "No active plan"}
+              </p>
+              {(["review", "menu", "queue", "rewards"] as const).filter((key) => featureAllowed(key)).length === 0 ? (
+                <p className="mt-3 text-[12px] text-silver-500">
+                  No products enabled. Ask Silveri Connect admin to enable one.
+                </p>
+              ) : (
+                <ul className="mt-3 space-y-1.5">
+                  {(["review", "menu", "queue", "rewards"] as const)
+                    .filter((key) => featureAllowed(key))
+                    .map((key) => (
+                      <li
+                        key={key}
+                        className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-ink-950/40 px-2.5 py-1.5"
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                        <span className="text-[11.5px] font-semibold text-white">
+                          {key === "review"
+                            ? "QR Review"
+                            : key === "menu"
+                              ? "Digital Menu"
+                              : key === "queue"
+                                ? "Waiting Queue"
+                                : "Digital Rewards"}
+                        </span>
+                        <span className="ml-auto text-[10px] text-silver-500">Active</span>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </section>
+            <RatingDonut byRating={stats?.byRating} />
           </div>
 
 
@@ -997,10 +1005,6 @@ export function OwnerPage({ token }: { token: string }) {
           />
           <MenuManager credential={credential} />
         </div>
-      ) : tab === "menu-activity" ? (
-        <HistoryPanel key="menu-activity" credential={credential} modules={modules} kindFilter="menu" />
-      ) : tab === "queue-activity" ? (
-        <HistoryPanel key="queue-activity" credential={credential} modules={modules} kindFilter="queue" />
       ) : (
         <div className="mt-4 space-y-4">
           <TabLinkCard

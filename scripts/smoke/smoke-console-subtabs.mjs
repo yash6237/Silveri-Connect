@@ -24,14 +24,19 @@ const owner = read("src/components/product/OwnerPage.tsx");
 const admin = read("src/components/product/AdminPage.tsx");
 const history = read("src/components/product/owner/HistoryPanel.tsx");
 const reviews = read("src/components/product/admin/ReviewsPanel.tsx");
+const menuManager = read("src/components/product/owner/MenuManager.tsx");
+const customers = read("src/components/product/owner/CustomersPanel.tsx");
+const ownerReviews = read("src/components/product/owner/OwnerReviewsPanel.tsx");
 
 check("sidebar supports nested children", shell.includes("children?: ConsoleNavChild[]"));
 check("sidebar renders a child list", shell.includes("aria-label={`${item.label} sections`}"));
 
 check("owner Dashboard → My plan", owner.includes('id: "my-plan"') && owner.includes("<OwnerPlanPanel"));
 check("owner Reviews → Categories", owner.includes('id: "texts-categories"'));
-check("owner Digital Menu → Activity log", owner.includes('id: "menu-activity"') && owner.includes('kindFilter="menu"'));
-check("owner Waiting Queue → Activity log", owner.includes('id: "queue-activity"') && owner.includes('kindFilter="queue"'));
+check("owner Digital Menu has preset categories", owner.includes("<MenuManager") && menuManager.includes("MENU_PRESETS"));
+check("owner menu tab renders the editor directly", owner.includes('tab === "menu"') && owner.includes("<MenuManager credential={credential} />"));
+check("owner Waiting Queue renders the console directly", owner.includes("<QueueConsole credential={credential} />"));
+check("owner activity log tabs are merged into History", !owner.includes('menu-activity') && !owner.includes('queue-activity'));
 
 check("admin Reviews → Categories", admin.includes('id: "reviews-categories"') && admin.includes('section={view === "reviews-categories"'));
 check("admin Plans → Editable plan", admin.includes('id: "plans-editable"') && admin.includes('<LiveSubscriptions'));
@@ -39,9 +44,18 @@ check("admin Digital Menu → Activity log", admin.includes('id: "business-menu-
 check("admin Waiting Queue → Activity log", admin.includes('id: "business-queue-activity"') && admin.includes('module="queue"'));
 
 check("owner activity can lock to one product", history.includes("kindFilter?: Kind"));
+check("owner history shows all rows by default with sort", history.includes('"all" | Kind') && history.includes("Newest first") && history.includes("Oldest first"));
 check(
-  "menu and queue activity do not share panel state",
-  owner.includes('key="menu-activity"') && owner.includes('key="queue-activity"')
+  "owner dashboard reuses the admin rating donut",
+  owner.includes("<RatingDonut") && owner.includes("My products")
+);
+check(
+  "owner search follows the super-admin pattern",
+  customers.includes("<QuickRangePicker") && customers.includes("Apply") && ownerReviews.includes("<QuickRangePicker")
+);
+check(
+  "owner customer tables carry scan metadata",
+  customers.includes("Scans") && customers.includes("Device") && ownerReviews.includes("Scans")
 );
 check("admin reviews tab follows the sidebar", reviews.includes('section?: "reviews" | "categories"'));
 check(

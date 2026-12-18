@@ -25,7 +25,7 @@ type ActivityRow = {
   createdAt: string;
 };
 
-type Kind = "scan" | "queue" | "menu";
+type Kind = "scan" | "queue" | "menu" | "other";
 
 type HistoryRow = {
   id: string;
@@ -39,6 +39,7 @@ const KIND_LABEL: Record<Kind, string> = {
   scan: "QR scan",
   queue: "Waiting queue",
   menu: "Digital menu",
+  other: "Other updates",
 };
 
 const ACTIVITY_LABEL: Record<string, string> = {
@@ -51,6 +52,11 @@ const ACTIVITY_LABEL: Record<string, string> = {
   queue_open: "Queue opened / paused",
   menu_save: "Menu published",
   menu_image: "Menu image uploaded",
+  plan_changed: "Plan updated",
+  owner_password_changed: "Password changed",
+  order_created: "Order received",
+  order_done: "Order completed",
+  order_cancelled: "Order cancelled",
 };
 
 const PRODUCT_LABEL: Record<string, string> = {
@@ -71,7 +77,7 @@ function formatWhen(value: string | number): string {
 }
 
 function kindFrom(type: string): Kind {
-  return type.startsWith("queue_") ? "queue" : type.startsWith("menu_") ? "menu" : "scan";
+  return type.startsWith("queue_") ? "queue" : type.startsWith("menu_") ? "menu" : "other";
 }
 
 export function HistoryPanel({ credential, modules, kindFilter }: Props) {
@@ -79,6 +85,7 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [kind, setKind] = useState<"all" | Kind>(kindFilter ?? "all");
+  const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [dates, setDates] = useState({ from: "", to: "" });
   const [applied, setApplied] = useState({ from: "", to: "" });
 
@@ -97,15 +104,13 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
         label: PRODUCT_LABEL[scan.product] || "QR scan",
         detail: `Scanned via ${PRODUCT_LABEL[scan.product] || "QR"}`,
       }));
-      const activityRows: HistoryRow[] = (activity.activity || [])
-        .filter((row) => row.type.startsWith("queue_") || row.type.startsWith("menu_"))
-        .map((row: ActivityRow) => ({
-          id: `activity-${row.id}`,
-          kind: kindFrom(row.type),
-          when: row.createdAt,
-          label: ACTIVITY_LABEL[row.type] || row.type.replace(/_/g, " "),
-          detail: row.message || "—",
-        }));
+      const activityRows: HistoryRow[] = (activity.activity || []).map((row: ActivityRow) => ({
+        id: `activity-${row.id}`,
+        kind: kindFrom(row.type),
+        when: row.createdAt,
+        label: ACTIVITY_LABEL[row.type] || row.type.replace(/_/g, " "),
+        detail: row.message || "—",
+      }));
       setRows(
         [...scanRows, ...activityRows].sort(
           (a, b) => new Date(b.when).getTime() - new Date(a.when).getTime()
@@ -122,16 +127,21 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
     void load();
   }, [load]);
 
-  const visible = useMemo(
-    () => (kind === "all" ? rows : rows.filter((row) => row.kind === kind)),
-    [rows, kind]
-  );
+  const visible = useMemo(() => {
+    const filtered = kind === "all" ? rows : rows.filter((row) => row.kind === kind);
+    return [...filtered].sort((a, b) =>
+      sort === "oldest"
+        ? new Date(a.when).getTime() - new Date(b.when).getTime()
+        : new Date(b.when).getTime() - new Date(a.when).getTime()
+    );
+  }, [rows, kind, sort]);
 
   const counts = useMemo(
     () => ({
       scan: rows.filter((row) => row.kind === "scan").length,
       queue: rows.filter((row) => row.kind === "queue").length,
       menu: rows.filter((row) => row.kind === "menu").length,
+      other: rows.filter((row) => row.kind === "other").length,
     }),
     [rows]
   );
@@ -148,7 +158,7 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
             <p className="mt-1 text-[11.5px] leading-relaxed text-silver-500">
               {kindFilter
                 ? `Only ${KIND_LABEL[kindFilter].toLowerCase()} events for this business are shown.`
-                : "Scans show when and which QR was used. Queue and menu entries are recorded when something changes. Only this business is shown."}
+                : "Every scan and update for this business, newest first. Use All to see everything, or filter by type."}
             </p>
           </div>
           <button
@@ -168,6 +178,7 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
 
         <p className="mt-3 text-[11.5px] text-silver-400">
           {counts.scan} scans · {counts.queue} queue events · {counts.menu} menu updates
+          {counts.other ? ` · ${counts.other} other` : ""}
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -179,11 +190,24 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
                 { id: "scan" as const, label: KIND_LABEL.scan },
                 { id: "queue" as const, label: KIND_LABEL.queue },
                 { id: "menu" as const, label: KIND_LABEL.menu },
+                ...(counts.other > 0 ? [{ id: "other" as const, label: KIND_LABEL.other }] : []),
               ]}
               value={kind}
               onChange={setKind}
             />
           )}
+          <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11px] font-semibold text-silver-300">
+            <span className="sr-only">Sort history</span>
+            <select
+              value={sort}
+              onChange={(event) => setSort(event.target.value as "newest" | "oldest")}
+              className="bg-transparent py-1.5 text-[11px] font-semibold text-silver-200 focus:outline-none"
+              aria-label="Sort history"
+            >
+              <option value="newest" className="bg-ink-900 text-white">Newest first</option>
+              <option value="oldest" className="bg-ink-900 text-white">Oldest first</option>
+            </select>
+          </label>
           <QuickRangePicker
             from={dates.from}
             to={dates.to}
@@ -249,7 +273,7 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
         {modules.review ? "Review QR scans are tracked. " : ""}
         {modules.queue ? "Queue joins and token actions are tracked. " : ""}
         {modules.menu ? "Menu publishes are tracked. " : ""}
-        Queue and menu events appear from the moment they happen; older events are not reconstructed.
+        Plan and account updates appear here too. Events appear from the moment they happen; older events are not reconstructed.
       </p>
     </div>
   );

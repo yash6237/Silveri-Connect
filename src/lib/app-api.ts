@@ -936,7 +936,10 @@ function reviewQuery(params: ReviewParams = {}): string {
 export type OwnerReviewList = {
   rows: Array<{
     id: string; ts: string; category: string; rating: number | null;
-    review: string; posted: boolean; customerName: string; customerPhone: string;
+    review: string; posted: boolean; scanned: boolean; scans: number;
+    clicks: number; ip: string; deviceId: string;
+    browser: string; platform: string; qrId: string;
+    customerName: string; customerPhone: string;
   }>;
   page: number; pageSize: number; pages: number; total: number;
   summary: ReviewSummary; categories: string[];
@@ -1088,7 +1091,7 @@ export async function listOwnerUsers(
 ): Promise<VisitorList> {
   const query = new URLSearchParams();
   if (!credential.includes(".")) query.set("token", credential);
-  for (const key of ["search", "source", "reviewed", "posted", "sort"] as const) {
+  for (const key of ["search", "source", "reviewed", "posted", "sort", "from", "to"] as const) {
     const value = params[key];
     if (value) query.set(key, String(value));
   }

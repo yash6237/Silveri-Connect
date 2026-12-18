@@ -91,6 +91,20 @@ export function PublicReviewPage({
   const [toast, setToast] = useState("");
   const [sending, setSending] = useState(false);
   const [thankYou, setThankYou] = useState(false);
+  // One submission per visit from the same device. The owner console counts
+  // scans separately, so a repeat scan still counts as a visit — it just does
+  // not show the form again until the flag is cleared (next visit / new QR).
+  const [alreadySubmitted, setAlreadySubmitted] = useState(false);
+
+  const submittedKey = (businessId: string) => `silveri_submitted_${businessId}`;
+  const markSubmitted = (businessId: string) => {
+    try {
+      window.localStorage.setItem(submittedKey(businessId), new Date().toISOString());
+    } catch {
+      /* storage may be unavailable; the in-memory flag still blocks the form */
+    }
+    setAlreadySubmitted(true);
+  };
   const [actionError, setActionError] = useState("");
   const [lowOpen, setLowOpen] = useState(false);
   const [customText, setCustomText] = useState("");
@@ -107,6 +121,11 @@ export function PublicReviewPage({
       const result = await getPublicRestaurant(slug, restaurantId, storeCode);
       setData(result);
       rememberStore(result.restaurant);
+      try {
+        setAlreadySubmitted(Boolean(window.localStorage.getItem(submittedKey(result.restaurant.id))));
+      } catch {
+        setAlreadySubmitted(false);
+      }
       setStep("flow");
       void recordEvent({
         slug,
@@ -290,6 +309,7 @@ export function PublicReviewPage({
       });
       setLowOpen(false);
       setThankYou(true);
+      markSubmitted(data?.restaurant.id || "");
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not send feedback. Try again.");
     } finally {
@@ -302,6 +322,7 @@ export function PublicReviewPage({
     const copied = await copyText(selectedText);
     setCopyState(copied ? "copied" : "idle");
     setToast(copied ? "Review copied – just paste it" : "Copy failed — select the text manually");
+    markSubmitted(data?.restaurant.id || "");
     void recordEvent({
       slug,
       restaurantId: restaurantId || data?.restaurant.id || "",
@@ -444,6 +465,16 @@ export function PublicReviewPage({
         )}
 
         <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
+          {alreadySubmitted ? (
+            <div className="rounded-2xl border border-emerald-400/25 bg-emerald-400/[0.07] p-4 text-center">
+              <p className="text-[13px] font-semibold text-emerald-200">Review already submitted</p>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">
+                This device has already submitted a review for this visit. One review per visit keeps
+                ratings fair — scan again on your next visit to review again.
+              </p>
+            </div>
+          ) : (
+            <>
           {/* Step 1: rating */}
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-500">
@@ -691,6 +722,8 @@ export function PublicReviewPage({
               ) : null}
             </div>
           ) : null}
+            </>
+          )}
         </div>
 
         <p className="mt-4 text-center text-[10.5px] leading-relaxed text-silver-600">

@@ -76,10 +76,11 @@ import {
 import {
   QUEUE_LINK_DAYS,
   VISITOR_EVENT_CAP,
+  browserOf,
   buildVisitorProfiles,
   filterVisitors,
+  platformOf,
   readQueueCustomers,
-  sanitizeVisitorForOwner,
   visitorPageParams,
 } from "./visitors.js";
 import {
@@ -1277,6 +1278,7 @@ const createRestaurantSchema = z.object({
       review: z.boolean().optional(),
       menu: z.boolean().optional(),
       queue: z.boolean().optional(),
+      rewards: z.boolean().optional(),
     })
     .optional(),
   services: z.array(z.string().trim().max(40)).max(12).optional(),
@@ -3942,7 +3944,9 @@ app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 
-/* Owner-safe customer list: their own business only, no device/IP/browser. */
+/* Owner customer list: their own business only. Owners see network/device info
+ * (IP, device, browser/platform) for their own visitors plus counts, so a scan
+ * without a review is still answerable. Raw session keys stay server-side. */
 app.get("/api/owner/users", async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
@@ -3963,8 +3967,10 @@ app.get("/api/owner/users", async (req, res) => {
     ...meta,
     summary: visitorSummary(filtered),
     users: paged.map((row) => {
-      const safe = sanitizeVisitorForOwner({ ...row, timeline: [] });
-      return { ...safe, manual: Boolean(row.manual) };
+      const { key: _key, sessions, timeline: _timeline, ...rest } = row;
+      void _key;
+      void _timeline;
+      return { ...rest, sessions: Number(sessions) || 0, timeline: [], manual: Boolean(row.manual) };
     }),
   });
 });
@@ -4024,7 +4030,9 @@ app.get("/api/owner/reviews", async (req, res) => {
     categories,
     rows: filtered.slice(start, start + pageSize).map((row) => ({
       id: row.id, ts: row.ts, category: row.category, rating: row.rating,
-      review: row.review, posted: row.posted,
+      review: row.review, posted: row.posted, scanned: row.scanned, scans: row.scans,
+      clicks: row.clicks ?? 0, ip: row.ip || "", deviceId: row.deviceId || "",
+      browser: row.browser || "", platform: row.platform || "", qrId: row.qrId || "",
       customerName: row.customerName || "", customerPhone: row.customerPhone || "",
     })),
   });
@@ -4116,6 +4124,7 @@ async function buildReviewRows() {
     .map((event) => {
       const business = byBusiness.get(event.restId);
       const visitor = event.deviceId ? byDevice.get(event.deviceId) : null;
+      const ua = String(event.userAgent || "");
       return {
         id: event.key,
         ts: new Date(event.ts).toISOString(),
@@ -4128,9 +4137,13 @@ async function buildReviewRows() {
         posted: event.type === "push" && Boolean(event.clicked),
         scanned: Boolean(event.deviceId && scansByDevice.get(event.deviceId)),
         scans: event.deviceId ? scansByDevice.get(event.deviceId) || 0 : 0,
+        clicks: event.clicked ? 1 : 0,
         customerName: visitor?.name || "",
         customerPhone: visitor?.phone || "",
         deviceId: event.deviceId || "",
+        ip: event.ip || "",
+        browser: browserOf(ua),
+        platform: platformOf(ua),
         qrId: event.qrId || "",
       };
     });

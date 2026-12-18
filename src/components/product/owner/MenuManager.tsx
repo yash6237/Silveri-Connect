@@ -23,6 +23,28 @@ function newId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/** Ready-made sections: pick one to add it, or type a custom name and press Add. */
+const MENU_PRESETS = [
+  "Indian",
+  "South Indian",
+  "North Indian",
+  "Chinese",
+  "Italian",
+  "Continental",
+  "Mexican",
+  "Thai",
+  "Pan-Asian",
+  "Fast Food",
+  "Snacks",
+  "Starters",
+  "Main Course",
+  "Breads",
+  "Rice & Biryani",
+  "Desserts",
+  "Beverages",
+  "Bakery",
+];
+
 export function MenuManager({ credential }: { credential: string }) {
   const { confirm } = useConfirm();
   const [sections, setSections] = useState<MenuSection[]>([]);
@@ -33,6 +55,8 @@ export function MenuManager({ credential }: { credential: string }) {
   const [openSection, setOpenSection] = useState("");
   const [uploading, setUploading] = useState("");
   const [search, setSearch] = useState("");
+  const [preset, setPreset] = useState(MENU_PRESETS[0]);
+  const [customName, setCustomName] = useState("");
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -52,11 +76,25 @@ export function MenuManager({ credential }: { credential: string }) {
     void load();
   }, [load]);
 
-  const addSection = () => {
-    const section: MenuSection = { id: newId("sec"), name: "New section", items: [] };
+  const addSection = (name = "New section") => {
+    const section: MenuSection = { id: newId("sec"), name: name.trim().slice(0, 60) || "New section", items: [] };
     setSections((prev) => [...prev, section]);
     setOpenSection(section.id);
     setMessage("");
+  };
+
+  const addPreset = () => {
+    if (!preset) return;
+    addSection(preset);
+  };
+
+  const addCustom = () => {
+    if (!customName.trim()) {
+      setError("Type a category name first, then press Add.");
+      return;
+    }
+    addSection(customName);
+    setCustomName("");
   };
 
   const removeSection = async (id: string) => {
@@ -179,7 +217,7 @@ export function MenuManager({ credential }: { credential: string }) {
     <div className="space-y-3">
       <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3">
         <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Demo tip — menu kaise dale</p>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) Press “Add section” (for example, Starters). 2) Use “Add item” to enter a name, price and photo. 3) Press “Save menu”. The same menu appears on the customer's phone. (Saves are not permanent in a demo account.)</p>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) Pick a category below (for example, Indian) or type your own and press Add. 2) Open the category and use “Add item” to enter a name, price and photo. 3) Press “Save menu”. The same menu appears on the customer's phone. (Saves are not permanent in a demo account.)</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11.5px] text-silver-500">
@@ -207,13 +245,49 @@ export function MenuManager({ credential }: { credential: string }) {
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" /> Reload
           </button>
-          <button
-            type="button"
-            onClick={addSection}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15"
-          >
-            <Plus className="h-3 w-3" aria-hidden="true" /> Section
-          </button>
+          <label className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-ink-950/70 pl-2 pr-1 text-[10.5px] font-semibold text-silver-300">
+            <span className="sr-only">Choose a category</span>
+            <select
+              value={preset}
+              onChange={(event) => setPreset(event.target.value)}
+              className="max-w-[130px] truncate bg-transparent py-1 text-[10.5px] font-semibold text-silver-200 focus:outline-none"
+              aria-label="Choose a category"
+            >
+              {MENU_PRESETS.map((name) => (
+                <option key={name} value={name} className="bg-ink-900 text-white">
+                  {name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={addPreset}
+              className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" /> Add
+            </button>
+          </label>
+          <label className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[10.5px] font-semibold text-silver-300">
+            <span className="sr-only">Custom category name</span>
+            <input
+              value={customName}
+              onChange={(event) => setCustomName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") addCustom();
+              }}
+              placeholder="Custom name"
+              maxLength={60}
+              className="w-[110px] bg-transparent py-1 text-[10.5px] text-white placeholder:text-silver-600 focus:outline-none"
+              aria-label="Custom category name"
+            />
+            <button
+              type="button"
+              onClick={addCustom}
+              className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-white/15 px-2 text-[10.5px] font-semibold text-silver-200 transition hover:border-white/25 hover:text-white"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" /> Add
+            </button>
+          </label>
         </div>
       </div>
 
@@ -277,6 +351,7 @@ export function MenuManager({ credential }: { credential: string }) {
                             <img
                               src={item.image}
                               alt={item.name || "Item photo"}
+                              loading="lazy"
                               className="h-full w-full object-cover"
                             />
                           ) : (
@@ -332,6 +407,17 @@ export function MenuManager({ credential }: { credential: string }) {
                             placeholder="Short description (optional)"
                             maxLength={280}
                             className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                          />
+                          <input
+                            value={typeof item.image === "string" ? item.image : ""}
+                            onChange={(event) =>
+                              patchItem(section.id, item.id, { image: event.target.value.trim() || null })
+                            }
+                            placeholder="Image link (https://…) — loads instantly"
+                            maxLength={500}
+                            inputMode="url"
+                            className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                            aria-label="Image link"
                           />
                           <div className="flex items-center gap-1.5">
                             {(
