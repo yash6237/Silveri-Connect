@@ -197,7 +197,7 @@ export default function App() {
   } else if (route.name === "company") {
     page = (
       <PlaceholderPage
-        title="Company"
+        title="How it works"
         subtitle="Silveri Connect builds simple, QR-first tools that help local businesses collect reviews, share menus, manage waiting lists, and understand customer feedback from one place."
         points={[
           { title: "What we build", text: "Practical tools for daily operations: QR Google reviews, QR menu, QR waiting list, and a feedback dashboard." },
@@ -207,7 +207,7 @@ export default function App() {
         ]}
         ctaLabel="See products"
         ctaHref="/#products"
-        note="More company details and contact information will be added here soon."
+        note="Pick a plan, sign up, get admin approval, then sign in to your dashboard."
       />
     );
   } else if (route.name === "about") {
@@ -221,15 +221,15 @@ export default function App() {
           { title: "What you get today", text: "A clean QR review flow, digital menu, waiting list, and owner dashboard with feedback insights." },
           { title: "What’s next", text: "We are improving the product step by step based on real business needs." },
         ]}
-        ctaLabel="Book a demo"
-        ctaHref="/#contact"
+        ctaLabel="Book demo"
+        ctaHref="/#start"
         note="Full About page content is being prepared."
       />
     );
   } else if (route.name === "industries") {
     page = (
       <PlaceholderPage
-        title="Industries"
+        title="What we offer"
         subtitle="Silveri Connect is built for businesses where customers scan, wait, order, or share feedback. Here’s where it fits best."
         points={[
           { title: "Restaurants & Cafes", text: "Collect Google reviews, show a QR menu, and manage busy-hour waiting lists." },
@@ -239,7 +239,7 @@ export default function App() {
         ]}
         ctaLabel="Talk to us"
         ctaHref="/#contact"
-        note="Detailed industry pages will be added soon."
+        note="Choose the combo that fits your business and start from the signup page."
       />
     );
   } else if (route.name === "not-found") {

@@ -50,7 +50,7 @@ export function ForgotPasswordPage() {
 
   return (
     <ProductShell maxWidth="max-w-md" label="Forgot password">
-      <div className="mx-auto mt-10 w-full max-w-sm">
+      <div className="mx-auto w-full max-w-sm">
         <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
             <KeyRound className="h-5 w-5" aria-hidden="true" />
@@ -181,7 +181,7 @@ export function ResetPasswordPage() {
 
   return (
     <ProductShell maxWidth="max-w-md" label="Reset password">
-      <div className="mx-auto mt-10 w-full max-w-sm">
+      <div className="mx-auto w-full max-w-sm">
         <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
             <KeyRound className="h-5 w-5" aria-hidden="true" />

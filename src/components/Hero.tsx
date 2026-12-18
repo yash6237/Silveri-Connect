@@ -68,7 +68,7 @@ export function Hero() {
                 </Btn>
                 <Btn href="#review-studio" variant="ghost" className="w-full sm:w-auto">
                   <QrCode className="h-4 w-4" aria-hidden="true" />
-                  Try QR
+                  Generate QR
                 </Btn>
               </div>
             </Reveal>

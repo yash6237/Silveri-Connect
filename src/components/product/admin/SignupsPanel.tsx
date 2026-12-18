@@ -323,6 +323,11 @@ export function SignupsPanel({ token }: { token: string }) {
                     <p className="text-[10px] text-silver-500">
                       {row.type} · {row.city || "—"}
                     </p>
+                    {row.selectedProduct ? (
+                      <p className="mt-0.5 max-w-[220px] truncate text-[10px] text-amber-300">
+                        {[row.selectedPlan, row.selectedProduct].filter(Boolean).join(" / ")}
+                      </p>
+                    ) : null}
                     {row.message ? (
                       <p className="mt-0.5 max-w-[220px] truncate text-[10px] text-silver-600">
                         “{row.message}”

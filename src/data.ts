@@ -500,7 +500,7 @@ export const marqueeTools = [
 
 export const navLinks = [
   { label: "Products", href: "#products" },
-  { label: "Company", href: "/company" },
-  { label: "Industries", href: "/industries" },
+  { label: "How it works", href: "/company" },
+  { label: "What we offer", href: "/industries" },
   { label: "About", href: "/about" },
 ];

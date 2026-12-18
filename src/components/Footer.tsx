@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Lock, Mail, X } from "lucide-react";
-import { goals, coreProducts } from "../data";
+import { coreProducts } from "../data";
 import { Logo } from "./Nav";
 
 type LegalKey = "privacy" | "terms" | "refund";
@@ -9,13 +9,13 @@ const legalContent: Record<LegalKey, { title: string; body: string[] }> = {
   privacy: {
     title: "Privacy Policy",
     body: [
-      "Silveri Connect respects your privacy. We collect only what a feature needs to work, and we never sell it or share it with advertisers.",
+      "Silveri consulting services respects your privacy. We collect only what a feature needs to work, and we never sell it or share it with advertisers.",
       "When you contact us we store your name, email, business type and optional phone number, only to reply and set up your account.",
-      "When you use a QR review page we store the star rating, any feedback text you send, the business and QR you scanned, and a random device ID plus your IP address and browser type for abuse prevention. 1–2 star notes are sent privately to the business; you can still post publicly on Google if you choose.",
-      "The device ID is a random value kept in your browser's local storage — not an advertising ID. IP address, device ID and browser are used only to count scans, stop fake or duplicate reviews, and show the business its own totals.",
+      "When you use a QR review page we store the star rating, any feedback text you send, the business and QR you scanned, and a random device ID plus your IP address and browser type for abuse prevention. 1-2 star notes are sent privately to the business; you can still post publicly on Google if you choose.",
+      "The device ID is a random value kept in your browser's local storage - not an advertising ID. IP address, device ID and browser are used only to count scans, stop fake or duplicate reviews, and show the business its own totals.",
       "When you place a menu order we store the items, quantity, total, any name, phone or note you typed, your device ID and IP, so the business can prepare and hand over the order. Orders are requests; payment happens at the counter.",
       "When you join a queue we store your 10-digit mobile number (hashed where possible), your name if you give one, and your token for that day. The number is used only for the OTP and, if the business enables it, turn alerts.",
-      "Who sees what: Silveri Connect admin can see all business and visit data; a business owner sees only their own scans, reviews, ratings, queue, menu, orders and customer name/phone — never IP addresses or device IDs; the public pages show no customer data at all.",
+      "Who sees what: Silveri consulting services admin can see all business and visit data; a business owner sees only their own scans, reviews, ratings, queue, menu, orders and customer name/phone - never IP addresses or device IDs; the public pages show no customer data at all.",
       "Retention: visit events (scans, ratings, reviews, orders) are kept for 90 days by default, queue tokens expire daily and OTP codes expire in minutes. You can ask us to delete your feedback, order or number by writing to hello@silvericonnect.in and we will remove it within 7 days.",
       "Customer-facing pages show only the business information the owner chooses to publish. No customer phone number is ever displayed publicly.",
     ],
@@ -23,7 +23,7 @@ const legalContent: Record<LegalKey, { title: string; body: string[] }> = {
   terms: {
     title: "Terms of Service",
     body: [
-      "By using this website you agree to use Silveri Connect tools responsibly and only for lawful business purposes.",
+      "By using this website you agree to use Silveri consulting services tools responsibly and only for lawful business purposes.",
       "Free tools are provided as-is. Paid plans renew monthly or annually and can be cancelled at any time from your account.",
       "We may update these terms as the product grows. Continued use of the platform means you accept the latest version.",
     ],
@@ -39,7 +39,6 @@ const legalContent: Record<LegalKey, { title: string; body: string[] }> = {
 };
 
 const footerProducts = coreProducts;
-const footerGoals = goals.slice(0, 5);
 
 export function Footer() {
   const [legal, setLegal] = useState<LegalKey | null>(null);
@@ -90,17 +89,16 @@ export function Footer() {
   return (
     <footer className="relative mt-10 border-t border-white/10 bg-ink-950/80">
       <div className="container-x py-14">
-        <div className="grid gap-10 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
+        <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr_1fr]">
           <div>
             <Logo />
             <p className="mt-4 max-w-xs text-[13px] leading-relaxed text-silver-500">
-              Helping Indian restaurants, shops and professionals grow digitally — QR menus,
-              smart reviews, menus, rewards and queues.
+              Helping Indian restaurants, shops and professionals grow digitally with QR reviews, digital menus, rewards and waiting queues.
             </p>
             <div className="mt-5 flex gap-2">
               <a
                 href="mailto:hello@silvericonnect.in"
-                aria-label="Email Silveri Connect"
+                aria-label="Email Silveri consulting services"
                 className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-silver-400 transition hover:-translate-y-0.5 hover:border-amber-500/30 hover:text-amber-300"
               >
                 <Mail className="h-4 w-4" aria-hidden="true" />
@@ -108,44 +106,8 @@ export function Footer() {
             </div>
             <p className="mt-5 inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[10.5px] text-silver-500">
               <Lock className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-              HTTPS only · no customer app
+              HTTPS only | no customer app
             </p>
-          </div>
-
-          <div>
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
-              Products
-            </h3>
-            <ul className="mt-4 space-y-2.5">
-              {footerProducts.map((product) => (
-                <li key={product.id}>
-                  <a
-                    href={`#product-${product.id}`}
-                    className="text-[12.5px] text-silver-500 transition hover:text-silver-200"
-                  >
-                    {product.name}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div>
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
-              Solutions
-            </h3>
-            <ul className="mt-4 space-y-2.5">
-              {footerGoals.map((goal) => (
-                <li key={goal.id}>
-                  <a
-                    href={`#product-${goal.productId}`}
-                    className="text-[12.5px] text-silver-500 transition hover:text-silver-200"
-                  >
-                    {goal.title}
-                  </a>
-                </li>
-              ))}
-            </ul>
           </div>
 
           <div>
@@ -153,49 +115,19 @@ export function Footer() {
               Company
             </h3>
             <ul className="mt-4 space-y-2.5">
-              <li>
-                <a href="#pricing" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  Pricing
-                </a>
-              </li>
-              <li>
-                <a href="#faq" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  FAQ
-                </a>
-              </li>
-              <li>
-                <a href="#industries" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  Industries
-                </a>
-              </li>
-              <li>
-                <a href="#start" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  Contact
-                </a>
-              </li>
-              <li>
-                <a href="/login" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  Sign in
-                </a>
-              </li>
-              <li>
-                <a href="/signup" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  Create account
-                </a>
-              </li>
-              <li>
-                <a href="/changelog" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  What&apos;s new
-                </a>
-              </li>
-              <li>
-                <a href="/demo" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">
-                  Live demo
-                </a>
-              </li>
+              <li><a href="/company" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">How it works</a></li>
+              <li><a href="/industries" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">What we offer</a></li>
+              <li><a href="/about" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">About</a></li>
+              <li><a href="/#pricing" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">Pricing</a></li>
+              <li><a href="/#faq" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">FAQ</a></li>
+              <li><a href="/#start" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">Book demo</a></li>
+              <li><a href="/login" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">Sign in</a></li>
+              <li><a href="/signup" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">Create account</a></li>
             </ul>
+          </div>
 
-            <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
+          <div>
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
               Legal
             </h3>
             <ul className="mt-4 space-y-2.5">
@@ -215,12 +147,28 @@ export function Footer() {
                 </li>
               ))}
             </ul>
+
+            <h3 className="mt-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-white">
+              Products
+            </h3>
+            <ul className="mt-4 space-y-2.5">
+              {footerProducts.map((product) => (
+                <li key={product.id}>
+                  <a
+                    href={`/#product-${product.id}`}
+                    className="text-[12.5px] text-silver-500 transition hover:text-silver-200"
+                  >
+                    {product.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
 
         <div className="mt-12 flex flex-col gap-3 border-t border-white/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[11.5px] text-silver-500">
-            © {new Date().getFullYear()} Silveri Connect · Made in India · All rights reserved.
+            (c) {new Date().getFullYear()} Silveri consulting services. Made in India. All rights reserved.
           </p>
           <p className="text-[11.5px] text-silver-500">Built for real Indian businesses.</p>
         </div>

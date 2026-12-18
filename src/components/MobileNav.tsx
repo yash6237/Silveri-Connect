@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 const items = [
   { label: "Home", href: "#top", icon: House, id: "top" },
   { label: "Tools", href: "#products", icon: LayoutGrid, id: "products" },
-  { label: "Demo", href: "/demo", icon: Store, id: "demo" },
+  { label: "Book demo", href: "#start", icon: Store, id: "start" },
   { label: "FAQ", href: "#faq", icon: HelpCircle, id: "faq" },
 ];
 
@@ -63,7 +63,7 @@ export function MobileNav() {
               active === "start" && "ring-2 ring-amber-300/70 ring-offset-2 ring-offset-ink-900"
             )}
             aria-current={active === "start" ? "true" : undefined}
-            aria-label="Start now with Silveri Connect"
+            aria-label="Start now with Silveri consulting services"
           >
             <Sparkles className="h-5 w-5" aria-hidden="true" />
             <span className="mt-0.5 text-[8px] font-bold">Start</span>

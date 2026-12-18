@@ -48,6 +48,7 @@ import {
   setSignupBusinessId,
   signupApprovalMail,
   signupExpiryLabel,
+  signupSelection,
 } from "./signup.js";
 import { readPlatformSettings, savePlatformSettings, RETENTION_CHOICES } from "./settings.js";
 import {
@@ -1283,7 +1284,10 @@ async function createBusinessFromSignup(entry, passHash) {
   const id = `rest_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   const ownerToken = randomBytes(18).toString("base64url");
   const now = new Date().toISOString();
-  const modules = { review: false, menu: true, queue: type === "salon" };
+  const selection = signupSelection(entry);
+  const modules = { review: !!selection.review, menu: !!selection.menu, queue: !!selection.queue };
+  const features = ["review", "menu", "queue", "rewards"].filter((k) => selection[k]);
+  const plan = selection.plan || "starter";
 
   const business = normalizeBusiness({
     id,
@@ -1306,10 +1310,11 @@ async function createBusinessFromSignup(entry, passHash) {
     category: type,
     services: [],
     status: "active",
-    subscription: { plan: "", planLabel: "", amount: 0, startDate: "", endDate: "" },
+    subscription: { plan, planLabel: selection.label, amount: 0, startDate: "", endDate: "" },
     demoRating: null,
     geo: { lat: null, lng: null },
     modules,
+    features,
     owner: {
       token: ownerToken,
       email: entry.email,
@@ -1327,8 +1332,8 @@ async function createBusinessFromSignup(entry, passHash) {
     qrs: [
       {
         id: `qr_${randomBytes(4).toString("hex")}`,
-        label: "Main counter",
-        purpose: "menu",
+        label: modules.menu && !modules.review ? "Menu counter" : "Main counter",
+        purpose: modules.review ? "review" : modules.menu ? "menu" : "queue",
         createdAt: now,
       },
     ],

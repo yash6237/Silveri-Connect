@@ -1,17 +1,15 @@
 import { useEffect, useRef } from "react";
-import { ArrowRight, Check, Plus, X } from "lucide-react";
+import { ArrowRight, Check, X } from "lucide-react";
 import type { Product } from "../data";
 import { Mockup } from "./Mockup";
 import { Badge } from "./ui";
 
 type ProductModalProps = {
   product: Product;
-  selected: boolean;
   onClose: () => void;
-  onToggle: (id: string) => void;
 };
 
-export function ProductModal({ product, selected, onClose, onToggle }: ProductModalProps) {
+export function ProductModal({ product, onClose }: ProductModalProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const previousRef = useRef<HTMLElement | null>(null);
@@ -140,41 +138,22 @@ export function ProductModal({ product, selected, onClose, onToggle }: ProductMo
               <div className="mt-1 text-lg font-semibold text-white">{product.price}</div>
             </div>
 
-            <div className="mt-5 space-y-2.5">
-              <button
-                type="button"
-                onClick={() => onToggle(product.id)}
-                aria-pressed={selected}
-                className={
-                  selected
-                    ? "inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-400/10 text-sm font-semibold text-emerald-300"
-                    : "inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] text-sm font-semibold text-silver-200 transition hover:border-amber-500/30 hover:text-amber-300"
-                }
-              >
-                {selected ? (
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                )}
-                {selected ? "Added to your stack" : "Add to your stack"}
-              </button>
-
+            <div className="mt-5">
               <a
-                href="#start"
+                href={`/signup?product=${encodeURIComponent(product.id)}`}
                 onClick={() => {
                   restoreFocusRef.current = false;
-                  window.dispatchEvent(new Event("silveri:stack"));
                   onClose();
                 }}
                 className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-sm font-bold text-ink-950 shadow-amber transition hover:bg-amber-400"
               >
-                Start now with this tool
+                Buy now
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
 
             <p className="mt-3 text-center text-[10.5px] leading-relaxed text-silver-500">
-              No app needed for your customers. Setup in minutes.
+              After admin approval, your dashboard will show only the products you bought.
             </p>
           </div>
         </div>

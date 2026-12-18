@@ -1189,6 +1189,8 @@ export type SignupRequest = {
   city: string;
   type: "restaurant" | "salon" | "shop";
   message: string;
+  selectedPlan?: string;
+  selectedProduct?: string;
   status: SignupStatus;
   createdAt: string;
   decidedAt: string;
@@ -1207,6 +1209,8 @@ export async function submitSignup(input: {
   city?: string;
   type?: "restaurant" | "salon" | "shop";
   message?: string;
+  selectedPlan?: string;
+  selectedProduct?: string;
 }): Promise<{ request: SignupRequest; adminMail: MailDraft; expiresIn: string }> {
   return api("/signup", { method: "POST", body: JSON.stringify(input) });
 }
@@ -1330,7 +1334,7 @@ export async function getPublicMenu(slug: string): Promise<MenuPayload> {
 
 /**
  * Topic-filtered review drafts. `category` is the chip label ("Food",
- * "Service", â€¦); "All" is served from the neutral pool the page already has.
+ * "Service", ...); "All" is served from the neutral pool the page already has.
  */
 export async function getReviewTexts(
   slug: string,

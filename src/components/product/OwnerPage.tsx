@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   Building2,
@@ -12,6 +12,7 @@ import {
   QrCode,
   RefreshCw,
   Scissors,
+  Sparkles,
   Star,
   UtensilsCrossed,
   Users,
@@ -58,11 +59,14 @@ type Tab =
   | "my-plan"
   | "texts"
   | "texts-categories"
+  | "review-feedback"
   | "menu"
   | "menu-activity"
   | "queue"
   | "queue-activity"
+  | "rewards"
   | "customers"
+  | "customers-queue"
   | "history"
   | "profile";
 type ReviewSubtab = "texts" | "categories" | "feedback";
@@ -72,11 +76,14 @@ const SECTION_LABEL: Record<Tab, string> = {
   "my-plan": "My plan",
   texts: "Review texts",
   "texts-categories": "Review categories",
+  "review-feedback": "User reviews",
   menu: "Digital Menu",
   "menu-activity": "Menu activity",
   queue: "Waiting Queue",
   "queue-activity": "Queue activity",
+  rewards: "Digital Rewards",
   customers: "Customers",
+  "customers-queue": "Waiting list",
   history: "History",
   profile: "My Profile",
 };
@@ -97,7 +104,7 @@ function ratingTotals(stats: Restaurant["stats"] | undefined) {
   const negative = Number(byRating["1"] || 0) + Number(byRating["2"] || 0);
   const total = positive + negative;
   const weighted =
-    Number(byRating["1"] || 0) * 1 +
+    Number(byRating["1"] || 0 ) * 1 +
     Number(byRating["2"] || 0) * 2 +
     Number(byRating["3"] || 0) * 3 +
     Number(byRating["4"] || 0) * 4 +
@@ -161,7 +168,7 @@ export function OwnerPage({ token }: { token: string }) {
         sessionStorage.setItem("silveri_owner_session", data.token);
         localStorage.setItem("silveri_owner_session", data.token);
       } catch {
-        /* ignore */
+        /★ ignore ★/
       }
       window.history.replaceState({}, "", `/owner/${encodeURIComponent(data.token)}`);
       setBusy(true);
@@ -229,7 +236,7 @@ export function OwnerPage({ token }: { token: string }) {
       localStorage.removeItem("silveri_owner_session");
       sessionStorage.removeItem("silveri_owner_session");
     } catch {
-      /* ignore */
+      /★ ignore ★/
     }
     window.location.assign("/owner/login");
   };
@@ -256,7 +263,7 @@ export function OwnerPage({ token }: { token: string }) {
       <ProductShell maxWidth="max-w-md" label="Dashboard">
         <div className="mt-16 flex flex-col items-center gap-3 text-silver-400">
           <Loader2 className="h-6 w-6 animate-spin text-amber-400" aria-hidden="true" />
-          <p className="text-[12.5px]">Loading your dashboardâ€¦</p>
+          <p className="text-[12.5px]">Loading your dashboard...</p>
         </div>
       </ProductShell>
     );
@@ -319,8 +326,12 @@ export function OwnerPage({ token }: { token: string }) {
   const features = Array.isArray((restaurant as unknown as { features?: string[] }).features)
     ? ((restaurant as unknown as { features: string[] }).features)
     : [];
-  const featureAllowed = (key: "review" | "menu" | "queue") =>
-    modules[key] && (features.length === 0 || features.includes(key));
+  // Rewards lives in the features list; older records may also carry a module flag.
+  const moduleFlags = modules as typeof modules & { rewards?: boolean };
+  const featureAllowed = (key: "review" | "menu" | "queue" | "rewards") => {
+    const on = key === "rewards" ? Boolean(moduleFlags.rewards) || features.includes(key) : modules[key];
+    return on && (features.length === 0 || features.includes(key));
+  };
   const activeTabAllowed =
     tab === "overview" ||
     tab === "my-plan" ||
@@ -335,12 +346,11 @@ export function OwnerPage({ token }: { token: string }) {
           ? featureAllowed("menu")
           : tab === "queue" || tab === "queue-activity"
             ? featureAllowed("queue")
-            : true;
+            : tab === "rewards"
+              ? featureAllowed("rewards")
+              : true;
   const events = (restaurant.recent ?? []).slice(0, 12);
   const feedback = (restaurant.feedback ?? []).slice(0, 8);
-  const textsCount = restaurant.review?.texts
-    ? Object.values(restaurant.review.texts).reduce((n, list) => n + list.length, 0)
-    : 0;
 
   // Sidebar mirror of the module tabs. Only modules the outlet actually has are
   // shown, so an owner never sees a link that would 404 for them.
@@ -359,7 +369,7 @@ export function OwnerPage({ token }: { token: string }) {
     {
       label: "My business",
       items: [
-        ...(modules.review
+        ...(featureAllowed("review")
           ? [
               {
                 id: "texts",
@@ -373,7 +383,7 @@ export function OwnerPage({ token }: { token: string }) {
               },
             ]
           : []),
-        ...(modules.menu
+        ...(featureAllowed("menu")
           ? [
               {
                 id: "menu",
@@ -386,7 +396,7 @@ export function OwnerPage({ token }: { token: string }) {
               },
             ]
           : []),
-        ...(modules.queue
+        ...(featureAllowed("queue")
           ? [
               {
                 id: "queue",
@@ -399,9 +409,19 @@ export function OwnerPage({ token }: { token: string }) {
               },
             ]
           : []),
+        ...(featureAllowed("rewards")
+          ? [
+              {
+                id: "rewards",
+                label: "Digital Rewards",
+                icon: Sparkles,
+                children: [{ id: "rewards", label: "Rewards overview" }],
+              },
+            ]
+          : []),
         { id: "customers", label: "Customer review", icon: Users, children: [
           { id: "customers", label: "Customer review" },
-          ...(modules.queue ? [{ id: "customers-queue", label: "Waiting list" }] : []),
+          ...(featureAllowed("queue") ? [{ id: "customers-queue", label: "Waiting list" }] : []),
         ] },
         { id: "profile", label: "My Profile", icon: Building2 },
       ],
@@ -424,7 +444,7 @@ export function OwnerPage({ token }: { token: string }) {
         `/${restaurant.storeCode || restaurant.slug}`,
       ]
         .filter(Boolean)
-        .join(" Â· ")}
+        .join(" · ")}
       nav={ownerNav}
       active={tab}
       onNavigate={(id) => setTab(id as Tab)}
@@ -473,7 +493,7 @@ export function OwnerPage({ token }: { token: string }) {
               </select>
             </label>
           ) : null}
-          {modules.review ? (
+          {featureAllowed("review") ? (
             <button
               type="button"
               onClick={handleCopy}
@@ -483,7 +503,7 @@ export function OwnerPage({ token }: { token: string }) {
               {copied ? "Copied" : "Copy review link"}
             </button>
           ) : null}
-          {modules.review ? (
+          {featureAllowed("review") ? (
             <a
               href={publicLink(restaurant.storeCode || restaurant.slug)}
               target="_blank"
@@ -493,7 +513,7 @@ export function OwnerPage({ token }: { token: string }) {
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Review page
             </a>
           ) : null}
-          {modules.menu ? (
+          {featureAllowed("menu") ? (
             <a
               href={menuLink(restaurant.storeCode || restaurant.slug)}
               target="_blank"
@@ -503,7 +523,7 @@ export function OwnerPage({ token }: { token: string }) {
               <QrCode className="h-3.5 w-3.5" aria-hidden="true" /> Menu page
             </a>
           ) : null}
-          {modules.queue ? (
+          {featureAllowed("queue") ? (
             <a
               href={queueLink(restaurant.storeCode || restaurant.slug)}
               target="_blank"
@@ -562,7 +582,7 @@ export function OwnerPage({ token }: { token: string }) {
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
                 {summary.total ? `${summary.average.toFixed(2)} average` : "No ratings yet"}
               </span>
-              <span>{summary.positive} positive Â· {summary.negative} negative</span>
+              <span>{summary.positive} positive · {summary.negative} negative</span>
             </div>
             <label className="block">
               <span className="sr-only">From date</span>
@@ -607,8 +627,8 @@ export function OwnerPage({ token }: { token: string }) {
             {[
               { label: "QR scans", value: stats?.scans ?? 0, icon: QrCode, tone: "text-amber-400" },
               { label: "Button clicks", value: stats?.clicks ?? 0, icon: BarChart3, tone: "text-amber-400" },
-              { label: "Positive (3â€“5â˜…)", value: summary.positive, icon: Check, tone: "text-emerald-400" },
-              { label: "Negative (1â€“2â˜…)", value: summary.negative, icon: Star, tone: "text-red-400" },
+              { label: "Positive (3â€“5★)", value: summary.positive, icon: Check, tone: "text-emerald-400" },
+              { label: "Negative (1â€“2★)", value: summary.negative, icon: Star, tone: "text-red-400" },
             ].map((item) => (
               <StatCard
                 key={item.label}
@@ -653,7 +673,7 @@ export function OwnerPage({ token }: { token: string }) {
                 })}
               </ul>
 
-              {modules.review ? (
+              {featureAllowed("review") ? (
                 <div className="mt-5">
                   <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-silver-500">
                     QR codes
@@ -663,7 +683,7 @@ export function OwnerPage({ token }: { token: string }) {
                       <li key={qr.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-ink-950/40 px-2.5 py-1.5">
                         <span className="truncate text-[11.5px] text-silver-300">{qr.label}</span>
                         <span className="shrink-0 text-[10.5px] text-silver-500">
-                          {qr.stats?.scans ?? 0} scans Â· {qr.stats?.clicks ?? 0} clicks
+                          {qr.stats?.scans ?? 0} scans · {qr.stats?.clicks ?? 0} clicks
                         </span>
                       </li>
                     ))}
@@ -702,8 +722,8 @@ export function OwnerPage({ token }: { token: string }) {
                       />
                       <span className="min-w-0 flex-1 truncate text-[11.5px] text-silver-300">
                         {EVENT_LABEL[event.type] ?? event.type}
-                        {event.rating ? ` Â· ${event.rating}â˜…` : ""}
-                        {event.category && event.category !== "All" ? ` Â· ${event.category}` : ""}
+                        {event.rating ? ` · ${event.rating}★` : ""}
+                        {event.category && event.category !== "All" ? ` · ${event.category}` : ""}
                       </span>
                       <span className="shrink-0 text-[10px] text-silver-600">{timeAgo(event.ts)}</span>
                     </li>
@@ -723,12 +743,12 @@ export function OwnerPage({ token }: { token: string }) {
                 {feedback.map((item) => (
                   <li key={item.id} className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-amber-300">{item.rating}â˜…</span>
+                      <span className="text-[11px] font-semibold text-amber-300">{item.rating}★</span>
                       <span className="text-[10px] text-silver-600">{timeAgo(item.ts)}</span>
                     </div>
                     <p className="mt-1.5 text-[12px] leading-relaxed text-silver-300">{item.message}</p>
                     <p className="mt-1 text-[9.5px] text-silver-600">
-                      Left privately Â· no public review
+                      Left privately · no public review
                     </p>
                   </li>
                 ))}
@@ -811,6 +831,30 @@ export function OwnerPage({ token }: { token: string }) {
           ) : (
             <OwnerReviewsPanel credential={credential} />
           )}
+        </div>
+      ) : tab === "rewards" ? (
+        <div className="mt-4 space-y-3">
+          <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] p-4">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-emerald-300" aria-hidden="true" />
+              <h2 className="text-[14px] font-semibold text-white">Digital Rewards is active</h2>
+            </div>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-emerald-100/80">
+              Your plan includes Digital Rewards. Ask Silveri Connect admin to set up the stamp card
+              and repeat-visit offers for this outlet.
+            </p>
+          </div>
+          <ul className="grid gap-2 sm:grid-cols-3">
+            {["Digital stamp cards", "Repeat-visit rewards", "Customer insights"].map((feature) => (
+              <li
+                key={feature}
+                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-[11.5px] text-silver-300"
+              >
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                {feature}
+              </li>
+            ))}
+          </ul>
         </div>
       ) : tab === "history" ? (
         <HistoryPanel key="history" credential={credential} modules={modules} />

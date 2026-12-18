@@ -47,8 +47,52 @@ function cleanText(value, max = 120) {
     .slice(0, max);
 }
 
+function cleanSelection(value) {
+  const raw = String(value || "").trim().toLowerCase();
+  const aliases = {
+    "ai-review": "review",
+    "smart-review": "review",
+    "qr-menu": "menu",
+    loyalty: "rewards",
+    tapqueue: "queue",
+  };
+  const mapped = aliases[raw] || raw;
+  const allowed = new Set([
+    "review",
+    "menu",
+    "queue",
+    "rewards",
+    "combo-a",
+    "combo-b",
+    "all",
+    "starter",
+    "growth",
+    "scale",
+  ]);
+  return allowed.has(mapped) ? mapped : "";
+}
+
+function selectionToModules(selection, type) {
+  const sel = cleanSelection(selection);
+  if (sel === "review") return { review: true, menu: false, queue: false, rewards: false, plan: "starter", label: "QR Review" };
+  if (sel === "menu") return { review: false, menu: true, queue: false, rewards: false, plan: "starter", label: "Digital Menu" };
+  if (sel === "queue") return { review: false, menu: false, queue: true, rewards: false, plan: "starter", label: "Waiting Queue" };
+  if (sel === "rewards") return { review: false, menu: false, queue: false, rewards: true, plan: "starter", label: "Digital Rewards" };
+  if (sel === "combo-a") return { review: true, menu: true, queue: false, rewards: false, plan: "starter", label: "Combo A (QR Review + Digital Menu)" };
+  if (sel === "combo-b") return { review: false, menu: false, queue: true, rewards: true, plan: "starter", label: "Combo B (Digital Rewards + Waiting Queue)" };
+  if (sel === "all" || sel === "growth" || sel === "scale") {
+    return { review: true, menu: true, queue: true, rewards: true, plan: sel === "scale" ? "scale" : "growth", label: "All products" };
+  }
+  return { review: false, menu: true, queue: type === "salon", rewards: false, plan: "starter", label: "Starter (default)" };
+}
+
 function normalizeEntry(raw) {
   if (!raw || typeof raw !== "object") return null;
+  const type = ["restaurant", "salon", "shop"].includes(raw.type) ? raw.type : "restaurant";
+  const selectedProduct = cleanSelection(raw.selectedProduct) || "";
+  const selectedPlan =
+    cleanSelection(raw.selectedPlan) ||
+    (selectedProduct ? selectionToModules(selectedProduct, type).plan : "");
   return {
     id: String(raw.id || ""),
     email: cleanEmail(raw.email),
@@ -56,17 +100,24 @@ function normalizeEntry(raw) {
     businessName: cleanText(raw.businessName, 120),
     phone: cleanText(raw.phone, 20),
     city: cleanText(raw.city, 80),
-    type: ["restaurant", "salon", "shop"].includes(raw.type) ? raw.type : "restaurant",
+    type,
     message: cleanText(raw.message, 400),
-    status: ["pending", "approved", "rejected", "expired"].includes(raw.status)
-      ? raw.status
-      : "pending",
+    selectedPlan,
+    selectedProduct,
+    status: ["pending", "approved", "rejected", "expired"].includes(raw.status) ? raw.status : "pending",
     createdAt: String(raw.createdAt || ""),
     decidedAt: raw.decidedAt ? String(raw.decidedAt) : "",
     expiresAt: Number(raw.expiresAt) || 0,
     token: String(raw.token || ""),
     businessId: String(raw.businessId || ""),
   };
+}
+
+export function signupSelection(entry) {
+  return selectionToModules(
+    entry?.selectedProduct || entry?.selectedPlan,
+    entry?.type || "restaurant"
+  );
 }
 
 function expiryLabel(ms) {
@@ -123,6 +174,8 @@ export async function createSignupRequest(input) {
     city: input?.city,
     type: input?.type,
     message: input?.message,
+    selectedPlan: input?.selectedPlan,
+    selectedProduct: input?.selectedProduct,
     status: "pending",
     createdAt: new Date().toISOString(),
     expiresAt: nowMs() + TOKEN_TTL_MS,
@@ -245,6 +298,7 @@ export function signupApprovalMail(entry, baseUrl = "https://silveri-connect.net
     `Phone: ${entry.phone || "-"}`,
     `City: ${entry.city || "-"}`,
     `Business type: ${entry.type}`,
+    `Selected: ${entry.selectedProduct ? (entry.selectedPlan ? entry.selectedPlan + " / " + entry.selectedProduct : entry.selectedProduct) : "not selected"}`,
     entry.message ? `Note: ${entry.message}` : "",
     ``,
     `Approve or reject it in Admin console → Signups.`,

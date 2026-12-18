@@ -208,7 +208,7 @@ export function ReviewStudio() {
                   disabled={!hasBusiness}
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-3 text-[12px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Download className="h-4 w-4" aria-hidden="true" /> Download QR
+                  <Download className="h-4 w-4" aria-hidden="true" /> Generate QR
                 </button>
                 <button
                   type="button"
@@ -260,7 +260,7 @@ export function ReviewStudio() {
                 className="relative mt-4 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-[11px] font-semibold text-silver-200 transition hover:border-amber-500/30 hover:text-amber-300"
               >
                 <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                Try demo QR
+                Generate QR preview
               </button>
 
               <p className="relative mt-4 max-w-[16rem] text-[12px] font-semibold text-white">

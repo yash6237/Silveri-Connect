@@ -200,7 +200,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
   if (step !== "ready" || !data) {
     return (
       <ProductShell maxWidth="max-w-md" label="Menu">
-        <div className="mx-auto mt-10 w-full max-w-md">
+        <div className="mx-auto w-full max-w-md">
           {step === "loading" ? (
             <div className="rounded-3xl border border-white/10 bg-ink-900/70 p-8 text-center">
               <Loader2 className="mx-auto h-7 w-7 animate-spin text-amber-400" aria-hidden="true" />

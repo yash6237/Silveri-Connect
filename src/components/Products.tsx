@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { ArrowRight, Check, Plus, X } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { coreProducts, type Category, type Product } from "../data";
 import { Mockup } from "./Mockup";
 import { ProductModal } from "./ProductModal";
@@ -16,42 +16,14 @@ const products = coreProducts;
 
 type Filter = "All" | Category;
 
-const stackKey = "silveri_stack";
-
-function readStack(): string[] {
-  try {
-    const raw = sessionStorage.getItem(stackKey);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((id): id is string => typeof id === "string");
-  } catch {
-    return [];
-  }
-}
-
 export function Products() {
   const [filter, setFilter] = useState<Filter>("All");
-  const [stack, setStack] = useState<string[]>(readStack);
   const [preview, setPreview] = useState<Product | null>(null);
-
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(stackKey, JSON.stringify(stack));
-      window.dispatchEvent(new Event("silveri:stack"));
-    } catch {}
-  }, [stack]);
 
   const visible = useMemo(
     () => (filter === "All" ? products : products.filter((p) => p.category === filter)),
     [filter]
   );
-
-  const toggle = (id: string) => {
-    setStack((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
-    );
-  };
 
   return (
     <Section id="products" ariaLabel="All Silveri Connect products">
@@ -102,7 +74,6 @@ export function Products() {
         <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((product, index) => {
             const Icon = product.icon;
-            const selected = stack.includes(product.id);
             return (
               <Reveal key={product.id} delay={index * 0.03} className="h-full">
                 <article
@@ -178,29 +149,14 @@ export function Products() {
                         {product.price}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => toggle(product.id)}
-                      aria-pressed={selected}
-                      aria-label={
-                        selected
-                          ? `Added to your stack: ${product.name}. Click to remove`
-                          : `Add to stack: ${product.name}`
-                      }
-                      className={clsx(
-                        "inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-[11.5px] font-semibold transition",
-                        selected
-                          ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
-                          : "border-white/[0.12] bg-white/[0.03] text-silver-300 hover:border-amber-500/30 hover:text-amber-300"
-                      )}
+                    <a
+                      href={`/signup?product=${encodeURIComponent(product.id)}`}
+                      aria-label={`Buy now: ${product.name}`}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 text-[11.5px] font-semibold text-amber-200 transition hover:bg-amber-500/20"
                     >
-                      {selected ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      {selected ? "Added" : "Add to stack"}
-                    </button>
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      Buy now
+                    </a>
                   </div>
                 </article>
               </Reveal>
@@ -209,63 +165,8 @@ export function Products() {
         </div>
       </div>
 
-      {stack.length > 0 ? (
-        <div className="fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 sm:inset-x-auto sm:bottom-6 sm:right-6 sm:w-[26rem]">
-          <div className="glass flex w-full items-center gap-3 rounded-2xl border border-amber-500/20 px-3 py-2.5 shadow-glow">
-            <div
-              aria-live="polite"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-500 font-display text-base font-bold text-ink-950"
-            >
-              {stack.length}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-[9.5px] uppercase tracking-[0.16em] text-silver-500">
-                <span>Your stack</span>
-                <span className="h-1 w-1 rounded-full bg-emerald-400" aria-hidden="true" />
-                <span className="text-emerald-300">Ready</span>
-              </div>
-              <div className="no-scrollbar mt-1 flex gap-1.5 overflow-x-auto">
-                {stack.map((id) => {
-                  const item = products.find((product) => product.id === id);
-                  if (!item) return null;
-                  return (
-                    <span
-                      key={id}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] py-1 pl-2 pr-1 text-[10px] text-silver-300"
-                    >
-                      {item.name}
-                      <button
-                        type="button"
-                        onClick={() => toggle(id)}
-                        aria-label={`Remove ${item.name} from your stack`}
-                        className="grid h-4 w-4 place-items-center rounded text-silver-500 transition hover:text-white"
-                      >
-                        <X className="h-2.5 w-2.5" aria-hidden="true" />
-                      </button>
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-            <a
-              href="#start"
-              onClick={() => window.dispatchEvent(new Event("silveri:stack"))}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
-            >
-              Start now
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-          </div>
-        </div>
-      ) : null}
-
       {preview ? (
-        <ProductModal
-          product={preview}
-          selected={stack.includes(preview.id)}
-          onClose={() => setPreview(null)}
-          onToggle={toggle}
-        />
+        <ProductModal product={preview} onClose={() => setPreview(null)} />
       ) : null}
     </Section>
   );

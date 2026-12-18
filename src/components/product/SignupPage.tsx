@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useMemo, useState } from "react";
 import {
   ArrowRight,
   Building2,
@@ -14,14 +14,42 @@ import { submitSignup, type MailDraft, type SignupRequest } from "../../lib/app-
 import { ProductShell } from "./ProductShell";
 
 const TYPES = [
-  { value: "restaurant", label: "Restaurant / Café" },
+  { value: "restaurant", label: "Restaurant / Cafe" },
   { value: "salon", label: "Salon / Studio" },
   { value: "shop", label: "Shop / Store" },
 ] as const;
 
 type Done = { request: SignupRequest; adminMail: MailDraft; expiresIn: string };
 
+const PRODUCT_OPTIONS = [
+  { value: "", label: "Select a plan/product" },
+  { value: "combo-a", label: "Starter Combo A - QR Review + Digital Menu" },
+  { value: "combo-b", label: "Starter Combo B - Digital Rewards + Waiting Queue" },
+  { value: "review", label: "QR Review only" },
+  { value: "menu", label: "Digital Menu only" },
+  { value: "rewards", label: "Digital Rewards only" },
+  { value: "queue", label: "Waiting Queue only" },
+  { value: "all", label: "All products (Growth)" },
+] as const;
+
+function readSelection() {
+  if (typeof window === "undefined") return { plan: "", product: "" };
+  const params = new URLSearchParams(window.location.search);
+  const plan = (params.get("plan") || "").trim().toLowerCase();
+  const rawProduct = (params.get("product") || "").trim().toLowerCase();
+  const aliases: Record<string, string> = {
+    "ai-review": "review",
+    "smart-review": "review",
+    "qr-menu": "menu",
+    loyalty: "rewards",
+    tapqueue: "queue",
+  };
+  const product = aliases[rawProduct] || rawProduct;
+  return { plan, product };
+}
+
 export function SignupPage() {
+  const initial = readSelection();
   const [form, setForm] = useState({
     businessName: "",
     ownerName: "",
@@ -32,11 +60,24 @@ export function SignupPage() {
     password: "",
     confirm: "",
     message: "",
+    selectedProduct:
+      initial.product ||
+      (initial.plan === "starter"
+        ? "combo-a"
+        : initial.plan === "growth" || initial.plan === "scale"
+          ? "all"
+          : ""),
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<Done | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const selectedPlan = useMemo(() => {
+    if (form.selectedProduct === "all") return initial.plan === "scale" ? "scale" : "growth";
+    if (form.selectedProduct) return "starter";
+    return initial.plan || "";
+  }, [form.selectedProduct, initial.plan]);
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -44,6 +85,10 @@ export function SignupPage() {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
+    if (!form.selectedProduct) {
+      setError("Please select a plan or product before signing up.");
+      return;
+    }
     if (form.password !== form.confirm) {
       setError("Passwords do not match.");
       return;
@@ -63,6 +108,8 @@ export function SignupPage() {
         city: form.city,
         type: form.type,
         message: form.message,
+        selectedPlan,
+        selectedProduct: form.selectedProduct,
       });
       setDone(result);
     } catch (err) {
@@ -96,11 +143,28 @@ export function SignupPage() {
           </span>
           <h1 className="mt-4 text-xl font-semibold text-white">Create your business account</h1>
           <p className="mt-1 text-[12.5px] leading-relaxed text-silver-500">
-            Fill this in once. Our team approves the account, then you can sign in and start
-            collecting reviews, menus and queue tokens.
+            Choose your plan, submit your details, and wait for admin approval. After approval you
+            can sign in, and your dashboard will show only the products you bought.
           </p>
 
           <form onSubmit={submit} className="mt-5 space-y-3">
+            <label className="block">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Selected plan / product
+              </span>
+              <select
+                value={form.selectedProduct}
+                onChange={(event) => set("selectedProduct", event.target.value)}
+                className={`mt-1.5 ${inputClass}`}
+              >
+                {PRODUCT_OPTIONS.map((option) => (
+                  <option key={option.value || "none"} value={option.value} className="bg-ink-900">
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
@@ -139,7 +203,10 @@ export function SignupPage() {
                   Your name
                 </span>
                 <div className="relative mt-1.5">
-                  <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
+                  <UserRound
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500"
+                    aria-hidden="true"
+                  />
                   <input
                     required
                     value={form.ownerName}
@@ -158,7 +225,7 @@ export function SignupPage() {
                   onChange={(event) => set("phone", event.target.value)}
                   inputMode="tel"
                   className={`mt-1.5 ${inputClass}`}
-                  placeholder="+91…"
+                  placeholder="+91..."
                 />
               </label>
             </div>
@@ -169,7 +236,10 @@ export function SignupPage() {
                   Email
                 </span>
                 <div className="relative mt-1.5">
-                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
+                  <Mail
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500"
+                    aria-hidden="true"
+                  />
                   <input
                     required
                     type="email"
@@ -252,7 +322,7 @@ export function SignupPage() {
               className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-              {busy ? "Sending request…" : "Request an account"}
+              {busy ? "Sending request..." : "Request account approval"}
             </button>
           </form>
 
@@ -275,13 +345,13 @@ export function SignupPage() {
           <div className="w-full max-w-md rounded-2xl border border-white/10 bg-ink-900 p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 place-items-center rounded-full border border-emerald-400/30 bg-emerald-400/10 text-emerald-300">
+                <span className="grid h-9 w-9 place-items-center rounded-xl border border-emerald-400/30 bg-emerald-400/10 text-emerald-300">
                   <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <div>
                   <h2 className="text-[15px] font-semibold text-white">Request received</h2>
                   <p className="text-[11.5px] text-silver-500">
-                    {done.request.businessName} · {done.request.email}
+                    {done.request.businessName} - {done.request.email}
                   </p>
                 </div>
               </div>
@@ -297,8 +367,8 @@ export function SignupPage() {
 
             <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5 text-[12px] leading-relaxed text-amber-100">
               Admin approval is pending. The approval link stays valid for{" "}
-              <strong>{done.expiresIn}</strong>. Once approved, sign in with the same email and
-              password.
+              <strong>{done.expiresIn}</strong>. After approval, use the email link/password setup
+              to sign in. Your dashboard will show only the products you selected.
             </p>
 
             <div className="mt-3 rounded-xl border border-white/10 bg-ink-950/60 p-3">
@@ -340,7 +410,7 @@ export function SignupPage() {
             <p className="mt-3 flex items-start gap-1.5 text-[10.5px] leading-relaxed text-silver-600">
               <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
               No mail provider is connected yet, so the admin draft is shown here to copy. Automatic
-              mail switches on the moment a provider key is added.
+              mail switches on when a provider key is added.
             </p>
           </div>
         </div>

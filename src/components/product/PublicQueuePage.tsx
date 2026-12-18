@@ -293,7 +293,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
   if (screen === "loading" || screen === "error") {
     return (
       <ProductShell maxWidth="max-w-md" label="Queue">
-        <div className="mx-auto mt-10 w-full max-w-md">
+        <div className="mx-auto w-full max-w-md">
           {screen === "loading" ? (
             <div className="rounded-3xl border border-white/10 bg-ink-900/70 p-8 text-center">
               <Loader2 className="mx-auto h-7 w-7 animate-spin text-amber-400" aria-hidden="true" />
@@ -323,7 +323,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
   if (!snapshot) {
     return (
       <ProductShell maxWidth="max-w-md" label="Queue">
-        <div className="mx-auto mt-10 max-w-sm rounded-2xl border border-white/10 bg-ink-900/70 p-5 text-center">
+        <div className="mx-auto max-w-sm rounded-2xl border border-white/10 bg-ink-900/70 p-5 text-center">
           <p className="text-[13px] font-semibold text-white">Queue is not available</p>
           <a href="/" className="mt-3 inline-flex min-h-[40px] items-center rounded-lg bg-amber-500 px-4 text-[12px] font-bold text-ink-950">
             Back to site
@@ -517,7 +517,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
   if (!entry) {
     return (
       <ProductShell maxWidth="max-w-md" label="Queue">
-        <div className="mx-auto mt-10 max-w-sm rounded-2xl border border-white/10 bg-ink-900/70 p-5 text-center">
+        <div className="mx-auto max-w-sm rounded-2xl border border-white/10 bg-ink-900/70 p-5 text-center">
           <p className="text-[13px] font-semibold text-white">
             {snapshot.open ? "Join the queue to get your token." : "The queue is paused right now."}
           </p>

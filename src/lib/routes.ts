@@ -1,4 +1,4 @@
-﻿export type AppRoute =
+export type AppRoute =
   | { name: "landing" }
   | { name: "legacy-review"; hash: string }
   | { name: "admin" }

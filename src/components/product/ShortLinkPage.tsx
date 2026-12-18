@@ -30,7 +30,7 @@ export function ShortLinkPage({ code }: { code: string }) {
 
   return (
     <ProductShell maxWidth="max-w-md" label="Opening">
-      <div className="mx-auto mt-10 w-full max-w-sm">
+      <div className="mx-auto w-full max-w-sm">
         {error ? (
           <div className="rounded-3xl border border-red-500/25 bg-red-500/[0.07] p-6 text-center">
             <AlertTriangle className="mx-auto h-6 w-6 text-red-400" aria-hidden="true" />
@@ -52,7 +52,7 @@ export function ShortLinkPage({ code }: { code: string }) {
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-white/10 bg-white/[0.04] text-amber-300">
               <QrCode className="h-6 w-6" aria-hidden="true" />
             </span>
-            <p className="mt-3 text-[13px] font-semibold text-white">Opening your page…</p>
+            <p className="mt-3 text-[13px] font-semibold text-white">Opening your page...</p>
             <Loader2 className="mx-auto mt-3 h-5 w-5 animate-spin text-amber-400" aria-hidden="true" />
             {payload ? (
               <a

@@ -7,13 +7,13 @@ const LINKS: { href: string; icon: typeof Home; title: string; body: string; sta
     href: "/",
     icon: Home,
     title: "Home",
-    body: "What Silveri Connect does, pricing and the rest.",
+    body: "What Silveri consulting services does, pricing and the rest.",
   },
   {
-    href: "/demo",
+    href: "/company",
     icon: Compass,
-    title: "Live demo",
-    body: "Reviews, menu, queue and both consoles in one place.",
+    title: "How it works",
+    body: "See how the products work, then sign up for the plan you need.",
   },
   {
     href: "/changelog",
