@@ -7,7 +7,8 @@ import {
   ScanLine,
   Settings2,
 } from "lucide-react";
-import clsx from "clsx";
+import { HoverTabs } from "../../ui/HoverTabs";
+import { QuickRangePicker } from "../../ui/QuickRangePicker";
 import { listOwnerActivity, listOwnerScans } from "../../../lib/app-api";
 
 type Props = {
@@ -171,63 +172,30 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {kindFilter ? null : (
-            <div
-              role="tablist"
-              aria-label="History type"
-              className="inline-flex flex-wrap gap-1 rounded-xl border border-white/10 bg-white/[0.02] p-1"
-            >
-              {(["all", "scan", "queue", "menu"] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  role="tab"
-                  aria-selected={kind === option}
-                  onClick={() => setKind(option)}
-                  className={clsx(
-                    "min-h-[30px] rounded-lg px-2.5 text-[11px] font-semibold capitalize transition",
-                    kind === option ? "bg-white text-black" : "text-silver-400 hover:text-white"
-                  )}
-                >
-                  {option === "all" ? "All" : KIND_LABEL[option]}
-                </button>
-              ))}
-            </div>
+            <HoverTabs
+              label="History type"
+              options={[
+                { id: "all" as const, label: "All" },
+                { id: "scan" as const, label: KIND_LABEL.scan },
+                { id: "queue" as const, label: KIND_LABEL.queue },
+                { id: "menu" as const, label: KIND_LABEL.menu },
+              ]}
+              value={kind}
+              onChange={setKind}
+            />
           )}
-          <label className="block">
-            <span className="sr-only">From date</span>
-            <input
-              type="date"
-              value={dates.from}
-              onChange={(event) => setDates((d) => ({ ...d, from: event.target.value }))}
-              className="min-h-[34px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white"
-            />
-          </label>
-          <label className="block">
-            <span className="sr-only">To date</span>
-            <input
-              type="date"
-              value={dates.to}
-              onChange={(event) => setDates((d) => ({ ...d, to: event.target.value }))}
-              className="min-h-[34px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11.5px] text-white"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => setApplied(dates)}
-            className="min-h-[34px] rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 hover:bg-amber-400"
-          >
-            Apply
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+          <QuickRangePicker
+            from={dates.from}
+            to={dates.to}
+            onApply={(from, to) => {
+              setDates({ from, to });
+              setApplied({ from, to });
+            }}
+            onReset={() => {
               setDates({ from: "", to: "" });
               setApplied({ from: "", to: "" });
             }}
-            className="min-h-[34px] rounded-lg border border-white/10 px-2.5 text-[11px] font-semibold text-silver-300"
-          >
-            Reset
-          </button>
+          />
         </div>
 
         {error ? (
