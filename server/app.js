@@ -31,7 +31,7 @@ import {
   signupRejectedMail,
 } from "./mail.js";
 import { logActivity, listActivity, listBusinessActivity } from "./activity.js";
-import { createLead, listLeads, updateLead } from "./leads.js";
+import { createLead, listLeads, markAllLeadsSeen, updateLead } from "./leads.js";
 import { expireSubscriptions } from "./expiry.js";
 import {
   approveSignup,
@@ -42,6 +42,7 @@ import {
   getSignup,
   getSignupSecret,
   listSignups,
+  markAllSignupsSeen,
   markPasswordResetUsed,
   passwordResetMail,
   rejectSignup,
@@ -51,6 +52,20 @@ import {
   signupSelection,
 } from "./signup.js";
 import { readPlatformSettings, savePlatformSettings, RETENTION_CHOICES } from "./settings.js";
+import {
+  createAdminAccount,
+  createApprovalRequest,
+  deleteAdminAccount,
+  findAdminAccount,
+  getAdminAccount,
+  getApprovalRequest,
+  listAdminAccounts,
+  listApprovalRequests,
+  resolveApprovalRequest,
+  touchAdminLogin,
+  updateAdminAccount,
+  verifyAdminCredentials,
+} from "./admin-access.js";
 import {
   closeRenewalRequests,
   createRenewalRequest,
@@ -516,14 +531,43 @@ function verifyToken(token) {
   }
 }
 
-function requireAdmin(req, res, next) {
+/** Roles: super admin (env password), hired admin, owner.
+ *  Legacy tokens with role "admin" and no `staff` flag stay super admins. */
+function adminPayload(req) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   const payload = verifyToken(token);
-  if (!payload || payload.role !== "admin") {
+  if (!payload) return null;
+  if (payload.role === "super_admin") return payload;
+  if (payload.role === "admin") return payload;
+  return null;
+}
+
+function isStaffAdmin(payload) {
+  return Boolean(payload && payload.role === "admin" && payload.staff === true);
+}
+
+function isSuperAdmin(payload) {
+  return Boolean(payload && (payload.role === "super_admin" || (payload.role === "admin" && !payload.staff)));
+}
+
+function requireAdmin(req, res, next) {
+  const payload = adminPayload(req);
+  if (!payload) {
     res.status(401).json({ error: "Unauthorized." });
     return;
   }
+  req.adminPayload = payload;
+  next();
+}
+
+function requireSuperAdmin(req, res, next) {
+  const payload = adminPayload(req);
+  if (!isSuperAdmin(payload)) {
+    res.status(403).json({ error: "Super admin approval required." });
+    return;
+  }
+  req.adminPayload = payload;
   next();
 }
 
@@ -741,8 +785,288 @@ app.post("/api/admin/login", rateLimit, (req, res) => {
     res.status(401).json({ error: "Wrong password." });
     return;
   }
-  const token = signToken({ role: "admin", exp: Date.now() + TOKEN_TTL_MS });
-  res.json({ token });
+  const token = signToken({ role: "super_admin", exp: Date.now() + TOKEN_TTL_MS });
+  res.json({ token, role: "super_admin" });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin roles + super-admin approval queue                            */
+/* ------------------------------------------------------------------ */
+
+function redactSecrets(value) {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(redactSecrets);
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    // Passwords stay only until replay; tokens/secrets are never queued.
+    if (/passhash|secret|token/i.test(key)) continue;
+    out[key] = redactSecrets(item);
+  }
+  return out;
+}
+
+function maskPasswords(value) {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(maskPasswords);
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    out[key] = /password/i.test(key) ? "[applied]" : maskPasswords(item);
+  }
+  return out;
+}
+
+async function scrubApprovalBody(id) {
+  const approval = await getApprovalRequest(id);
+  if (!approval) return;
+  await dbSet(`admin-approval/${id}`, { ...approval, body: maskPasswords(approval.body) });
+}
+
+/**
+ * Replay a queued action through the real Express router with the approving
+ * super admin's token. No network hop is involved, so this works locally and
+ * inside a Netlify function.
+ */
+function dispatchInternal(approval, authHeader) {
+  const url = String(approval.path || "/");
+  const req = {
+    method: String(approval.method || "POST").toUpperCase(),
+    url,
+    originalUrl: url,
+    path: url.split("?")[0],
+    headers: {
+      authorization: authHeader,
+      "content-type": "application/json",
+      host: "localhost",
+    },
+    body: approval.body || {},
+    _body: true,
+    readable: false,
+    complete: true,
+    params: {},
+    ip: "approval",
+    ips: ["approval"],
+    protocol: "https",
+    secure: true,
+    socket: { remoteAddress: "127.0.0.1" },
+    connection: { remoteAddress: "127.0.0.1" },
+    get(name) {
+      return this.headers[String(name).toLowerCase()] || "";
+    },
+  };
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(result);
+    };
+    const timer = setTimeout(() => finish(new Error("Approved action timed out.")), 20000);
+    const res = {
+      statusCode: 200,
+      headersSent: false,
+      headers: {},
+      locals: app.locals,
+      setHeader(key, value) {
+        this.headers[String(key).toLowerCase()] = value;
+        return this;
+      },
+      getHeader(key) {
+        return this.headers[String(key).toLowerCase()];
+      },
+      removeHeader(key) {
+        delete this.headers[String(key).toLowerCase()];
+      },
+      status(code) {
+        this.statusCode = Number(code) || 200;
+        return this;
+      },
+      type() {
+        return this;
+      },
+      set() {
+        return this;
+      },
+      json(payload) {
+        this.setHeader("content-type", "application/json");
+        this.send(JSON.stringify(payload));
+        return this;
+      },
+      send(payload) {
+        this.body = payload;
+        this.end(payload);
+        return this;
+      },
+      redirect(urlTo) {
+        this.statusCode = 302;
+        this.setHeader("location", urlTo);
+        this.end();
+      },
+      end(payload) {
+        this.headersSent = true;
+        let parsed = this.body ?? payload;
+        if (typeof parsed === "string") {
+          try {
+            parsed = JSON.parse(parsed);
+          } catch {
+            /* plain text response */
+          }
+        }
+        finish(null, { status: this.statusCode, body: parsed });
+      },
+    };
+    try {
+      app(req, res, (err) => finish(err || new Error("Approved action was not handled.")));
+    } catch (err) {
+      finish(err);
+    }
+  });
+}
+
+/** Hired admins keep the same screens, but every write goes through approval. */
+app.use("/api/admin", (req, res, next) => {
+  const payload = adminPayload(req);
+  if (!isStaffAdmin(payload)) {
+    next();
+    return;
+  }
+  const path = req.path.startsWith("/") ? req.path : `/${req.path}`;
+  const isRead = req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS";
+  const exempt =
+    path === "/login" ||
+    path === "/session" ||
+    path.startsWith("/approvals") ||
+    // Clearing a red "new" badge is a local read-state, not a business write.
+    path.endsWith("/mark-seen") ||
+    (path === "/team" && isRead);
+  if (isRead || exempt) {
+    next();
+    return;
+  }
+  void (async () => {
+    try {
+      const approval = await createApprovalRequest({
+        method: req.method,
+        path: req.originalUrl || `${path}${req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : ""}`,
+        body: redactSecrets(req.body || {}),
+        requestedBy: {
+          id: payload.sub || "",
+          email: payload.email || "",
+          name: payload.name || payload.email || "Admin",
+        },
+      });
+      await logActivity({
+        type: "admin_action_pending",
+        actorId: payload.sub || "admin",
+        actorRole: "admin",
+        message: `Approval requested: ${req.method} ${path}`,
+        meta: { approvalId: approval.id },
+      });
+      res.status(202).json({
+        approvalRequired: true,
+        approvalId: approval.id,
+        message: "Sent to the super admin for approval.",
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : "Could not queue approval." });
+    }
+  })();
+});
+
+app.get("/api/admin/session", requireAdmin, (req, res) => {
+  const payload = req.adminPayload;
+  res.json({
+    role: isStaffAdmin(payload) ? "admin" : "super_admin",
+    email: payload?.email || "",
+    name: payload?.name || "",
+    pendingApprovals: isStaffAdmin(payload) ? true : false,
+  });
+});
+
+app.get("/api/admin/team", requireSuperAdmin, async (_req, res) => {
+  res.json({ admins: await listAdminAccounts() });
+});
+
+app.post("/api/admin/team", requireSuperAdmin, async (req, res) => {
+  try {
+    const admin = await createAdminAccount({
+      email: req.body?.email,
+      password: req.body?.password,
+      name: req.body?.name,
+      createdBy: "super_admin",
+    });
+    await logActivity({ type: "admin_hired", actorRole: "super_admin", message: `Admin hired: ${admin.email}` });
+    res.json({ admin });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Could not create admin." });
+  }
+});
+
+app.patch("/api/admin/team/:id", requireSuperAdmin, async (req, res) => {
+  const admin = await updateAdminAccount(req.params.id, { status: req.body?.status });
+  if (!admin) {
+    res.status(404).json({ error: "Admin not found." });
+    return;
+  }
+  res.json({ admin });
+});
+
+app.delete("/api/admin/team/:id", requireSuperAdmin, async (req, res) => {
+  const removed = await deleteAdminAccount(req.params.id);
+  if (!removed) {
+    res.status(404).json({ error: "Admin not found." });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+app.get("/api/admin/approvals", requireAdmin, async (req, res) => {
+  const all = await listApprovalRequests();
+  const payload = req.adminPayload;
+  const approvals = isStaffAdmin(payload)
+    ? all.filter((item) => item.requestedBy?.id === payload.sub)
+    : all;
+  res.json({ approvals });
+});
+
+app.post("/api/admin/approvals/:id/approve", requireSuperAdmin, async (req, res) => {
+  const approval = await getApprovalRequest(req.params.id);
+  if (!approval || approval.status !== "pending") {
+    res.status(404).json({ error: "Approval request not found or already resolved." });
+    return;
+  }
+  try {
+    const result = await dispatchInternal(approval, req.headers.authorization || "");
+    const status = result.status >= 400 ? "failed" : "approved";
+    await resolveApprovalRequest(approval.id, status, "super_admin");
+    await scrubApprovalBody(approval.id);
+    await logActivity({
+      type: status === "approved" ? "admin_action_approved" : "admin_action_failed",
+      actorRole: "super_admin",
+      message: `${status === "approved" ? "Approved" : "Approval replay failed"}: ${approval.method} ${approval.path}`,
+      meta: { approvalId: approval.id, status: result.status },
+    });
+    if (result.status >= 400) {
+      res.status(502).json({ error: "Action approved but could not be replayed.", result });
+      return;
+    }
+    res.json({ ok: true, result });
+  } catch (err) {
+    await resolveApprovalRequest(approval.id, "failed", "super_admin");
+    await scrubApprovalBody(approval.id);
+    res.status(500).json({ error: err instanceof Error ? err.message : "Could not apply approved action." });
+  }
+});
+
+app.post("/api/admin/approvals/:id/reject", requireSuperAdmin, async (req, res) => {
+  const approval = await resolveApprovalRequest(req.params.id, "rejected", "super_admin");
+  if (!approval) {
+    res.status(404).json({ error: "Approval request not found or already resolved." });
+    return;
+  }
+  await scrubApprovalBody(approval.id);
+  res.json({ approval });
 });
 
 /* ------------------------------------------------------------------ */
@@ -1225,7 +1549,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     qrs: [
       {
         id: `qr_${randomBytes(4).toString("hex")}`,
-        label: modules.menu && !modules.review ? "Menu counter" : "Main counter",
+        label: modules.menu && !modules.review ? "Menu login page" : "Login page",
         purpose: modules.review ? "review" : "menu",
         createdAt: now,
       },
@@ -1332,7 +1656,7 @@ async function createBusinessFromSignup(entry, passHash) {
     qrs: [
       {
         id: `qr_${randomBytes(4).toString("hex")}`,
-        label: modules.menu && !modules.review ? "Menu counter" : "Main counter",
+        label: modules.menu && !modules.review ? "Menu login page" : "Login page",
         purpose: modules.review ? "review" : modules.menu ? "menu" : "queue",
         createdAt: now,
       },
@@ -1558,7 +1882,15 @@ app.patch("/api/admin/restaurants/:id", requireAdmin, async (req, res) => {
 const bulkUpdateSchema = z.object({
   ids: z.array(z.string().trim().min(1)).min(1).max(20),
   patch: updateRestaurantSchema
-    .pick({ status: true, plan: true, amount: true, startDate: true, endDate: true })
+    .pick({
+      status: true,
+      plan: true,
+      amount: true,
+      startDate: true,
+      endDate: true,
+      modules: true,
+      features: true,
+    })
     .refine((value) => Object.keys(value).length > 0, "Choose at least one change."),
 });
 
@@ -2002,6 +2334,12 @@ app.get("/api/admin/signups", requireAdmin, async (_req, res) => {
   res.json({ signups: await listSignups() });
 });
 
+// Opening the approvals screen counts as "seen"; the red badge clears for good.
+app.post("/api/admin/signups/mark-seen", requireAdmin, async (_req, res) => {
+  const marked = await markAllSignupsSeen();
+  res.json({ marked });
+});
+
 app.get("/api/admin/signups/:id/mail", requireAdmin, async (req, res) => {
   const entry = await getSignup(req.params.id);
   if (!entry) {
@@ -2205,8 +2543,29 @@ app.post("/api/auth/login", rateLimit, async (req, res) => {
       return;
     }
     res.json({
+      role: "super_admin",
+      token: signToken({ role: "super_admin", exp: Date.now() + TOKEN_TTL_MS }),
+    });
+    return;
+  }
+  // Staff admins are detected from the email alone; no role picker is needed.
+  if (await findAdminAccount(email)) {
+    const account = await verifyAdminCredentials(email, password);
+    if (!account) {
+      res.status(401).json({ error: "Wrong admin password or this admin is disabled." });
+      return;
+    }
+    await touchAdminLogin(account.id);
+    res.json({
       role: "admin",
-      token: signToken({ role: "admin", exp: Date.now() + TOKEN_TTL_MS }),
+      email: account.email,
+      token: signToken({
+        role: "admin",
+        staff: true,
+        sub: account.id,
+        email: account.email,
+        exp: Date.now() + TOKEN_TTL_MS,
+      }),
     });
     return;
   }
@@ -5191,6 +5550,12 @@ app.get("/api/admin/queue", requireAdmin, async (req, res) => {
 
 app.get("/api/admin/leads", requireAdmin, async (_req, res) => {
   res.json({ leads: await listLeads() });
+});
+
+// Opening the leads screen counts as "seen"; only fresh requests light the badge.
+app.post("/api/admin/leads/mark-seen", requireAdmin, async (_req, res) => {
+  const marked = await markAllLeadsSeen();
+  res.json({ marked });
 });
 
 app.patch("/api/admin/leads/:id", requireAdmin, async (req, res) => {

@@ -323,6 +323,19 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   const data = await res.json().catch(() => null);
+  if (res.status === 202 && data && typeof data === "object" && "approvalRequired" in data) {
+    const payload = data as { message?: string; approvalId?: string };
+    const error = new ApprovalRequiredError(
+      payload.message || "Sent to the super admin for approval.",
+      payload.approvalId
+    );
+    try {
+      window.dispatchEvent(new CustomEvent("silveri:approval-required", { detail: error }));
+    } catch {
+      /* non-browser callers ignore the event */
+    }
+    throw error;
+  }
   if (!res.ok) {
     const message =
       (data && typeof data === "object" && "error" in data && String((data as { error: unknown }).error)) ||
@@ -330,6 +343,15 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(message);
   }
   return data as T;
+}
+
+export class ApprovalRequiredError extends Error {
+  approvalId?: string;
+  constructor(message: string, approvalId?: string) {
+    super(message);
+    this.name = "ApprovalRequiredError";
+    this.approvalId = approvalId;
+  }
 }
 
 function randomId(): string {
@@ -407,10 +429,102 @@ function ownerQuery(credential: string): string {
   return credential.includes(".") ? "" : `?token=${encodeURIComponent(credential)}`;
 }
 
-export async function adminLogin(password: string): Promise<{ token: string }> {
-  return api<{ token: string }>("/admin/login", {
+export async function adminLogin(password: string): Promise<{ token: string; role?: string }> {
+  return api<{ token: string; role?: string }>("/admin/login", {
     method: "POST",
     body: JSON.stringify({ password }),
+  });
+}
+
+export type AdminSession = {
+  role: "super_admin" | "admin";
+  email: string;
+  name: string;
+  pendingApprovals: boolean;
+};
+
+export async function getAdminSession(token: string): Promise<AdminSession> {
+  return api<AdminSession>("/admin/session", { headers: adminHeaders(token) });
+}
+
+export type AdminAccount = {
+  id: string;
+  email: string;
+  name: string;
+  status: "active" | "disabled";
+  createdAt: string;
+  lastLoginAt: string | null;
+};
+
+export type AdminApproval = {
+  id: string;
+  status: "pending" | "approved" | "rejected" | "failed";
+  method: string;
+  path: string;
+  body: Record<string, unknown>;
+  note: string;
+  requestedBy: { id: string; email: string; name: string } | null;
+  createdAt: string;
+  resolvedAt: string | null;
+};
+
+export async function listAdminAccounts(token: string): Promise<AdminAccount[]> {
+  const data = await api<{ admins: AdminAccount[] }>("/admin/team", { headers: adminHeaders(token) });
+  return data.admins || [];
+}
+
+export async function createAdminAccount(
+  token: string,
+  input: { email: string; password: string; name?: string }
+): Promise<AdminAccount> {
+  const data = await api<{ admin: AdminAccount }>("/admin/team", {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: JSON.stringify(input),
+  });
+  return data.admin;
+}
+
+export async function setAdminAccountStatus(
+  token: string,
+  id: string,
+  status: "active" | "disabled"
+): Promise<AdminAccount> {
+  const data = await api<{ admin: AdminAccount }>(`/admin/team/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: adminHeaders(token),
+    body: JSON.stringify({ status }),
+  });
+  return data.admin;
+}
+
+export async function deleteAdminAccount(token: string, id: string): Promise<void> {
+  await api(`/admin/team/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: adminHeaders(token),
+  });
+}
+
+export async function listAdminApprovals(token: string): Promise<AdminApproval[]> {
+  const data = await api<{ approvals: AdminApproval[] }>("/admin/approvals", {
+    headers: adminHeaders(token),
+  });
+  return data.approvals || [];
+}
+
+export async function approveAdminApproval(token: string, id: string): Promise<void> {
+  await api(`/admin/approvals/${encodeURIComponent(id)}/approve`, {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: "{}",
+  });
+}
+
+export async function rejectAdminApproval(token: string, id: string): Promise<void> {
+  await api(`/admin/approvals/${encodeURIComponent(id)}/reject`, {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: "{}",
   });
 }
 
@@ -511,6 +625,8 @@ export type LinkedBusinessPatch = {
   amount?: number;
   startDate?: string;
   endDate?: string;
+  modules?: Partial<BusinessModules>;
+  features?: Array<"review" | "menu" | "queue" | "rewards">;
 };
 
 export type BulkRestaurantResult = {
@@ -1167,7 +1283,7 @@ export type OwnerStore = {
 };
 
 export type UnifiedLogin =
-  | { role: "admin"; token: string }
+  | { role: "super_admin" | "admin"; token: string; email?: string }
   | { role: "owner"; token: string; restaurantId: string; stores?: OwnerStore[] };
 
 /** One login for both consoles: password-only (or admin email) means admin. */
@@ -1196,6 +1312,8 @@ export type SignupRequest = {
   decidedAt: string;
   expiresAt: number;
   businessId: string;
+  /** Set when an admin has opened the approvals list; clears the red badge. */
+  seenAt?: string;
 };
 
 export type MailDraft = { subject: string; body: string; link?: string };
@@ -1219,6 +1337,13 @@ export async function listSignups(
   token: string
 ): Promise<{ signups: SignupRequest[] }> {
   return api("/admin/signups", { headers: { Authorization: `Bearer ${token}` } });
+}
+
+export async function markSignupsSeen(token: string): Promise<{ marked: number }> {
+  return api("/admin/signups/mark-seen", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
 }
 
 export async function getSignupMail(
@@ -1801,6 +1926,13 @@ export async function changeOwnerPassword(credential: string, currentPassword: s
 
 export async function listLeads(token: string): Promise<{ leads: Array<any> }> {
   return api("/admin/leads", { headers: adminHeaders(token) });
+}
+
+export async function markLeadsSeen(token: string): Promise<{ marked: number }> {
+  return api("/admin/leads/mark-seen", {
+    method: "POST",
+    headers: adminHeaders(token),
+  });
 }
 
 export async function updateLeadStatus(token: string, id: string, patch: { status?: string; note?: string }): Promise<{ lead: any }> {

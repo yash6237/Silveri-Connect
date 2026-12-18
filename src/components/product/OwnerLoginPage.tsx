@@ -1,9 +1,6 @@
 import { LoginPage } from "./LoginPage";
 
-/**
- * Owner sign-in route. Renders the same selector-based login page (Admin/Owner)
- * with Owner preselected so /owner/login and /login stay consistent.
- */
+/** Legacy alias: the same email-detected login page, no role selector. */
 export function OwnerLoginPage() {
-  return <LoginPage defaultRole="owner" />;
+  return <LoginPage />;
 }

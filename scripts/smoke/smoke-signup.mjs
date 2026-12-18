@@ -40,12 +40,12 @@ const adminByEmail = await call("/api/auth/login", {
   method: "POST",
   body: { email: ADMIN_EMAIL, password: PASSWORD },
 });
-check("unified login: admin email → admin role", adminByEmail.json?.role === "admin", JSON.stringify(adminByEmail.json));
+check("unified login: admin email → super admin role", adminByEmail.json?.role === "super_admin", JSON.stringify(adminByEmail.json));
 const token = adminByEmail.json?.token;
 check("unified login: admin token", Boolean(token));
 
 const adminBlank = await call("/api/auth/login", { method: "POST", body: { password: PASSWORD } });
-check("unified login: blank email → admin role", adminBlank.json?.role === "admin");
+check("unified login: blank email → super admin role", adminBlank.json?.role === "super_admin");
 
 const adminWrong = await call("/api/auth/login", {
   method: "POST",

@@ -31,10 +31,10 @@ const owner = read("src/components/product/OwnerPage.tsx");
 check("admin route exists", routes.includes('pathPart === "admin"') && routes.includes('return { name: "admin" }'));
 check("owner login route exists", routes.includes('pathPart === "owner/login"') && routes.includes('name: "owner-login"'));
 check("Scale form route exists", routes.includes('first === "contact" && second === "scale"') && routes.includes('name: "scale-contact"'));
-check("login page has Admin/Owner selector on same page", login.includes('<option value="owner">Owner</option>') && login.includes('<option value="admin">Admin</option>'));
-check("owner role shows owner sign-in form on same page", login.includes('Sign in as owner') && login.includes('submitOwner'));
-check("admin role shows admin sign-in form on same page", login.includes('Sign in as admin') && login.includes('submitAdmin'));
-check("direct owner login route uses same selector login UI with owner default", ownerLogin.includes('LoginPage') && ownerLogin.includes('defaultRole="owner"'));
+check("login page has one email-first form", login.includes('type="email"') && login.includes('type="password"') && login.includes('unifiedLogin('));
+check("login page has no role selector", !login.includes('Sign in as') && !login.includes('Select account type'));
+check("login detects admin and owner from the response", login.includes('super_admin') && login.includes('/owner/'));
+check("direct owner login uses the same email-detected page", ownerLogin.includes('LoginPage') && !ownerLogin.includes('defaultRole'));
 check("Scale plan points to /contact/scale", pricing.includes('href="/contact/scale"') || pricing.includes("href='/contact/scale'"));
 
 check("Netlify redirects cover /admin", netlify.includes('from = "/admin"'));

@@ -110,7 +110,25 @@ function normalizeEntry(raw) {
     expiresAt: Number(raw.expiresAt) || 0,
     token: String(raw.token || ""),
     businessId: String(raw.businessId || ""),
+    seenAt: raw.seenAt ? String(raw.seenAt) : "",
   };
+}
+
+/** Pending signups stay unread only until an admin opens the approvals list. */
+export async function markAllSignupsSeen() {
+  const ids = (await dbList("signup/")).filter((key) => !key.startsWith("signup/email/"));
+  const now = new Date().toISOString();
+  let count = 0;
+  for (const key of ids) {
+    // eslint-disable-next-line no-await-in-loop
+    const raw = await dbGet(key);
+    const entry = normalizeEntry(raw);
+    if (!entry || entry.status !== "pending" || entry.seenAt) continue;
+    // eslint-disable-next-line no-await-in-loop
+    await dbSet(key, { ...raw, seenAt: now });
+    count += 1;
+  }
+  return count;
 }
 
 export function signupSelection(entry) {
