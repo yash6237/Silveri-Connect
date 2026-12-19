@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Seed three demo owner accounts on a deployed site:
- *   - Plan A (QR Review + Digital Menu)
- *   - Plan B (Digital Rewards + Waiting Queue)
+ *   - Plan A (Waiting Queue + Digital Menu)
+ *   - Plan B (QR Review + Waiting Queue)
  *   - All products (review + menu + queue + rewards)
  *
  * Usage:
@@ -30,8 +30,8 @@ const SPECS = [
     type: "restaurant",
     email: "clienta@gmail.com",
     password: "clienta1234",
-    modules: { review: true, menu: true, queue: false, rewards: false },
-    features: ["review", "menu"],
+    modules: { review: false, menu: true, queue: true, rewards: false },
+    features: ["menu", "queue"],
   },
   {
     key: "plan-b",
@@ -39,8 +39,8 @@ const SPECS = [
     type: "restaurant",
     email: "clientb@gmail.com",
     password: "clientb1234",
-    modules: { review: false, menu: false, queue: true, rewards: true },
-    features: ["queue", "rewards"],
+    modules: { review: true, menu: false, queue: true, rewards: false },
+    features: ["review", "queue"],
   },
   {
     key: "both",

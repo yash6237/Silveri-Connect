@@ -23,11 +23,10 @@ type Done = { request: SignupRequest; adminMail: MailDraft; expiresIn: string };
 
 const PRODUCT_OPTIONS = [
   { value: "", label: "Select a plan/product" },
-  { value: "combo-a", label: "Starter Combo A - QR Review + Digital Menu" },
-  { value: "combo-b", label: "Starter Combo B - Digital Rewards + Waiting Queue" },
+  { value: "combo-a", label: "Starter Combo A - Waiting Queue + Digital Menu" },
+  { value: "combo-b", label: "Starter Combo B - QR Review + Waiting Queue" },
   { value: "review", label: "QR Review only" },
   { value: "menu", label: "Digital Menu only" },
-  { value: "rewards", label: "Digital Rewards only" },
   { value: "queue", label: "Waiting Queue only" },
   { value: "all", label: "All products (Growth)" },
 ] as const;

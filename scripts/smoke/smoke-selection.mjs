@@ -82,27 +82,31 @@ async function approveAndRead(selectedProduct, label) {
 
 const comboA = await approveAndRead("combo-a", "Combo A");
 check(
-  "Combo A buys QR Review + Digital Menu only",
-  JSON.stringify([...(comboA.features || [])].sort()) === JSON.stringify(["menu", "review"]),
+  "Combo A buys Waiting Queue + Digital Menu only",
+  JSON.stringify([...(comboA.features || [])].sort()) === JSON.stringify(["menu", "queue"]),
   JSON.stringify(comboA.features)
 );
 check(
-  "Combo A leaves rewards and queue off",
-  comboA.modules?.review === true &&
+  "Combo A leaves review and rewards off",
+  comboA.modules?.review === false &&
     comboA.modules?.menu === true &&
-    comboA.modules?.queue === false,
+    comboA.modules?.queue === true &&
+    comboA.modules?.rewards === false,
   JSON.stringify(comboA.modules)
 );
 
 const comboB = await approveAndRead("combo-b", "Combo B");
 check(
-  "Combo B buys Digital Rewards + Waiting Queue only",
-  JSON.stringify([...(comboB.features || [])].sort()) === JSON.stringify(["queue", "rewards"]),
+  "Combo B buys QR Review + Waiting Queue only",
+  JSON.stringify([...(comboB.features || [])].sort()) === JSON.stringify(["queue", "review"]),
   JSON.stringify(comboB.features)
 );
 check(
-  "Combo B leaves review and menu off",
-  comboB.modules?.queue === true && comboB.modules?.review === false && comboB.modules?.menu === false,
+  "Combo B leaves menu and rewards off",
+  comboB.modules?.queue === true &&
+    comboB.modules?.review === true &&
+    comboB.modules?.menu === false &&
+    comboB.modules?.rewards === false,
   JSON.stringify(comboB.modules)
 );
 

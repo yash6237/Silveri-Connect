@@ -78,8 +78,9 @@ function selectionToModules(selection, type) {
   if (sel === "menu") return { review: false, menu: true, queue: false, rewards: false, plan: "starter", label: "Digital Menu" };
   if (sel === "queue") return { review: false, menu: false, queue: true, rewards: false, plan: "starter", label: "Waiting Queue" };
   if (sel === "rewards") return { review: false, menu: false, queue: false, rewards: true, plan: "starter", label: "Digital Rewards" };
-  if (sel === "combo-a") return { review: true, menu: true, queue: false, rewards: false, plan: "starter", label: "Combo A (QR Review + Digital Menu)" };
-  if (sel === "combo-b") return { review: false, menu: false, queue: true, rewards: true, plan: "starter", label: "Combo B (Digital Rewards + Waiting Queue)" };
+  // Combos: rewards removed. Combo A = Waiting Queue + Digital Menu, Combo B = QR Review + Waiting Queue.
+  if (sel === "combo-a") return { review: false, menu: true, queue: true, rewards: false, plan: "starter", label: "Combo A (Waiting Queue + Digital Menu)" };
+  if (sel === "combo-b") return { review: true, menu: false, queue: true, rewards: false, plan: "starter", label: "Combo B (QR Review + Waiting Queue)" };
   if (sel === "all" || sel === "growth" || sel === "scale") {
     return { review: true, menu: true, queue: true, rewards: true, plan: sel === "scale" ? "scale" : "growth", label: "All products" };
   }

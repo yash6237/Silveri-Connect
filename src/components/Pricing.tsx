@@ -7,8 +7,8 @@ const inr = (value: number) => `Rs ${value.toLocaleString("en-IN")}`;
 const growthFeatures = [
   "AI review assistant + private feedback",
   "QR digital menu (browse/share, no app)",
-  "Digital rewards / loyalty cards",
   "Waiting queue with live tokens",
+  "Digital rewards / loyalty cards",
   "Priority WhatsApp support",
 ];
 
@@ -21,8 +21,8 @@ const scaleFeatures = [
 ];
 
 const starterCombos = [
-  { id: "combo-a", name: "Combo A", items: "QR Review + Digital Menu", product: "combo-a" },
-  { id: "combo-b", name: "Combo B", items: "Digital Rewards + Waiting Queue", product: "combo-b" },
+  { id: "combo-a", name: "Combo A", items: "Waiting Queue + Digital Menu", product: "combo-a" },
+  { id: "combo-b", name: "Combo B", items: "QR Review + Waiting Queue", product: "combo-b" },
 ] as const;
 
 export function Pricing() {
@@ -103,7 +103,7 @@ export function Pricing() {
               </span>
               <h3 className="font-display text-lg font-semibold text-white">Growth</h3>
               <p className="mt-1 text-[12.5px] text-silver-500">
-                Reviews, rewards, menu and queue - all in one place.
+                Reviews, menu and queue - all in one place.
               </p>
               <div className="mt-5 flex items-end gap-1.5">
                 <span className="font-display text-4xl font-semibold tracking-tight text-white">

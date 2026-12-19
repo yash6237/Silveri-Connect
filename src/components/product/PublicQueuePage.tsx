@@ -101,10 +101,13 @@ export function PublicQueuePage({ slug }: { slug: string }) {
         setSnapshot(data);
         rememberStore(data.restaurant);
         setError("");
-        setScreen(data.entry || !id ? "live" : id ? "error" : "join");
-        if (!data.entry) {
-          setScreen("join");
+        // No active token yet (or it expired/was cleared) -> show join form.
+        // Active token -> show live status.
+        if (id && !data.entry) {
+          saveEntryId(slug, "");
+          setEntryId("");
         }
+        setScreen(data.entry ? "live" : "join");
         return data;
       } catch (err) {
         setError(err instanceof Error ? err.message : "Queue is unavailable.");
