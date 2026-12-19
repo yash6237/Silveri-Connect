@@ -21,7 +21,7 @@ const scaleFeatures = [
 ];
 
 const starterCombos = [
-  { id: "combo-a", name: "Combo A", items: "Waiting Queue + Digital Menu", product: "combo-a" },
+  { id: "combo-a", name: "Combo A", items: "QR Review + Digital Menu", product: "combo-a" },
   { id: "combo-b", name: "Combo B", items: "QR Review + Waiting Queue", product: "combo-b" },
 ] as const;
 

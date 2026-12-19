@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Seed three demo owner accounts on a deployed site:
- *   - Plan A (Waiting Queue + Digital Menu)
+ *   - Plan A (QR Review + Digital Menu)
  *   - Plan B (QR Review + Waiting Queue)
  *   - All products (review + menu + queue + rewards)
  *
@@ -30,8 +30,8 @@ const SPECS = [
     type: "restaurant",
     email: "clienta@gmail.com",
     password: "clienta1234",
-    modules: { review: false, menu: true, queue: true, rewards: false },
-    features: ["menu", "queue"],
+    modules: { review: true, menu: true, queue: false, rewards: false },
+    features: ["review", "menu"],
   },
   {
     key: "plan-b",

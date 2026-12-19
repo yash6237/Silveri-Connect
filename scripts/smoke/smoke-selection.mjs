@@ -82,15 +82,15 @@ async function approveAndRead(selectedProduct, label) {
 
 const comboA = await approveAndRead("combo-a", "Combo A");
 check(
-  "Combo A buys Waiting Queue + Digital Menu only",
-  JSON.stringify([...(comboA.features || [])].sort()) === JSON.stringify(["menu", "queue"]),
+  "Combo A buys QR Review + Digital Menu only",
+  JSON.stringify([...(comboA.features || [])].sort()) === JSON.stringify(["menu", "review"]),
   JSON.stringify(comboA.features)
 );
 check(
-  "Combo A leaves review and rewards off",
-  comboA.modules?.review === false &&
+  "Combo A leaves queue and rewards off",
+  comboA.modules?.review === true &&
     comboA.modules?.menu === true &&
-    comboA.modules?.queue === true &&
+    comboA.modules?.queue === false &&
     comboA.modules?.rewards === false,
   JSON.stringify(comboA.modules)
 );
