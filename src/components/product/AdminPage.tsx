@@ -1305,6 +1305,12 @@ function AdminConsole() {
   }, [token, view, adminSession?.role, refreshTeamData]);
 
   useEffect(() => {
+    if (adminSession?.role === "admin" && (view === "team" || view === "approvals")) {
+      setView("dashboard");
+    }
+  }, [adminSession?.role, view]);
+
+  useEffect(() => {
     const onApproval = (event: Event) => {
       const detail = (event as CustomEvent<Error>).detail;
       pushSuccess(detail?.message || "Sent to the super admin for approval.");
