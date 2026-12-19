@@ -52,6 +52,7 @@ export function ConsoleShell({
   title,
   subtitle,
   actions,
+  consoleLabel,
   children,
 }: {
   role: "admin" | "owner";
@@ -61,6 +62,7 @@ export function ConsoleShell({
   title: string;
   subtitle?: string;
   actions?: ReactNode;
+  consoleLabel?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -122,7 +124,7 @@ export function ConsoleShell({
             Silveri Connect
           </p>
           <p className="mt-1.5 text-[9px] font-semibold uppercase tracking-[0.2em] text-neutral-500">
-            {role === "admin" ? "Admin console" : "Owner console"}
+            {consoleLabel ?? (role === "admin" ? "Admin console" : "Owner console")}
           </p>
         </div>
       </div>

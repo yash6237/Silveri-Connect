@@ -1297,9 +1297,12 @@ function AdminConsole() {
   }, [token]);
 
   useEffect(() => {
-    if (!token || (view !== "team" && view !== "approvals")) return;
-    void refreshTeamData();
-  }, [token, view, refreshTeamData]);
+    if (!token) return;
+    // Super admin uses Team/Approvals pages; staff admins need approval status updates.
+    if (adminSession?.role === "admin" || view === "team" || view === "approvals") {
+      void refreshTeamData();
+    }
+  }, [token, view, adminSession?.role, refreshTeamData]);
 
   useEffect(() => {
     const onApproval = (event: Event) => {
@@ -1373,6 +1376,7 @@ function AdminConsole() {
     );
   }
 
+  const isSuperAdmin = adminSession?.role === "super_admin";
   const adminNav: ConsoleNavGroup[] = [
     {
       label: "Main",
@@ -1452,15 +1456,19 @@ function AdminConsole() {
       label: "Account",
       items: [
         { id: "client-profile", label: "Client Profile", icon: Building2 },
-        {
-          id: "team",
-          label: "Team & Approvals",
-          icon: ShieldCheck,
-          children: [
-            { id: "team", label: "Admin team" },
-            { id: "approvals", label: "Approvals" },
-          ],
-        },
+        ...(isSuperAdmin
+          ? [
+              {
+                id: "team" as const,
+                label: "Team & Approvals",
+                icon: ShieldCheck,
+                children: [
+                  { id: "team", label: "Admin team" },
+                  { id: "approvals", label: "Approvals" },
+                ],
+              },
+            ]
+          : []),
         { id: "my-profile", label: "My Profile", icon: UserRound },
         { id: "settings", label: "Settings", icon: Settings },
       ],
@@ -1471,6 +1479,7 @@ function AdminConsole() {
   return (
     <ConsoleShell
       role="admin"
+      consoleLabel={isSuperAdmin ? "Super admin console" : "Admin console"}
       title={VIEW_META[view].title}
       subtitle={VIEW_META[view].subtitle}
       nav={adminNav}
@@ -1514,6 +1523,44 @@ function AdminConsole() {
         <p role="alert" className="mb-4 rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[12px] text-red-300">
           {error}
         </p>
+      ) : null}
+
+      {adminSession?.role === "admin" ? (
+        <section className="mb-4 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-silver-400">Approval status</p>
+              <p className="mt-1 text-[11.5px] text-silver-500">
+                Your changes are sent to the super admin. Check here to see if they were approved.
+              </p>
+            </div>
+            <button type="button" onClick={() => void refreshTeamData()} className="text-[11px] text-silver-400 hover:text-white">
+              Refresh
+            </button>
+          </div>
+          <ul className="mt-3 space-y-2">
+            {approvals.slice(0, 6).map((approval) => (
+              <li key={approval.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-ink-950/40 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] text-white">{approval.method} {approval.path}</p>
+                  <p className="text-[10.5px] text-silver-500">{new Date(approval.createdAt).toLocaleString()}</p>
+                </div>
+                <span className={`rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-wider ${
+                  approval.status === "approved" ? "bg-emerald-500/15 text-emerald-300"
+                  : approval.status === "rejected" || approval.status === "failed" ? "bg-red-500/15 text-red-300"
+                  : "bg-amber-500/15 text-amber-300"
+                }`}>
+                  {approval.status}
+                </span>
+              </li>
+            ))}
+            {!approvals.length ? (
+              <li className="rounded-lg border border-dashed border-white/15 px-3 py-3 text-[11.5px] text-silver-500">
+                No approval requests yet.
+              </li>
+            ) : null}
+          </ul>
+        </section>
       ) : null}
 
       {view === "team" ? (
