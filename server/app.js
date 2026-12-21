@@ -5130,6 +5130,100 @@ async function saveQueueEntry(businessId, entry) {
   return entry;
 }
 
+/* Canonical states follow the product spec. Older rows used waiting/serving/
+ * done/skipped, so those stay as aliases until they age out of the 30-day log. */
+const QUEUE_WAITING = new Set(["booked", "waiting"]);
+const QUEUE_CURRENT = new Set(["notified", "serving"]);
+const QUEUE_TERMINAL = new Set(["visited", "done", "no_show", "skipped", "cancelled"]);
+
+function queueIsWaiting(entry) {
+  return QUEUE_WAITING.has(entry?.status);
+}
+function queueIsCurrent(entry) {
+  return QUEUE_CURRENT.has(entry?.status);
+}
+function queueIsTerminal(entry) {
+  return QUEUE_TERMINAL.has(entry?.status);
+}
+
+/** Never reuse a cancelled/removed token on the same business day. */
+async function nextQueueToken(businessId, entries, day = queueToday()) {
+  const key = `queuecounter/${businessId}/${day}`;
+  const stored = Number((await dbGet(key))?.value || 0);
+  const observed = entries.reduce((max, entry) => Math.max(max, Number(entry.token) || 0), 0);
+  const token = Math.max(stored, observed) + 1;
+  await dbSet(key, { value: token, day });
+  return token;
+}
+
+/** Append-only status history for staff corrections and audits.
+ *  `activityType`/`activityMessage` keep the older owner-facing activity log
+ *  stable while the new rows add the structured from/to audit trail. */
+async function auditQueueChange(businessId, entry, from, to, actor, reason, extra = {}) {
+  const now = Date.now();
+  const { activityType, activityMessage, ...auditExtra } = extra;
+  const key = `queueaudit/${businessId}/${entry.id}/${String(now).padStart(15, "0")}~${randomBytes(3).toString("hex")}`;
+  const row = {
+    id: key.split("/").pop(),
+    businessId,
+    entryId: entry.id,
+    token: entry.token,
+    from,
+    to,
+    previousStatus: from,
+    newStatus: to,
+    actorId: String(actor || "owner"),
+    reason: String(reason || "").slice(0, 160),
+    timestamp: new Date(now).toISOString(),
+    createdAt: new Date(now).toISOString(),
+    ...auditExtra,
+  };
+  await dbSet(key, row);
+
+  // Keep the guest's own visit history in step with the queue state.
+  if (CUSTOMER_ID_RE.test(String(entry.customerId || ""))) {
+    const logKeys = await dbList(`custlog/${entry.customerId}/`);
+    for (const logKey of logKeys) {
+      // eslint-disable-next-line no-await-in-loop
+      const visit = await dbGet(logKey);
+      if (visit?.entryId !== entry.id) continue;
+      // eslint-disable-next-line no-await-in-loop
+      await dbSet(logKey, {
+        ...visit,
+        status: to,
+        reason: row.reason,
+        calledAt: entry.calledAt || visit.calledAt || "",
+        completedAt: entry.completedAt || visit.completedAt || "",
+      });
+    }
+  }
+
+  await logActivity({
+    type: activityType || `queue_${to}`,
+    businessId,
+    actorId: row.actorId,
+    actorRole: "owner",
+    message: activityMessage || `Token ${entry.token}: ${from} → ${to}`,
+    meta: { entryId: entry.id, token: entry.token, from, to, reason: row.reason },
+  });
+  return row;
+}
+
+/** Status copy is derived once so every surface uses the same wording. */
+function queueStatusLabel(status) {
+  return {
+    booked: "Waiting",
+    waiting: "Waiting",
+    notified: "Please come to counter",
+    serving: "It's your turn",
+    visited: "Visited",
+    done: "Visited",
+    no_show: "No-show",
+    skipped: "Skipped",
+    cancelled: "Cancelled",
+  }[status] || "Waiting";
+}
+
 /* What anyone with the link may see. Token and first initial are enough for a
  * guest to follow the line; names and phone numbers are not. */
 function publicQueueEntry(entry) {
@@ -5152,8 +5246,11 @@ function ownQueueEntry(entry) {
     token: entry.token,
     name: entry.name || "",
     status: entry.status,
+    partySize: Math.max(1, Number(entry.partySize) || 1),
     joinedAt: entry.joinedAt,
     calledAt: entry.calledAt || null,
+    completedAt: entry.completedAt || null,
+    reason: entry.noShowReason || entry.reason || "",
   };
 }
 
@@ -5392,25 +5489,51 @@ app.get("/api/customer/access", async (req, res) => {
   });
 });
 
+/** Only the signed-in customer's own queue visits, with a masked mobile. */
+app.get("/api/customer/history", async (req, res) => {
+  const payload = customerPayload(req);
+  const record = payload ? await dbGet(`${CUSTOMER_AUTH_PREFIX}${payload.customerId}`) : null;
+  if (!payload || !record || record.mobileHash !== payload.mobileHash) {
+    res.status(401).json({ error: "Customer sign-in required." });
+    return;
+  }
+  const keys = await dbList(`custlog/${record.id}/`);
+  const visits = [];
+  for (const key of keys.slice(-40)) {
+    // eslint-disable-next-line no-await-in-loop
+    const visit = await dbGet(key);
+    if (!visit) continue;
+    visits.push({
+      ...visit,
+      mobileMasked: record.mobileMasked,
+      statusLabel: queueStatusLabel(visit.status),
+    });
+  }
+  visits.sort((a, b) => String(b.joinedAt).localeCompare(String(a.joinedAt)));
+  res.json({
+    customerId: record.id,
+    mobileMasked: record.mobileMasked,
+    visits: visits.slice(0, 30),
+  });
+});
+
 function queueSnapshot(business, entries, entryId) {
-  const current = entries.find((entry) => entry.status === "serving") ?? null;
-  const waitingList = entries.filter((entry) => entry.status === "waiting");
+  const current = entries.find(queueIsCurrent) ?? null;
+  const waitingList = entries.filter(queueIsWaiting);
   const mine = entryId ? entries.find((entry) => entry.id === entryId) ?? null : null;
   let ahead = 0;
-  if (mine?.status === "waiting") {
-    ahead = waitingList.filter((entry) => entry.token < mine.token).length + (current ? 1 : 0);
-  } else if (mine?.status === "serving") {
+  if (queueIsWaiting(mine)) {
+    ahead = waitingList.filter((entry) => entry.token < mine.token).length + (current && current.id !== mine.id ? 1 : 0);
+  } else if (queueIsCurrent(mine)) {
     ahead = 0;
   }
-  const previous = entries
-    .filter((entry) => entry.status === "done" || entry.status === "skipped")
-    .slice(-5)
-    .reverse();
+  const previous = entries.filter(queueIsTerminal).slice(-5).reverse();
   const avg = Number(business.avgServiceMin) || 0;
   return {
     restaurant: publicBusinessView(business),
     day: queueToday(),
     open: business.queue?.open !== false,
+    loginRequired: otpRequired(),
     otp: { required: otpRequired(), mode: queueOtpMode() },
     current: publicQueueEntry(current),
     waiting: waitingList.length,
@@ -5571,7 +5694,7 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
 });
 
 const queueJoinSchema = z.object({
-  name: z.string().trim().max(60).optional().default(""),
+  name: z.string().trim().min(1, "Enter your name to join.").max(60),
   phone: z
     .string()
     .trim()
@@ -5581,6 +5704,7 @@ const queueJoinSchema = z.object({
   code: z.string().trim().max(10).optional().default(""),
   customerId: z.string().trim().max(60).optional().default(""),
   deviceId: z.string().trim().max(80).optional().default(""),
+  partySize: z.coerce.number().int().min(1).max(10).optional().default(1),
 });
 
 app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
@@ -5650,21 +5774,42 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
   }
 
   const entries = await readQueueEntries(business.id);
-  const digits = parsed.data.phone.replace(/[^\d]/g, "").slice(0, 15);
+  const digits = queuePhone(parsed.data.phone);
+  const mobileHash = customerPhoneHash(digits);
+  const payload = customerPayload(req);
 
   let joinedCustomer = null;
-  let customerToken = "";
-  if (otpRequired()) {
-    const normalizedPhone = queuePhone(parsed.data.phone);
-    const verified = await verifyQueueOtp(business.id, normalizedPhone, parsed.data.code);
+  if (payload && payload.mobileHash === mobileHash) {
+    joinedCustomer = await dbGet(`${CUSTOMER_AUTH_PREFIX}${payload.customerId}`);
+    if (!joinedCustomer || joinedCustomer.mobileHash !== mobileHash) joinedCustomer = null;
+  }
+
+  if (!joinedCustomer && otpRequired()) {
+    if (payload) {
+      res.status(401).json({ error: "Sign in with the mobile number you verified." });
+      return;
+    }
+    // Queue OTP remains a valid one-time login for older printed QR flows.
+    const verified = await verifyQueueOtp(business.id, digits, parsed.data.code);
     if (!verified.ok) {
       res.status(400).json({ error: verified.error });
       return;
     }
-    // The queue OTP is also the one-time customer sign-in, so a guest who joins
-    // a queue does not have to sign in again for rewards or history.
-    joinedCustomer = await findOrCreateCustomer(normalizedPhone, parsed.data.name, business.id);
-    customerToken = signToken({
+  }
+
+  if (!joinedCustomer) {
+    // With no verification provider configured, the local flow creates the same
+    // mobile-keyed session the login page would have made.
+    joinedCustomer = await findOrCreateCustomer(digits, parsed.data.name, business.id);
+  }
+
+  const duplicate = entries.find(
+    (entry) =>
+      (entry.mobileHash === mobileHash || entry.phone === digits) &&
+      (queueIsWaiting(entry) || queueIsCurrent(entry))
+  );
+  if (duplicate) {
+    const customerToken = signToken({
       role: "customer",
       sessionKind: "customer",
       customerId: joinedCustomer.id,
@@ -5672,53 +5817,56 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
       businessId: business.id,
       exp: Date.now() + CUSTOMER_TOKEN_TTL_MS,
     });
-  }
-
-  const duplicate = entries.find(
-    (entry) =>
-      entry.phone === digits &&
-      (entry.status === "waiting" || entry.status === "serving")
-  );
-  if (duplicate) {
     res.status(200).json({
-      entry: duplicate,
+      entry: ownQueueEntry(duplicate),
       duplicate: true,
-      customerId: joinedCustomer?.id || undefined,
-      customerToken: customerToken || undefined,
+      customerId: joinedCustomer.id,
+      customerToken,
     });
     return;
   }
 
-  const token = entries.reduce((max, entry) => Math.max(max, Number(entry.token) || 0), 0) + 1;
+  const token = await nextQueueToken(business.id, entries);
   const now = Date.now();
   const entry = {
     id: `qe_${randomBytes(5).toString("hex")}`,
     token,
     name: parsed.data.name,
     phone: digits,
-    status: "waiting",
+    mobileHash,
+    customerId: joinedCustomer.id,
+    partySize: parsed.data.partySize,
+    source: "customer-login",
+    status: "booked",
     joinedAt: new Date(now).toISOString(),
     joinedAtMs: now,
     calledAt: null,
+    completedAt: null,
     day: queueToday(),
     deviceId: parsed.data.deviceId || "",
   };
   await saveQueueEntry(business.id, entry);
-  await logActivity({
-    type: "queue_join",
-    businessId: business.id,
-    actorId: "public",
-    actorRole: "public",
-    message: `Guest joined queue: token ${token}`,
-    meta: { token, source: entry.deviceId ? "qr" : "public" },
+  await auditQueueChange(business.id, entry, "", "booked", "public", "", {
+    source: entry.source,
+    partySize: entry.partySize,
+    activityType: "queue_join",
+    activityMessage: `Guest joined queue: token ${entry.token}`,
   });
 
-  // Optional customer id (stored on the phone only) keeps a lightweight visit
-  // history so `/c/<id>` can show past tokens without an account.
-  const customerId = parsed.data.customerId || joinedCustomer?.id || "";
-  if (CUSTOMER_ID_RE.test(customerId)) {
+  const customerToken = signToken({
+    role: "customer",
+    sessionKind: "customer",
+    customerId: joinedCustomer.id,
+    mobileHash: joinedCustomer.mobileHash,
+    businessId: business.id,
+    exp: Date.now() + CUSTOMER_TOKEN_TTL_MS,
+  });
+
+  // Visit history is keyed by the verified customer id, never by a phone
+  // number or another guest's id.
+  if (CUSTOMER_ID_RE.test(joinedCustomer.id)) {
     await dbSet(
-      `custlog/${customerId}/${String(Date.now()).padStart(15, "0")}~${entry.id}`,
+      `custlog/${joinedCustomer.id}/${String(now).padStart(15, "0")}~${entry.id}`,
       {
         entryId: entry.id,
         storeCode: business.storeCode,
@@ -5731,14 +5879,17 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
         day: entry.day,
         status: entry.status,
         joinedAt: entry.joinedAt,
+        partySize: entry.partySize,
+        mobileMasked: joinedCustomer.mobileMasked,
+        reason: "",
       }
     );
   }
 
   res.status(201).json({
-    entry,
-    customerId: customerId || undefined,
-    customerToken: customerToken || undefined,
+    entry: ownQueueEntry(entry),
+    customerId: joinedCustomer.id,
+    customerToken,
   });
 });
 
@@ -5766,13 +5917,20 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
     return;
   }
   const entries = await readQueueEntries(business.id);
-  const entry = entries.find((item) => item.id === entryId && item.status === "waiting");
+  const entry = entries.find((item) => item.id === entryId && queueIsWaiting(item));
   if (!entry) {
-    res.status(404).json({ error: "That token is no longer in the queue." });
+    res.status(404).json({ error: "That token can no longer be cancelled." });
     return;
   }
-  await dbDel(queueDayKey(business.id, entry.day || queueToday(), entry));
-  await dbDel(queueLegacyKey(business.id, entry));
+  const from = entry.status;
+  entry.status = "cancelled";
+  entry.noShowReason =
+    typeof req.body?.reason === "string" && req.body.reason.trim()
+      ? req.body.reason.trim().slice(0, 160)
+      : "Cancelled by customer";
+  entry.completedAt = new Date().toISOString();
+  await saveQueueEntry(business.id, entry);
+  await auditQueueChange(business.id, entry, from, "cancelled", "public", entry.noShowReason);
 
   const customerId =
     typeof req.body?.customerId === "string" ? req.body.customerId.trim() : "";
@@ -5783,12 +5941,12 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
       const item = await dbGet(key);
       if (item?.entryId === entry.id) {
         // eslint-disable-next-line no-await-in-loop
-        await dbSet(key, { ...item, status: "left" });
+        await dbSet(key, { ...item, status: "cancelled", reason: entry.noShowReason });
       }
     }
   }
 
-  res.json({ ok: true });
+  res.json({ ok: true, entry: ownQueueEntry(entry) });
 });
 
 /* ------------------------------------------------------------------ */
@@ -5796,11 +5954,31 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
 /* ------------------------------------------------------------------ */
 
 /* Queue entries may carry the guest's device id for visit linking. The owner
- * console gets name/phone only, never that identifier. */
+ * console gets name/phone only, never internal hashes or identifiers. */
 function queueEntryForOwner(entry) {
   if (!entry) return null;
-  const { deviceId, ...safe } = entry;
+  const { deviceId, mobileHash, ...safe } = entry;
   return safe;
+}
+
+function queueOwnerState(business, entries) {
+  const waitingList = entries.filter(queueIsWaiting);
+  const doneList = entries.filter(queueIsTerminal).slice().reverse();
+  return {
+    restaurant: publicBusinessView(business),
+    day: queueToday(),
+    open: business.queue?.open !== false,
+    current: queueEntryForOwner(entries.find(queueIsCurrent) ?? null),
+    waiting: waitingList.map(queueEntryForOwner),
+    done: doneList.map(queueEntryForOwner),
+    stats: {
+      waiting: waitingList.length,
+      served: doneList.filter((entry) => ["visited", "done"].includes(entry.status)).length,
+      noShow: doneList.filter((entry) => ["no_show", "skipped"].includes(entry.status)).length,
+      cancelled: doneList.filter((entry) => entry.status === "cancelled").length,
+      total: entries.length,
+    },
+  };
 }
 
 app.get("/api/owner/queue", async (req, res) => {
@@ -5810,25 +5988,27 @@ app.get("/api/owner/queue", async (req, res) => {
     return;
   }
   const entries = await readQueueEntries(business.id);
-  const waitingList = entries.filter((entry) => entry.status === "waiting");
-  const doneList = entries
-    .filter((entry) => entry.status === "done" || entry.status === "skipped")
-    .slice()
-    .reverse();
-  res.json({
-    restaurant: publicBusinessView(business),
-    day: queueToday(),
-    open: business.queue?.open !== false,
-    current: queueEntryForOwner(entries.find((entry) => entry.status === "serving") ?? null),
-    waiting: waitingList.map(queueEntryForOwner),
-    done: doneList.map(queueEntryForOwner),
-    stats: {
-      waiting: waitingList.length,
-      served: doneList.filter((entry) => entry.status === "done").length,
-      skipped: doneList.filter((entry) => entry.status === "skipped").length,
-      total: entries.length,
-    },
-  });
+  res.json(queueOwnerState(business, entries));
+});
+
+/** Append-only status audit for the staff console. */
+app.get("/api/owner/queue/audit", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const entryId = typeof req.query.entry === "string" ? req.query.entry.trim().slice(0, 60) : "";
+  const keys = (await dbList(`queueaudit/${business.id}/`)).sort().reverse();
+  const rows = [];
+  for (const key of keys) {
+    // eslint-disable-next-line no-await-in-loop
+    const row = await dbGet(key);
+    if (!row || (entryId && row.entryId !== entryId)) continue;
+    rows.push(row);
+    if (rows.length >= 60) break;
+  }
+  res.json({ rows });
 });
 
 function findQueueEntry(entries, id) {
@@ -5838,6 +6018,7 @@ function findQueueEntry(entries, id) {
 const queueWalkInSchema = z.object({
   name: z.string().trim().min(1, "Enter the guest's name.").max(60),
   phone: z.string().trim().max(18).optional().default(""),
+  partySize: z.coerce.number().int().min(1).max(10).optional().default(1),
 });
 
 /* Staff can add someone who walked in without a phone or an OTP. Name is
@@ -5858,7 +6039,7 @@ app.post("/api/owner/queue/add", async (req, res) => {
     return;
   }
   const entries = await readQueueEntries(business.id);
-  const token = entries.reduce((max, entry) => Math.max(max, Number(entry.token) || 0), 0) + 1;
+  const token = await nextQueueToken(business.id, entries);
   const now = Date.now();
   const phone = queuePhone(parsed.data.phone);
   const entry = {
@@ -5866,27 +6047,27 @@ app.post("/api/owner/queue/add", async (req, res) => {
     token,
     name: parsed.data.name,
     phone: phone.length >= 10 ? phone : "",
+    mobileHash: phone.length >= 10 ? customerPhoneHash(phone) : "",
+    partySize: parsed.data.partySize,
+    source: "walkin",
     status: "waiting",
     joinedAt: new Date(now).toISOString(),
     joinedAtMs: now,
     calledAt: null,
+    completedAt: null,
     day: queueToday(),
-    source: "walkin",
   };
   await saveQueueEntry(business.id, entry);
-  await logActivity({
-    type: "queue_join",
-    businessId: business.id,
-    actorId: business.owner?.email || "owner",
-    actorRole: "owner",
-    message: `Walk-in added: token ${token}`,
-    meta: { token, source: "walkin" },
+  await auditQueueChange(business.id, entry, "", "waiting", business.owner?.email || "owner", "", {
+    source: "walkin",
+    partySize: entry.partySize,
+    activityType: "queue_join",
+    activityMessage: `Walk-in added: token ${entry.token}`,
   });
   const after = await readQueueEntries(business.id);
   res.status(201).json({
+    ...queueOwnerState(business, after),
     entry: queueEntryForOwner(entry),
-    current: queueEntryForOwner(after.find((item) => item.status === "serving") ?? null),
-    waiting: after.filter((item) => item.status === "waiting").map(queueEntryForOwner),
   });
 });
 
@@ -5896,35 +6077,32 @@ app.post("/api/owner/queue/next", async (req, res) => {
     res.status(401).json({ error: "Missing or invalid access token." });
     return;
   }
+  const actor = business.owner?.email || "owner";
   const entries = await readQueueEntries(business.id);
-  const serving = entries.find((entry) => entry.status === "serving");
-  if (serving) {
-    serving.status = "done";
-    serving.finishedAt = new Date().toISOString();
-    await saveQueueEntry(business.id, serving);
+  // A token must be explicitly confirmed visited or no-show before the next
+  // one is called. Auto-closing it here would invent a visit the guest never
+  // made and would bypass the confirmation/audit rule.
+  if (entries.find(queueIsCurrent)) {
+    res.status(409).json({
+      error: "Confirm the current token as visited or no-show before calling the next one.",
+    });
+    return;
   }
-  const nextEntry = entries.find((entry) => entry.status === "waiting");
+  const nextEntry = entries.find(queueIsWaiting);
   if (nextEntry) {
-    nextEntry.status = "serving";
+    const from = nextEntry.status;
+    nextEntry.status = "notified";
     nextEntry.calledAt = new Date().toISOString();
+    nextEntry.handledByStaffId = actor;
     await saveQueueEntry(business.id, nextEntry);
+    await auditQueueChange(business.id, nextEntry, from, "notified", actor, "Called next", {
+      activityType: "queue_next",
+      activityMessage: `Next token called: ${nextEntry.token}`,
+    });
   }
   const after = await readQueueEntries(business.id);
   await notifyQueueTurn(business, after);
-  if (nextEntry) {
-    await logActivity({
-      type: "queue_next",
-      businessId: business.id,
-      actorId: business.owner?.email || "owner",
-      actorRole: "owner",
-      message: `Next token called: ${nextEntry.token}`,
-      meta: { token: nextEntry.token },
-    });
-  }
-  res.json({
-    current: queueEntryForOwner(nextEntry ?? null),
-    waiting: after.filter((entry) => entry.status === "waiting").map(queueEntryForOwner),
-  });
+  res.json(queueOwnerState(business, after));
 });
 
 app.post("/api/owner/queue/:entryId/:action", async (req, res) => {
@@ -5933,8 +6111,9 @@ app.post("/api/owner/queue/:entryId/:action", async (req, res) => {
     res.status(401).json({ error: "Missing or invalid access token." });
     return;
   }
+  const accepted = ["visited", "no_show", "cancel", "recall", "done", "skip"];
   const action = req.params.action;
-  if (!["done", "skip", "recall"].includes(action)) {
+  if (!accepted.includes(action)) {
     res.status(400).json({ error: "Unknown queue action." });
     return;
   }
@@ -5944,31 +6123,66 @@ app.post("/api/owner/queue/:entryId/:action", async (req, res) => {
     res.status(404).json({ error: "Queue entry not found." });
     return;
   }
+  const actor = business.owner?.email || "owner";
+  const from = entry.status;
+  const reason =
+    typeof req.body?.reason === "string" && req.body.reason.trim()
+      ? req.body.reason.trim().slice(0, 160)
+      : "";
+
+  if ((action === "no_show" || action === "cancel") && !reason) {
+    res.status(400).json({ error: "Add a reason before closing this token." });
+    return;
+  }
+  if (queueIsTerminal(entry) && action !== "recall") {
+    res.status(409).json({ error: "This token is already closed. Admin correction is required." });
+    return;
+  }
+  if (action === "recall" && ["visited", "done"].includes(entry.status)) {
+    res.status(409).json({ error: "A visited token cannot be reopened." });
+    return;
+  }
+
   if (action === "recall") {
     for (const other of entries) {
-      if (other.status === "serving" && other.id !== entry.id) other.status = "done";
+      if (queueIsCurrent(other) && other.id !== entry.id) {
+        const otherFrom = other.status;
+        other.status = "waiting";
+        other.calledAt = null;
+        // eslint-disable-next-line no-await-in-loop
+        await saveQueueEntry(business.id, other);
+        // eslint-disable-next-line no-await-in-loop
+        await auditQueueChange(business.id, other, otherFrom, "waiting", actor, "Superseded by recall");
+      }
     }
-    entry.status = "serving";
+    entry.status = "notified";
     entry.calledAt = new Date().toISOString();
+    entry.completedAt = null;
+    entry.noShowReason = "";
+  } else if (action === "visited" || action === "done") {
+    entry.status = "visited";
+    entry.completedAt = new Date().toISOString();
   } else {
-    entry.status = action === "done" ? "done" : "skipped";
-    entry.finishedAt = new Date().toISOString();
+    entry.status = action === "cancel" ? "cancelled" : "no_show";
+    entry.noShowReason = reason || "Skipped by staff";
+    entry.completedAt = new Date().toISOString();
   }
+
+  entry.handledByStaffId = actor;
   await saveQueueEntry(business.id, entry);
-  await logActivity({
-    type: `queue_${action}`,
-    businessId: business.id,
-    actorId: business.owner?.email || "owner",
-    actorRole: "owner",
-    message: `Token ${entry.token} ${action === "recall" ? "recalled" : action}`,
-    meta: { token: entry.token, action },
+  await auditQueueChange(business.id, entry, from, entry.status, actor, reason, {
+    activityType: `queue_${action}`,
+    activityMessage:
+      action === "recall"
+        ? `Token ${entry.token} recalled`
+        : `Token ${entry.token} ${action}`,
+    handledByStaffId: actor,
   });
   const after = await readQueueEntries(business.id);
   res.json({
+    ...queueOwnerState(business, after),
     ok: true,
     entry: queueEntryForOwner(entry),
-    current: queueEntryForOwner(after.find((item) => item.status === "serving") ?? null),
-    waiting: after.filter((item) => item.status === "waiting").map(queueEntryForOwner),
   });
 });
 
@@ -5981,6 +6195,7 @@ app.post("/api/owner/queue/reset", async (req, res) => {
   const keys = [
     ...(await dbList(queueDayPrefix(business.id, queueToday()))),
     ...(await dbList(queueLegacyPrefix(business.id))),
+    `queuecounter/${business.id}/${queueToday()}`,
   ];
   for (const key of keys) await dbDel(key);
   await logActivity({

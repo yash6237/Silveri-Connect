@@ -119,6 +119,7 @@ try {
   results.push(run("smoke-resolve.mjs"));
   results.push(run("smoke-search.mjs"));
   results.push(run("smoke-queue.mjs"));
+  results.push(run("smoke-queue-lifecycle.mjs"));
   results.push(run("smoke-sitemap.mjs"));
   results.push(run("smoke-mail.mjs"));
   results.push(run("smoke-signup.mjs"));

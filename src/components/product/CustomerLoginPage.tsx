@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Loader2, ShieldCheck, Smartphone } from "lucide-react";
 import {
+  CUSTOMER_PHONE_KEY,
   CUSTOMER_TOKEN_KEY,
   requestCustomerOtp,
   verifyCustomerOtp,
@@ -37,6 +38,7 @@ export function CustomerLoginPage() {
   const signIn = (token: string, customerId: string) => {
     try {
       localStorage.setItem(CUSTOMER_TOKEN_KEY, token);
+      localStorage.setItem(CUSTOMER_PHONE_KEY, phone.replace(/[^\d]/g, ""));
     } catch {
       /* ignore */
     }

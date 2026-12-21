@@ -223,7 +223,9 @@ function turnMessage(business, entry) {
  * Never throws: a broken provider must not block the queue.
  */
 export async function notifyQueueTurn(business, entries) {
-  const targets = (entries ?? []).filter((entry) => entry.status === "waiting").slice(0, 2);
+  const targets = (entries ?? [])
+    .filter((entry) => entry.status === "waiting" || entry.status === "booked")
+    .slice(0, 2);
   if (targets.length === 0) return [];
   const channels = queueChannels();
   const results = [];

@@ -15,12 +15,15 @@ import {
 } from "lucide-react";
 import {
   getOwnerQueue,
+  getOwnerQueueAudit,
   queueAddWalkIn,
   queueEntryAction,
   queueNext,
   queueReset,
   queueSetOpen,
   type OwnerQueue,
+  type QueueAction,
+  type QueueAuditRow,
   type QueueEntry,
 } from "../../../lib/app-api";
 import { useConfirm } from "../../ui/ConfirmDialog";
@@ -32,6 +35,21 @@ function time(iso?: string | null): string {
   return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+function statusLabel(entry: QueueEntry): string {
+  const labels: Record<string, string> = {
+    booked: "Waiting",
+    waiting: "Waiting",
+    notified: "Called",
+    serving: "At counter",
+    visited: "Visited",
+    no_show: "No-show",
+    done: "Visited",
+    skipped: "Skipped",
+    cancelled: "Cancelled",
+  };
+  return entry.statusLabel || labels[entry.status] || entry.status;
+}
+
 export function QueueConsole({ credential }: { credential: string }) {
   const { confirm } = useConfirm();
   const [data, setData] = useState<OwnerQueue | null>(null);
@@ -40,8 +58,17 @@ export function QueueConsole({ credential }: { credential: string }) {
   const [error, setError] = useState("");
   const [walkName, setWalkName] = useState("");
   const [walkPhone, setWalkPhone] = useState("");
+  const [walkParty, setWalkParty] = useState(1);
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
+  const [audit, setAudit] = useState<QueueAuditRow[]>([]);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [reasonPrompt, setReasonPrompt] = useState<{
+    entryId: string;
+    action: Extract<QueueAction, "no_show" | "cancel">;
+    title: string;
+  } | null>(null);
+  const [reason, setReason] = useState("");
 
   const load = useCallback(
     async (quiet = false) => {
@@ -58,6 +85,15 @@ export function QueueConsole({ credential }: { credential: string }) {
     },
     [credential]
   );
+
+  const loadAudit = useCallback(async () => {
+    try {
+      const result = await getOwnerQueueAudit(credential);
+      setAudit(result.rows);
+    } catch {
+      setAudit([]);
+    }
+  }, [credential]);
 
   useEffect(() => {
     void load();
@@ -89,9 +125,14 @@ export function QueueConsole({ credential }: { credential: string }) {
     setAdding(true);
     setError("");
     try {
-      await queueAddWalkIn(credential, { name: walkName.trim(), phone: walkPhone.trim() });
+      await queueAddWalkIn(credential, {
+        name: walkName.trim(),
+        phone: walkPhone.trim(),
+        partySize: walkParty,
+      });
       setWalkName("");
       setWalkPhone("");
+      setWalkParty(1);
       await load(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add the walk-in.");
@@ -117,17 +158,32 @@ export function QueueConsole({ credential }: { credential: string }) {
     );
   }
 
+  const applyAction = (entryId: string, action: QueueAction, value = "") =>
+    run(`${entryId}-${action}`, () => queueEntryAction(credential, entryId, action, value));
+
   const actionButton = (
     entry: QueueEntry,
-    action: "done" | "skip" | "recall",
+    action: QueueAction,
     label: string,
-    Icon: typeof Check
+    Icon: typeof Check,
+    needsReason = false
   ) => (
     <button
       key={action}
       type="button"
       disabled={Boolean(acting)}
-      onClick={() => void run(`${entry.id}-${action}`, () => queueEntryAction(credential, entry.id, action))}
+      onClick={() => {
+        if (needsReason) {
+          setReason("");
+          setReasonPrompt({
+            entryId: entry.id,
+            action: action as Extract<QueueAction, "no_show" | "cancel">,
+            title: label,
+          });
+          return;
+        }
+        void applyAction(entry.id, action);
+      }}
       className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300 disabled:opacity-40"
     >
       {acting === `${entry.id}-${action}` ? (
@@ -138,6 +194,17 @@ export function QueueConsole({ credential }: { credential: string }) {
       {label}
     </button>
   );
+
+  const confirmReason = () => {
+    if (!reasonPrompt || !reason.trim()) {
+      setError("Add a reason before continuing.");
+      return;
+    }
+    const { entryId, action } = reasonPrompt;
+    setReasonPrompt(null);
+    setError("");
+    void applyAction(entryId, action, reason.trim());
+  };
 
   const query = search.trim().toLowerCase();
   const matches = (entry: QueueEntry) =>
@@ -166,7 +233,8 @@ export function QueueConsole({ credential }: { credential: string }) {
             {data.open ? "Accepting customers" : "Paused"}
           </span>
           <span className="text-[10.5px] text-silver-500">
-            {data.stats.waiting} waiting · {data.stats.served} served · {data.stats.total} today
+            {data.stats.waiting} waiting · {data.stats.served} visited · {data.stats.noShow} no-show ·{" "}
+            {data.stats.cancelled} cancelled · {data.stats.total} today
           </span>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -211,6 +279,16 @@ export function QueueConsole({ credential }: { credential: string }) {
           >
             <RotateCcw className="h-3 w-3" aria-hidden="true" /> Reset day
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              void loadAudit();
+              setAuditOpen(true);
+            }}
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+          >
+            Audit trail
+          </button>
         </div>
       </div>
 
@@ -242,6 +320,18 @@ export function QueueConsole({ credential }: { credential: string }) {
           aria-label="Walk-in phone number (optional)"
           className="min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/70 px-2.5 py-1.5 text-[11.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
         />
+        <select
+          value={walkParty}
+          onChange={(event) => setWalkParty(Number(event.target.value))}
+          aria-label="Walk-in party size"
+          className="min-h-[32px] rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11px] text-white focus:border-amber-500/50 focus:outline-none"
+        >
+          {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => (
+            <option key={count} value={count}>
+              {count} {count === 1 ? "guest" : "guests"}
+            </option>
+          ))}
+        </select>
         <button
           type="submit"
           disabled={adding}
@@ -272,7 +362,7 @@ export function QueueConsole({ credential }: { credential: string }) {
           <div className="mt-3 flex justify-center gap-1.5">
             <button
               type="button"
-              disabled={Boolean(acting) || (!data.waiting.length && !data.current)}
+              disabled={Boolean(acting) || Boolean(data.current) || !data.waiting.length}
               onClick={() => void run("next", () => queueNext(credential))}
               className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-40"
             >
@@ -283,9 +373,29 @@ export function QueueConsole({ credential }: { credential: string }) {
               )}
               Call next
             </button>
-            {data.current ? actionButton(data.current, "done", "Done", Check) : null}
-            {data.current ? actionButton(data.current, "skip", "Skip", X) : null}
+            {data.current ? (
+              <button
+                type="button"
+                disabled={Boolean(acting)}
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: "Mark token visited?",
+                    message: `Token ${data.current?.token} will be closed as visited. This is recorded in the audit trail.`,
+                    confirmLabel: "Mark visited",
+                    danger: false,
+                  });
+                  if (ok) void applyAction(data.current!.id, "visited");
+                }}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 text-[11.5px] font-bold text-emerald-200 transition hover:bg-emerald-400/20 disabled:opacity-40"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" /> Visited
+              </button>
+            ) : null}
+            {data.current ? actionButton(data.current, "no_show", "No-show", X, true) : null}
           </div>
+          {data.current?.partySize && data.current.partySize > 1 ? (
+            <p className="mt-2 text-[10px] text-silver-500">Party of {data.current.partySize}</p>
+          ) : null}
         </section>
 
         <section className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
@@ -307,10 +417,12 @@ export function QueueConsole({ credential }: { credential: string }) {
                   <span className="min-w-0 flex-1 truncate text-[11.5px] text-silver-300">
                     <strong className="text-white">{entry.token}</strong> · {entry.name || "Guest"}
                     {entry.phone ? ` · ${entry.phone}` : ""}
+                    {entry.partySize && entry.partySize > 1 ? ` · party of ${entry.partySize}` : ""}
+                    {entry.source === "customer-login" ? "" : " · walk-in"}
                   </span>
                   <span className="shrink-0 text-[9.5px] text-silver-500">{time(entry.joinedAt)}</span>
                   {actionButton(entry, "recall", "Call", Undo2)}
-                  {actionButton(entry, "skip", "Skip", X)}
+                  {actionButton(entry, "cancel", "Cancel", X, true)}
                 </li>
               ))}
             </ul>
@@ -329,12 +441,15 @@ export function QueueConsole({ credential }: { credential: string }) {
                 key={entry.id}
                 className={clsx(
                   "rounded-md border px-1.5 py-0.5 text-[10px]",
-                  entry.status === "done"
+                  entry.status === "visited" || entry.status === "done"
                     ? "border-emerald-400/20 text-emerald-300"
-                    : "border-silver-500/20 text-silver-400"
+                    : entry.status === "no_show" || entry.status === "cancelled"
+                      ? "border-rose-400/20 text-rose-300"
+                      : "border-silver-500/20 text-silver-400"
                 )}
               >
-                {entry.token} · {entry.name || "Guest"} · {entry.status}
+                {entry.token} · {entry.name || "Guest"} · {statusLabel(entry)}
+                {entry.noShowReason ? ` · ${entry.noShowReason}` : ""}
               </li>
             ))}
           </ul>
@@ -347,10 +462,98 @@ export function QueueConsole({ credential }: { credential: string }) {
         </p>
       ) : null}
 
+      {auditOpen ? (
+        <section className="rounded-2xl border border-white/10 bg-ink-900/50 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+              Status audit
+            </p>
+            <button
+              type="button"
+              onClick={() => setAuditOpen(false)}
+              className="text-[10.5px] font-semibold text-silver-400 transition hover:text-white"
+            >
+              Close
+            </button>
+          </div>
+          {audit.length === 0 ? (
+            <p className="mt-2 text-[11px] text-silver-500">No status changes recorded yet.</p>
+          ) : (
+            <ul className="mt-2 max-h-[220px] space-y-1 overflow-y-auto pr-0.5">
+              {audit.slice(0, 40).map((row) => (
+                <li
+                  key={row.id}
+                  className="flex items-center justify-between gap-2 rounded-md border border-white/[0.06] bg-ink-950/40 px-2 py-1 text-[10px] text-silver-400"
+                >
+                  <span className="truncate">
+                    Token {row.token} · {row.previousStatus || "new"} → {row.newStatus}
+                    {row.reason ? ` · ${row.reason}` : ""}
+                  </span>
+                  <span className="shrink-0 text-silver-600">
+                    {time(row.createdAt)} · {row.actorId}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {reasonPrompt ? (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4" role="presentation">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reason-title"
+            className="w-full max-w-sm rounded-2xl border border-white/10 bg-ink-900 p-5 shadow-2xl"
+          >
+            <h2 id="reason-title" className="font-display text-base font-semibold text-white">
+              {reasonPrompt.title}
+            </h2>
+            <p className="mt-1 text-[11.5px] text-silver-400">
+              Add a short reason. It is stored in the audit trail only.
+            </p>
+            <label className="mt-4 block">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
+                Reason
+              </span>
+              <input
+                autoFocus
+                value={reason}
+                maxLength={160}
+                onChange={(event) => setReason(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") confirmReason();
+                }}
+                className="mt-1.5 min-h-[42px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+              />
+            </label>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReasonPrompt(null)}
+                className="rounded-lg border border-white/15 px-3 py-2 text-[12px] text-silver-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmReason}
+                disabled={!reason.trim()}
+                className="rounded-lg bg-red-500 px-3 py-2 text-[12px] font-semibold text-white disabled:opacity-50"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <p className="text-[10px] leading-relaxed text-silver-600">
         Customers see their own token and live position. When you call next, the next two people
         get a heads-up through every configured channel (webhook, Telegram, SMS or WhatsApp).
-        Mobile verification turns on automatically once an SMS/WhatsApp provider is configured.
+        Mark a token visited only after the guest arrives — every status change is audited. Once
+        visited, a token cannot be reopened without an admin correction.
       </p>
     </div>
   );

@@ -11,9 +11,12 @@ import {
   Phone,
   RefreshCw,
   Scissors,
+  ShieldCheck,
+  Smartphone,
   Users,
 } from "lucide-react";
 import {
+  CUSTOMER_PHONE_KEY,
   CUSTOMER_TOKEN_KEY,
   customerLink,
   getCustomerId,
@@ -36,6 +39,44 @@ type Screen = "loading" | "error" | "join" | "live";
 
 function storageKey(slug: string) {
   return `silveri_queue_${slug}`;
+}
+
+function readLocal(key: string): string {
+  try {
+    return localStorage.getItem(key) || "";
+  } catch {
+    return "";
+  }
+}
+
+function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 4 ? `•••• ${digits.slice(-4)}` : digits;
+}
+
+/** One wording map for every status, shared by current token and recent list. */
+function statusText(status: string): string {
+  return (
+    {
+      booked: "Waiting",
+      waiting: "Waiting",
+      notified: "Please come to counter",
+      serving: "Your turn",
+      visited: "Visited",
+      done: "Visited",
+      no_show: "No-show",
+      skipped: "Skipped",
+      cancelled: "Cancelled",
+    } as Record<string, string>
+  )[status] || "Waiting";
+}
+
+function isCurrentStatus(status: string): boolean {
+  return status === "notified" || status === "serving";
+}
+
+function isClosedStatus(status: string): boolean {
+  return ["visited", "no_show", "done", "skipped", "cancelled"].includes(status);
 }
 
 function readEntryId(slug: string): string {
@@ -72,7 +113,7 @@ function EntryRow({ entry, tone }: { entry: PublicQueueEntry; tone: string }) {
         {entry.nameInitial ? ` · ${entry.nameInitial}.` : " · Guest"}
       </span>
       <span className={clsx("shrink-0 text-[10px] font-semibold uppercase tracking-wide", tone)}>
-        {entry.status}
+        {statusText(entry.status)}
       </span>
     </li>
   );
@@ -83,7 +124,9 @@ export function PublicQueuePage({ slug }: { slug: string }) {
   const [snapshot, setSnapshot] = useState<QueueSnapshot | null>(null);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(() => readLocal(CUSTOMER_PHONE_KEY));
+  const [partySize, setPartySize] = useState(1);
+  const [customerToken, setCustomerToken] = useState(() => readLocal(CUSTOMER_TOKEN_KEY));
   const [code, setCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [devCode, setDevCode] = useState("");
@@ -154,7 +197,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     const entry = snapshot?.entry;
     if (!entry || notified) return;
     const ahead = snapshot?.ahead ?? 99;
-    if (entry.status === "waiting" && ahead <= 1) {
+    if ((entry.status === "waiting" || entry.status === "booked") && ahead <= 1) {
       setNotified(true);
       try {
         if (typeof Notification !== "undefined" && Notification.permission === "granted") {
@@ -224,14 +267,18 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     event.preventDefault();
     const clean = cleanPhone();
     if (clean.length < 10) {
-      setError("Please enter a valid mobile number.");
+      setError("Please enter the mobile number you signed in with.");
       return;
     }
-    if (snapshot?.otp?.required && !otpSent) {
+    // A signed-in customer has already verified this number, so the queue does
+    // not ask for a second code. Older QR links without a session keep the
+    // one-time queue OTP flow below.
+    const needsOtp = Boolean(snapshot?.otp?.required) && !customerToken;
+    if (needsOtp && !otpSent) {
       await sendCode();
       return;
     }
-    if (snapshot?.otp?.required && code.replace(/[^\d]/g, "").length < 4) {
+    if (needsOtp && code.replace(/[^\d]/g, "").length < 4) {
       setError("Enter the code we sent to your phone.");
       return;
     }
@@ -241,13 +288,18 @@ export function PublicQueuePage({ slug }: { slug: string }) {
       const result = await joinQueue(slug, {
         name: name.trim(),
         phone: clean,
-        code: code.replace(/[^\d]/g, ""),
+        code: needsOtp ? code.replace(/[^\d]/g, "") : "",
         customerId: slug === "silveri-demo" ? "" : getCustomerId(),
+        partySize,
       });
       saveEntryId(slug, result.entry.id);
       setEntryId(result.entry.id);
       if (result.customerToken) {
-        try { localStorage.setItem(CUSTOMER_TOKEN_KEY, result.customerToken); } catch { /* ignore */ }
+        try {
+          localStorage.setItem(CUSTOMER_TOKEN_KEY, result.customerToken);
+          localStorage.setItem(CUSTOMER_PHONE_KEY, clean);
+        } catch { /* ignore */ }
+        setCustomerToken(result.customerToken);
       }
       if (result.customerId) saveCustomerId(result.customerId);
       setNotified(false);
@@ -351,6 +403,9 @@ export function PublicQueuePage({ slug }: { slug: string }) {
 
   const entry = snapshot.entry;
   const business = snapshot.restaurant;
+  const currentPath =
+    typeof window === "undefined" ? `/queue/${slug}` : `${window.location.pathname}${window.location.search}`;
+  const loginUrl = `/user/login?business=${encodeURIComponent(business.id)}&next=${encodeURIComponent(currentPath)}`;
 
   if (screen === "join") {
     return (
@@ -397,123 +452,175 @@ export function PublicQueuePage({ slug }: { slug: string }) {
               </p>
             ) : null}
 
-            <form onSubmit={join} className="mt-4 space-y-3">
-              <label className="block">
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                  Mobile number
-                </span>
-                <div className="relative mt-1.5">
-                  <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
-                  <input
-                    type="tel"
-                    required
-                    inputMode="tel"
-                    value={phone}
-                    disabled={otpSent}
-                    onChange={(event) => setPhone(event.target.value)}
-                    placeholder="98765 43210"
-                    className="min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 pl-9 pr-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none disabled:opacity-60"
-                  />
-                </div>
-                <span className="mt-1 block text-[10px] text-silver-600">
-                  Used only for your token and turn updates.
-                </span>
-              </label>
+            {snapshot.loginRequired && !customerToken ? (
+              <div className="mt-4 rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] p-4 text-center">
+                <ShieldCheck className="mx-auto h-6 w-6 text-amber-300" aria-hidden="true" />
+                <p className="mt-2 text-[12.5px] font-semibold text-white">Sign in to get your token</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-silver-400">
+                  One mobile sign-in keeps your token, visits and turn updates together. You won&apos;t
+                  need to sign in again.
+                </p>
+                <a
+                  href={loginUrl}
+                  className="mt-3 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400"
+                >
+                  <Smartphone className="h-4 w-4" aria-hidden="true" /> Sign in with mobile
+                </a>
+              </div>
+            ) : (
+              <form onSubmit={join} className="mt-4 space-y-3">
+                {customerToken ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.07] px-3 py-2">
+                    <span className="text-[11px] text-emerald-200">Signed in as {maskPhone(phone)}</span>
+                    <a
+                      href={loginUrl}
+                      className="text-[10.5px] font-semibold text-emerald-300 underline-offset-2 hover:underline"
+                    >
+                      Switch number
+                    </a>
+                  </div>
+                ) : null}
 
-              {snapshot.otp?.required ? (
-                otpSent ? (
-                  <label className="block">
-                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                      Verification code
-                    </span>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Mobile number
+                  </span>
+                  <div className="relative mt-1.5">
+                    <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
                     <input
-                      value={code}
-                      onChange={(event) => setCode(event.target.value)}
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      placeholder="6-digit code"
-                      className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-center text-lg font-semibold tracking-[0.3em] text-white placeholder:text-sm placeholder:tracking-normal placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                      type="tel"
+                      required
+                      inputMode="tel"
+                      value={phone}
+                      disabled={otpSent || Boolean(customerToken)}
+                      onChange={(event) => setPhone(event.target.value)}
+                      placeholder="98765 43210"
+                      className="min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 pl-9 pr-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none disabled:opacity-60"
                     />
-                    <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-silver-600">
-                      Sent to {phone}
-                      {otpChannel === "whatsapp" ? " on WhatsApp" : ""}.
-                      <button
-                        type="button"
-                        onClick={() => void sendCode()}
-                        disabled={sendingOtp}
-                        className="font-semibold text-amber-300 underline-offset-2 hover:underline disabled:opacity-50"
-                      >
-                        {sendingOtp ? "Sending…" : "Resend"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOtpSent(false);
-                          setCode("");
-                          setDevCode("");
-                          setOtpChannel("");
-                          setError("");
-                        }}
-                        className="font-semibold text-silver-400 underline-offset-2 hover:underline"
-                      >
-                        Change number
-                      </button>
-                    </span>
-                  </label>
-                ) : (
-                  <p className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[10.5px] leading-relaxed text-silver-400">
-                    We&apos;ll send a one-time code to confirm this number before giving you a token.
+                  </div>
+                  <span className="mt-1 block text-[10px] text-silver-600">
+                    {customerToken
+                      ? "The number you verified at sign-in."
+                      : "Used only for your token and turn updates."}
+                  </span>
+                </label>
+
+                {snapshot.otp?.required && !customerToken ? (
+                  otpSent ? (
+                    <label className="block">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                        Verification code
+                      </span>
+                      <input
+                        value={code}
+                        onChange={(event) => setCode(event.target.value)}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="6-digit code"
+                        className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-center text-lg font-semibold tracking-[0.3em] text-white placeholder:text-sm placeholder:tracking-normal placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                      />
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-silver-600">
+                        Sent to {phone}
+                        {otpChannel === "whatsapp" ? " on WhatsApp" : ""}.
+                        <button
+                          type="button"
+                          onClick={() => void sendCode()}
+                          disabled={sendingOtp}
+                          className="font-semibold text-amber-300 underline-offset-2 hover:underline disabled:opacity-50"
+                        >
+                          {sendingOtp ? "Sending…" : "Resend"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOtpSent(false);
+                            setCode("");
+                            setDevCode("");
+                            setOtpChannel("");
+                            setError("");
+                          }}
+                          className="font-semibold text-silver-400 underline-offset-2 hover:underline"
+                        >
+                          Change number
+                        </button>
+                      </span>
+                    </label>
+                  ) : (
+                    <p className="rounded-xl border border-white/[0.08] bg-white/[0.02] px-3 py-2 text-[10.5px] leading-relaxed text-silver-400">
+                      We&apos;ll send a one-time code to confirm this number before giving you a token.
+                    </p>
+                  )
+                ) : null}
+
+                {devCode && !customerToken ? (
+                  <p className="rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-[11px] text-emerald-200">
+                    Dev mode: your code is <strong className="tracking-[0.2em]">{devCode}</strong>
                   </p>
-                )
-              ) : null}
+                ) : null}
 
-              {devCode ? (
-                <p className="rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3 py-2 text-[11px] text-emerald-200">
-                  Dev mode: your code is <strong className="tracking-[0.2em]">{devCode}</strong>
-                </p>
-              ) : null}
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Name <span className="text-silver-600">(optional)</span>
+                  </span>
+                  <input
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Your name"
+                    maxLength={60}
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
 
-              <label className="block">
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                  Name <span className="text-silver-600">(optional)</span>
-                </span>
-                <input
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Your name"
-                  maxLength={60}
-                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                />
-              </label>
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                    Party size
+                  </span>
+                  <select
+                    value={partySize}
+                    onChange={(event) => setPartySize(Number(event.target.value))}
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white focus:border-amber-500/50 focus:outline-none"
+                  >
+                    {Array.from({ length: 10 }, (_, index) => index + 1).map((count) => (
+                      <option key={count} value={count}>
+                        {count} {count === 1 ? "guest" : "guests"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
 
-              {error ? (
-                <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
-                  {error}
-                </p>
-              ) : null}
+                {error ? (
+                  <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
+                    {error}
+                  </p>
+                ) : null}
 
-              <button
-                type="submit"
-                disabled={joining || sendingOtp || !snapshot.open}
-                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {joining || sendingOtp ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                )}
-                {snapshot.otp?.required && !otpSent
-                  ? sendingOtp
-                    ? "Sending code…"
-                    : "Send code"
-                  : joining
-                    ? "Joining…"
-                    : snapshot.otp?.required
-                      ? "Verify & get my token"
-                      : "Get my token"}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={joining || sendingOtp || !snapshot.open}
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {joining || sendingOtp ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {customerToken
+                    ? joining
+                      ? "Joining…"
+                      : "Get my token"
+                    : snapshot.otp?.required && !otpSent
+                      ? sendingOtp
+                        ? "Sending code…"
+                        : "Send code"
+                      : joining
+                        ? "Joining…"
+                        : snapshot.otp?.required
+                          ? "Verify & get my token"
+                          : "Get my token"}
+                </button>
+              </form>
+            )}
           </div>
 
           <p className="mt-4 text-center text-[10.5px] leading-relaxed text-silver-600">
@@ -543,7 +650,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     );
   }
 
-  const done = entry.status === "done" || entry.status === "skipped";
+  const done = isClosedStatus(entry.status);
 
   return (
     <ProductShell maxWidth="max-w-md" label="Queue">
@@ -577,10 +684,13 @@ export function PublicQueuePage({ slug }: { slug: string }) {
                 <Check className="h-6 w-6" aria-hidden="true" />
               </span>
               <p className="mt-3 text-[15px] font-semibold text-white">
-                {entry.status === "done" ? "All done — thank you!" : "Your turn was skipped."}
+                {entry.status === "visited" || entry.status === "done"
+                  ? "All done — thank you!"
+                  : statusText(entry.status)}
               </p>
               <p className="mt-1 text-[11.5px] text-silver-500">
                 Token {entry.token} is closed for today.
+                {entry.reason ? ` Reason: ${entry.reason}` : ""}
               </p>
               <button
                 type="button"
@@ -628,7 +738,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
               <p
                 className={clsx(
                   "mt-3 flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-center text-[11.5px] font-medium",
-                  entry.status === "serving"
+                  isCurrentStatus(entry.status)
                     ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
                     : snapshot.ahead <= 1
                       ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
@@ -636,7 +746,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
                 )}
                 aria-live="polite"
               >
-                {entry.status === "serving" ? (
+                {isCurrentStatus(entry.status) ? (
                   <>It&apos;s your turn — please go to the counter.</>
                 ) : snapshot.ahead <= 1 ? (
                   <>
@@ -656,7 +766,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
           )}
         </div>
 
-        {entry.status === "waiting" || entry.status === "serving" ? (
+        {(entry.status === "booked" || entry.status === "waiting") && snapshot.open ? (
           <button
             type="button"
             onClick={() => void leave()}

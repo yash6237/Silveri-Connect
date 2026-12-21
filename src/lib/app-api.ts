@@ -232,8 +232,14 @@ export type CustomerVisit = {
   area: string;
   token: number;
   day: string;
-  status: string;
+  status: QueueStatus;
+  statusLabel?: string;
+  partySize?: number;
+  reason?: string;
+  mobileMasked?: string;
   joinedAt: string;
+  calledAt?: string;
+  completedAt?: string;
 };
 
 export type PublicRestaurant = {
@@ -282,22 +288,46 @@ export type OrdersPayload = {
   };
 };
 
+export type QueueStatus =
+  | "booked"
+  | "waiting"
+  | "notified"
+  | "serving"
+  | "visited"
+  | "no_show"
+  | "done"
+  | "skipped"
+  | "cancelled";
+
 export type QueueEntry = {
   id: string;
   token: number;
   name: string;
   /** Owner responses include it; public responses never do. */
   phone?: string;
-  status: "waiting" | "serving" | "done" | "skipped";
+  status: QueueStatus;
+  statusLabel?: string;
+  partySize?: number;
+  source?: string;
+  customerId?: string;
+  /** Staff member who called or closed this token. */
+  handledByStaffId?: string;
+  notes?: string;
+  scheduledAt?: string | null;
+  /** Staff reason for a no-show, skip or cancellation. */
+  noShowReason?: string;
+  reason?: string;
   joinedAt: string;
   calledAt?: string | null;
+  completedAt?: string | null;
 };
 
 /** Redacted shape returned for other people's tokens on a public queue page. */
 export type PublicQueueEntry = {
   token: number;
   nameInitial?: string;
-  status: QueueEntry["status"];
+  status: QueueStatus;
+  statusLabel?: string;
   calledAt?: string | null;
 };
 
@@ -305,6 +335,8 @@ export type QueueSnapshot = {
   restaurant: StoreInfo;
   day: string;
   open: boolean;
+  /** True when the business requires a customer sign-in before a token. */
+  loginRequired: boolean;
   otp: { required: boolean; mode: string };
   current: PublicQueueEntry | null;
   waiting: number;
@@ -316,11 +348,30 @@ export type QueueSnapshot = {
   previous: PublicQueueEntry[];
 };
 
+/** Customer-facing calls reuse the one sign-in. Explicit headers (admin/owner)
+ *  always win, so this never changes privileged request auth. */
+function customerAuthHeader(path: string): Record<string, string> {
+  if (
+    !path.startsWith("/customer/") &&
+    !path.startsWith("/public/queue/") &&
+    !path.startsWith("/public/customer/")
+  ) {
+    return {};
+  }
+  try {
+    const token = localStorage.getItem(CUSTOMER_TOKEN_KEY);
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...customerAuthHeader(path),
       ...(init?.headers || {}),
     },
   });
@@ -1396,6 +1447,8 @@ export async function createSeedCredentials(
 }
 
 export const CUSTOMER_TOKEN_KEY = "silveri_customer_token";
+/** Kept on this device only so a signed-in guest need not retype their number. */
+export const CUSTOMER_PHONE_KEY = "silveri_customer_phone";
 
 export type CustomerSession = {
   customerId: string;
@@ -1723,7 +1776,7 @@ export async function sendQueueOtp(
 
 export async function joinQueue(
   slug: string,
-  input: { name: string; phone: string; code?: string; customerId?: string }
+  input: { name: string; phone: string; code?: string; customerId?: string; partySize?: number }
 ): Promise<{ entry: QueueEntry; customerId?: string; customerToken?: string }> {
   return api<{ entry: QueueEntry; customerId?: string; customerToken?: string }>(`/public/queue/${encodeURIComponent(slug)}/join`, {
     method: "POST",
@@ -1742,12 +1795,22 @@ export async function getQueueStatus(
 export async function leaveQueue(
   slug: string,
   entryId: string,
-  customerId = ""
+  customerId = "",
+  reason = ""
 ): Promise<void> {
   await api(`/public/queue/${encodeURIComponent(slug)}/leave`, {
     method: "POST",
-    body: JSON.stringify({ entryId, customerId }),
+    body: JSON.stringify({ entryId, customerId, reason }),
   });
+}
+
+/** The signed-in customer's own visits — never anyone else's. */
+export async function getCustomerHistory(): Promise<{
+  customerId: string;
+  mobileMasked: string;
+  visits: CustomerVisit[];
+}> {
+  return api("/customer/history");
 }
 
 export async function recordEvent(input: {
@@ -1939,7 +2002,24 @@ export type OwnerQueue = {
   current: QueueEntry | null;
   waiting: QueueEntry[];
   done: QueueEntry[];
-  stats: { waiting: number; served: number; skipped: number; total: number };
+  stats: { waiting: number; served: number; noShow: number; cancelled: number; total: number };
+};
+
+export type QueueAuditRow = {
+  id: string;
+  businessId: string;
+  entryId: string;
+  token: number;
+  from: string;
+  to: string;
+  previousStatus: string;
+  newStatus: string;
+  actorId: string;
+  reason: string;
+  timestamp: string;
+  createdAt: string;
+  source?: string;
+  partySize?: number;
 };
 
 export async function getOwnerQueue(credential: string): Promise<OwnerQueue> {
@@ -1948,9 +2028,7 @@ export async function getOwnerQueue(credential: string): Promise<OwnerQueue> {
   });
 }
 
-export async function queueNext(
-  credential: string
-): Promise<{ current: QueueEntry | null; waiting: QueueEntry[] }> {
+export async function queueNext(credential: string): Promise<OwnerQueue> {
   return api(`/owner/queue/next${ownerQuery(credential)}`, {
     method: "POST",
     headers: ownerHeaders(credential),
@@ -1959,8 +2037,8 @@ export async function queueNext(
 
 export async function queueAddWalkIn(
   credential: string,
-  values: { name: string; phone?: string }
-): Promise<{ entry: QueueEntry; current: QueueEntry | null; waiting: QueueEntry[] }> {
+  values: { name: string; phone?: string; partySize?: number }
+): Promise<OwnerQueue & { entry: QueueEntry }> {
   return api(`/owner/queue/add${ownerQuery(credential)}`, {
     method: "POST",
     headers: ownerHeaders(credential),
@@ -1968,15 +2046,29 @@ export async function queueAddWalkIn(
   });
 }
 
+export type QueueAction = "visited" | "no_show" | "cancel" | "recall" | "done" | "skip";
+
 export async function queueEntryAction(
   credential: string,
   entryId: string,
-  action: "done" | "skip" | "recall"
-): Promise<{ ok: boolean; entry: QueueEntry; current: QueueEntry | null; waiting: QueueEntry[] }> {
+  action: QueueAction,
+  reason = ""
+): Promise<OwnerQueue & { ok: boolean; entry: QueueEntry }> {
   return api(`/owner/queue/${encodeURIComponent(entryId)}/${action}${ownerQuery(credential)}`, {
     method: "POST",
     headers: ownerHeaders(credential),
+    body: reason ? JSON.stringify({ reason }) : undefined,
   });
+}
+
+/** Structured, append-only status history for the staff console. */
+export async function getOwnerQueueAudit(
+  credential: string,
+  entryId = ""
+): Promise<{ rows: QueueAuditRow[] }> {
+  const base = ownerQuery(credential);
+  const query = entryId ? `${base}${base ? "&" : "?"}entry=${encodeURIComponent(entryId)}` : base;
+  return api(`/owner/queue/audit${query}`, { headers: ownerHeaders(credential) });
 }
 
 export async function queueReset(credential: string): Promise<{ ok: boolean; removed: number }> {
