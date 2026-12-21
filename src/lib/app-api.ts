@@ -1492,7 +1492,14 @@ export async function getCustomerSession(token: string): Promise<CustomerSession
 export async function getCustomerAccess(
   token: string,
   businessId: string
-): Promise<{ businessId: string; businessName: string; scope: Record<string, boolean>; products: string[] }> {
+): Promise<{
+  businessId: string;
+  businessName: string;
+  slug: string;
+  storeCode: string;
+  scope: Record<string, boolean>;
+  products: string[];
+}> {
   return api(`/customer/access?businessId=${encodeURIComponent(businessId)}`, {
     headers: customerHeaders(token),
   });

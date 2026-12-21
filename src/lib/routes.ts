@@ -15,6 +15,10 @@ export type AppRoute =
   | { name: "review"; slug: string; qrId: string; restaurantId: string; storeCode: string }
   | { name: "menu"; slug: string }
   | { name: "queue"; slug: string }
+  | { name: "queue-status"; slug: string }
+  | { name: "customer-home"; businessId: string }
+  | { name: "unavailable"; product: string }
+  | { name: "thanks"; type: string }
   | { name: "reward"; slug: string; qr: string }
   | { name: "reward-wallet" }
   | { name: "store"; code: string; purpose: "review" | "menu" | "queue" }
@@ -139,7 +143,14 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
   }
 
   if (first === "menu" && second) return { name: "menu", slug: second };
+  if (first === "queue" && second === "status") return { name: "queue-status", slug: "" };
+  if (first === "queue" && second && parts[2] === "status") {
+    return { name: "queue-status", slug: second };
+  }
   if (first === "queue" && second) return { name: "queue", slug: second };
+  if (first === "u" && second) return { name: "customer-home", businessId: second };
+  if (first === "unavailable" && second) return { name: "unavailable", product: second };
+  if (first === "thanks" && second) return { name: "thanks", type: second };
   if (first === "reward" && second === "wallet") return { name: "reward-wallet" };
   if (first === "reward" && second) {
     return {

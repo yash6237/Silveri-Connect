@@ -95,6 +95,9 @@ const CustomerPage = lazy(() =>
 const RewardPage = lazy(() =>
   import("./components/product/RewardPage").then((module) => ({ default: module.RewardPage }))
 );
+const UserFlowPage = lazy(() =>
+  import("./components/product/UserFlowPages").then((module) => ({ default: module.UserFlowPage }))
+);
 
 /** Legacy hash links from older printed QR codes still resolve to the review flow. */
 
@@ -174,6 +177,14 @@ export default function App() {
     page = <RewardPage slug={route.slug} qr={route.qr} />;
   } else if (route.name === "reward-wallet") {
     page = <RewardPage walletOnly />;
+  } else if (route.name === "customer-home") {
+    page = <UserFlowPage kind="customer-home" businessId={route.businessId} />;
+  } else if (route.name === "queue-status") {
+    page = <UserFlowPage kind="queue-status" slug={route.slug} />;
+  } else if (route.name === "unavailable") {
+    page = <UserFlowPage kind="unavailable" product={route.product} />;
+  } else if (route.name === "thanks") {
+    page = <UserFlowPage kind="thanks" type={route.type} />;
   } else if (route.name === "store") {
     page =
       route.purpose === "menu" ? (

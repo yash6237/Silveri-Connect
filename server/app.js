@@ -5485,6 +5485,8 @@ app.get("/api/customer/access", async (req, res) => {
   res.json({
     businessId: business.id,
     businessName: business.name,
+    slug: business.slug,
+    storeCode: business.storeCode || "",
     scope,
     products: Object.keys(scope).filter((key) => scope[key]),
   });
