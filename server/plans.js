@@ -10,6 +10,10 @@ import { dbGet, dbSet } from "./store.js";
  * `12m`) match the plans that already exist on older businesses.
  */
 const PLAN_KEY = "plans/catalogue";
+// Bumped when new default plans are shipped. Catalogues saved before this
+// marker get the missing defaults merged in on read; once an admin saves the
+// merged list, deletions stick instead of being resurrected forever.
+const CATALOGUE_VERSION = 2;
 const MAX_PLANS = 24;
 const MAX_LABEL = 40;
 const MAX_MONTHS = 60;
@@ -116,14 +120,30 @@ export async function readPlanDoc() {
       features: item.features || seed.features || null,
     };
   });
-  return { ...value, items: enriched };
+  // Older sites saved a catalogue with only the four legacy plans. Merge in
+  // the Starter/Growth/Scale plans added later so live pricing is current
+  // without an admin having to visit the plans page first. Existing plans (and
+  // their admin-edited labels/prices) always win over defaults.
+  let finalItems = enriched;
+  if (Number(value.version || 0) < CATALOGUE_VERSION) {
+    const known = new Set(enriched.map((item) => item.id));
+    finalItems = normalizePlans([
+      ...enriched,
+      ...DEFAULT_PLANS.filter((plan) => !known.has(plan.id)).map((plan) => ({ ...plan })),
+    ]);
+  }
+  return { ...value, items: finalItems };
 }
 
 /** Admin read: seeds defaults on the first call so edits are durable. */
 export async function ensurePlans() {
   const doc = await readPlanDoc();
-  if (doc) return doc;
-  return savePlans(defaultPlans(), {});
+  if (doc) {
+    // Persist the merged catalogue once, so later admin deletions are final.
+    if (Number(doc.version || 0) < CATALOGUE_VERSION) return savePlans(doc.items);
+    return doc;
+  }
+  return savePlans(defaultPlans());
 }
 
 /** Effective list. Never writes, so public/owner reads stay cheap. */
@@ -143,6 +163,7 @@ export async function findPlan(id) {
 
 export async function savePlans(items) {
   const next = {
+    version: CATALOGUE_VERSION,
     items: normalizePlans(items),
     updatedAt: new Date().toISOString(),
   };

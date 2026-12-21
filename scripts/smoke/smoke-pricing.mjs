@@ -51,5 +51,29 @@ check(
   JSON.stringify(plans.filter((p) => forbidden.test(p.label)).map((p) => p.label))
 );
 
+// Regression: live sites already had a stored catalogue containing only the
+// four legacy plans. Public reads must merge in the shipped plans without an
+// admin visit, and must not overwrite admin-edited legacy entries.
+const { dbGet, dbSet, dbDel } = await import("../../server/store.js");
+const PLAN_KEY = "plans/catalogue";
+const previous = await dbGet(PLAN_KEY);
+try {
+  const legacyOnly = (previous?.items || []).filter((plan) => ["1m", "2m", "3m", "12m"].includes(plan.id));
+  await dbSet(PLAN_KEY, {
+    items: legacyOnly.length ? legacyOnly : [{ id: "1m", label: "1 month", months: 1, price: 0, active: true, tier: "custom" }],
+    updatedAt: new Date().toISOString(),
+  });
+  const legacyRes = await fetch(`${BASE}/api/public/plans`);
+  const legacyPlans = (await legacyRes.json()).plans || [];
+  check(
+    "legacy catalogue still surfaces current plans",
+    legacyPlans.length > 10 && legacyPlans.some((plan) => plan.tier === "starter") && legacyPlans.some((plan) => plan.tier === "growth"),
+    `${legacyPlans.length} plans`
+  );
+} finally {
+  if (previous) await dbSet(PLAN_KEY, previous);
+  else await dbDel(PLAN_KEY);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exitCode = 1;
