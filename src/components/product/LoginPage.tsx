@@ -5,11 +5,18 @@ import {
   Check,
   Loader2,
   Lock,
+  KeyRound,
   LogIn,
   Mail,
   ShieldCheck,
 } from "lucide-react";
-import { lookupLoginRole, requestRenewal, unifiedLogin, type RolePreview } from "../../lib/app-api";
+import {
+  lookupLoginRole,
+  pinLogin,
+  requestRenewal,
+  unifiedLogin,
+  type RolePreview,
+} from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
 
 const ADMIN_TOKEN_KEY = "silveri_admin_token";
@@ -28,6 +35,11 @@ export function LoginPage() {
   const [renewBusy, setRenewBusy] = useState(false);
   const [renewNotice, setRenewNotice] = useState("");
   const [rolePreview, setRolePreview] = useState<RolePreview | "">("");
+  const [mode, setMode] = useState<"password" | "code">("password");
+  const [codeId, setCodeId] = useState("");
+  const [codePin, setCodePin] = useState("");
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeError, setCodeError] = useState("");
 
   const expired = isExpiredMessage(error);
   const emailLooksComplete = email.includes("@") && /\.[a-z]{2,}$/i.test(email.trim());
@@ -85,6 +97,30 @@ export function LoginPage() {
     }
   };
 
+  const submitAccessCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!/^\d{4}$/.test(codePin)) {
+      setCodeError("Enter the exact 4-digit access code.");
+      return;
+    }
+    setCodeBusy(true);
+    setCodeError("");
+    try {
+      const data = await pinLogin(codeId.trim(), codePin);
+      try {
+        sessionStorage.setItem(SESSION_KEY, data.token);
+        localStorage.setItem(SESSION_KEY, data.token);
+      } catch {
+        /* ignore */
+      }
+      window.location.assign(`/owner/${encodeURIComponent(data.token)}`);
+    } catch (err) {
+      setCodeError(err instanceof Error ? err.message : "Could not sign in with this code.");
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+
   const askForRenewal = async () => {
     setRenewBusy(true);
     setRenewNotice("");
@@ -109,9 +145,37 @@ export function LoginPage() {
           </span>
           <h1 className="mt-4 font-display text-2xl font-semibold text-white">Sign in to Silveri</h1>
           <p className="mt-1 text-[12.5px] leading-relaxed text-silver-500">
-            Your email detects your account automatically — owner, admin or super admin.
+            {mode === "password"
+              ? "Your email detects your account automatically — owner, admin or super admin."
+              : "Staff and kiosk devices can sign in with the 4-digit code issued by your admin."}
           </p>
 
+          <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-ink-950/60 p-1" role="tablist" aria-label="Sign-in method">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "password"}
+              onClick={() => { setMode("password"); setCodeError(""); }}
+              className={`min-h-[36px] rounded-lg text-[11.5px] font-semibold transition ${
+                mode === "password" ? "bg-white/10 text-white" : "text-silver-500 hover:text-white"
+              }`}
+            >
+              Email & password
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "code"}
+              onClick={() => { setMode("code"); setError(""); }}
+              className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg text-[11.5px] font-semibold transition ${
+                mode === "code" ? "bg-white/10 text-white" : "text-silver-500 hover:text-white"
+              }`}
+            >
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> 4-digit code
+            </button>
+          </div>
+
+          {mode === "password" ? (
           <form onSubmit={submit} className="mt-5 space-y-3">
             <label className="block">
               <span className="flex items-center justify-between gap-2">
@@ -246,10 +310,67 @@ export function LoginPage() {
               </a>
             </div>
           </form>
+          ) : (
+          <form onSubmit={submitAccessCode} className="mt-5 space-y-3">
+            <label className="block">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Access code ID
+              </span>
+              <div className="relative mt-1.5">
+                <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />
+                <input
+                  required
+                  value={codeId}
+                  onChange={(event) => setCodeId(event.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 pl-9 pr-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  placeholder="Code ID from your admin"
+                />
+              </div>
+            </label>
+
+            <label className="block">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                4-digit code
+              </span>
+              <input
+                required
+                inputMode="numeric"
+                pattern="[0-9]{4}"
+                maxLength={4}
+                value={codePin}
+                onChange={(event) => setCodePin(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                autoComplete="one-time-code"
+                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-center text-lg font-semibold tracking-[0.5em] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                placeholder="0000"
+              />
+            </label>
+
+            {codeError ? (
+              <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
+                {codeError}
+              </p>
+            ) : null}
+
+            <button
+              type="submit"
+              disabled={codeBusy || !codeId.trim() || !/^\d{4}$/.test(codePin)}
+              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {codeBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+              {codeBusy ? "Signing in..." : "Open my console"}
+            </button>
+
+            <p className="text-[10.5px] leading-relaxed text-silver-600">
+              A code only opens the products your business bought. Ask your admin for the code ID and 4-digit value.
+            </p>
+          </form>
+          )}
 
           <p className="mt-4 flex items-start gap-1.5 text-[10.5px] leading-relaxed text-silver-600">
             <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            New owner accounts need admin approval before the first sign-in.
+            {mode === "password"
+              ? "New owner accounts need admin approval before the first sign-in."
+              : "Codes expire or rotate when your admin changes them. Never share a code outside your team."}
           </p>
         </div>
       </div>

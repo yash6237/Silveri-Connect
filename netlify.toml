@@ -130,6 +130,12 @@
   to = "/.netlify/functions/sitemap"
   status = 200
 
+# Admin-only internal entitlement previews. Never indexed.
+[[redirects]]
+  from = "/internal/*"
+  to = "/index.html"
+  status = 200
+
 [[redirects]]
   from = "/*"
   to = "/404.html"
@@ -267,6 +273,12 @@
   for = "/industries"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/internal/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
 
 [[headers]]
   for = "/find"

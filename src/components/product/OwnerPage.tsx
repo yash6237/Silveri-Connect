@@ -32,6 +32,7 @@ import {
   type OwnerStore,
   type Restaurant,
 } from "../../lib/app-api";
+import { pinScopeFromToken, scopeFromFeatures } from "../../lib/entitlements";
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
@@ -179,7 +180,16 @@ export function OwnerPage({ token }: { token: string }) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [copiedKey, setCopiedKey] = useState<string>("");
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(() => {
+    // A single-product access code lands directly on its console.
+    const scope = pinScopeFromToken(credential);
+    if (scope && scope.length === 1) {
+      if (scope[0] === "queue") return "queue";
+      if (scope[0] === "menu") return "menu";
+      if (scope[0] === "rewards") return "rewards";
+    }
+    return "overview";
+  });
   // Review texts/categories are sidebar child tabs, so the active tab is the
   // single source of truth instead of a second local state.
   const reviewSubtab: ReviewSubtab = tab === "texts-categories" ? "categories" : tab === "review-feedback" ? "feedback" : "texts";
@@ -387,12 +397,10 @@ export function OwnerPage({ token }: { token: string }) {
   const features = Array.isArray((restaurant as unknown as { features?: string[] }).features)
     ? ((restaurant as unknown as { features: string[] }).features)
     : [];
-  // Rewards lives in the features list; older records may also carry a module flag.
-  const moduleFlags = modules as typeof modules & { rewards?: boolean };
-  const featureAllowed = (key: "review" | "menu" | "queue" | "rewards") => {
-    const on = key === "rewards" ? Boolean(moduleFlags.rewards) || features.includes(key) : modules[key];
-    return on && (features.length === 0 || features.includes(key));
-  };
+  // A PIN session narrows the bought features; it can never add a product.
+  const pinScope = pinScopeFromToken(credential);
+  const clientScope = scopeFromFeatures(features, modules, pinScope);
+  const featureAllowed = (key: "review" | "menu" | "queue" | "rewards") => clientScope[key];
   const activeTabAllowed =
     tab === "overview" ||
     tab === "my-plan" ||

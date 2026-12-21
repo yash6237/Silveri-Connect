@@ -174,5 +174,30 @@ check(
   JSON.stringify(rateResult?.json)
 );
 
+const seeded = await call("/api/admin/seed-credentials", {
+  method: "POST",
+  token,
+  body: { businessId },
+});
+check(
+  "admin-only seed credentials generated",
+  seeded.status === 201 && /@example\.test$/.test(seeded.json?.email || "") && (seeded.json?.password || "").length >= 12,
+  JSON.stringify(seeded.json)
+);
+const seededLogin = await call("/api/auth/login", {
+  method: "POST",
+  body: { email: seeded.json?.email, password: seeded.json?.password },
+});
+check(
+  "seed credentials sign in as owner",
+  seededLogin.status === 200 && seededLogin.json?.role === "owner",
+  JSON.stringify(seededLogin.json)
+);
+const unauthenticatedSeed = await call("/api/admin/seed-credentials", {
+  method: "POST",
+  body: { businessId },
+});
+check("seed credentials require admin", unauthenticatedSeed.status === 401, JSON.stringify(unauthenticatedSeed.json));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

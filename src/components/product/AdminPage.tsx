@@ -10,6 +10,7 @@ import {
   CreditCard,
   Download,
   ExternalLink,
+  KeyRound,
   ListOrdered,
   Loader2,
   LogOut,
@@ -92,6 +93,7 @@ import { ReviewsPanel } from "./admin/ReviewsPanel";
 import { ModuleActivityPanel } from "./admin/ModuleActivityPanel";
 import { ClientProfilePanel } from "./admin/ClientProfilePanel";
 import { LeadsPanel } from "./admin/LeadsPanel";
+import { AccessCodesPanel } from "./admin/AccessCodesPanel";
 import { downloadCsv } from "../../lib/csv";
 import { ActivityFeed, RecentScans, ScanSummaryCards } from "./admin/AdminReports";
 import { RatingDonut } from "./admin/RatingDonut";
@@ -123,6 +125,7 @@ type AdminView =
   | "dashboard"
   | "business-all"
   | "business-add"
+  | "access-codes"
   | "business-queue"
   | "business-queue-activity"
   | "business-review"
@@ -157,6 +160,10 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   "business-add": {
     title: "Add Business",
     subtitle: "Create a client, choose modules and start their plan.",
+  },
+  "access-codes": {
+    title: "Access Codes",
+    subtitle: "Create, rotate and revoke 4-digit staff codes for each bought product combination.",
   },
   "business-queue": {
     title: "Waiting Queue Businesses",
@@ -1305,7 +1312,7 @@ function AdminConsole() {
   }, [token, view, adminSession?.role, refreshTeamData]);
 
   useEffect(() => {
-    if (adminSession?.role === "admin" && (view === "team" || view === "approvals")) {
+    if (adminSession?.role === "admin" && (view === "team" || view === "approvals" || view === "access-codes")) {
       setView("dashboard");
     }
   }, [adminSession?.role, view]);
@@ -1393,6 +1400,9 @@ function AdminConsole() {
       items: [
         { id: "business-all", label: "All Business", icon: Store },
         { id: "business-add", label: "Add Business", icon: PlusCircle },
+        ...(isSuperAdmin
+          ? [{ id: "access-codes" as const, label: "Access Codes", icon: KeyRound }]
+          : []),
         {
           id: "business-queue",
           label: "Waiting Queue",
@@ -1702,6 +1712,10 @@ function AdminConsole() {
             </div>
           </section>
         </div>
+      ) : null}
+
+      {view === "access-codes" ? (
+        <AccessCodesPanel token={token} businesses={restaurants} />
       ) : null}
 
       {view === "approvals" ? (

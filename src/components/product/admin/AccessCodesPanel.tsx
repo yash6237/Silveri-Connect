@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useState } from "react";
+import { Copy, KeyRound, Loader2, RefreshCw, ShieldOff } from "lucide-react";
+import {
+  copyText,
+  createAccessCode,
+  createSeedCredentials,
+  listAccessCodes,
+  rotateAccessCode,
+  revokeAccessCode,
+  type AccessCode,
+  type AccessCodeScope,
+  type Restaurant,
+} from "../../../lib/app-api";
+import { CLIENT_COMBOS } from "../../../lib/entitlements";
+
+/** Admin-only 4-digit code tooling. The plaintext value is shown exactly once,
+ *  immediately after create/rotate; the server never returns it again. */
+export function AccessCodesPanel({
+  token,
+  businesses,
+}: {
+  token: string;
+  businesses: Restaurant[];
+}) {
+  const [businessId, setBusinessId] = useState("");
+  const [scope, setScope] = useState<AccessCodeScope>("review");
+  const [label, setLabel] = useState("");
+  const [expiryDays, setExpiryDays] = useState("30");
+  const [codes, setCodes] = useState<AccessCode[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [oneTimePin, setOneTimePin] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [seedBusy, setSeedBusy] = useState(false);
+  const [seedError, setSeedError] = useState("");
+  const [seedResult, setSeedResult] = useState<{ email: string; password: string } | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      setCodes(await listAccessCodes(token, businessId || undefined));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load access codes.");
+    } finally {
+      setLoading(false);
+    }
+  }, [token, businessId]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const selected = businesses.find((item) => item.id === businessId);
+  const availableScopes = CLIENT_COMBOS.filter((combo) =>
+    combo.products.every((product) => {
+      if (!selected) return true;
+      const features = Array.isArray((selected as unknown as { features?: string[] }).features)
+        ? ((selected as unknown as { features: string[] }).features)
+        : [];
+      const modules = selected.modules as Record<string, boolean>;
+      const on = product === "rewards" ? Boolean(modules.rewards) : Boolean(modules[product]);
+      return features.length === 0 ? on : features.includes(product);
+    })
+  );
+
+  const effectiveScope = availableScopes.some((combo) => combo.id === scope)
+    ? scope
+    : (availableScopes[0]?.id as AccessCodeScope) || "review";
+
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError("");
+    setCopied(false);
+    try {
+      const result = await action();
+      setOneTimePin(
+        result && typeof result === "object" && "pin" in result && typeof result.pin === "string"
+          ? result.pin
+          : ""
+      );
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update the access code.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const days = expiryDays === "never" ? null : Number(expiryDays) || 30;
+
+  return (
+    <div className="mt-5 space-y-4">
+      <section className="panel p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+              Issue a 4-digit access code
+            </h2>
+            <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-silver-500">
+              Codes are hashed at rest. The value is shown once, so copy it before leaving this page.
+              A code can only open products that the business has bought.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            disabled={loading}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:text-white disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" /> Refresh
+          </button>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+          <label className="block">
+            <span className="text-[10px] uppercase tracking-wider text-silver-500">Business</span>
+            <select
+              value={businessId}
+              onChange={(event) => { setBusinessId(event.target.value); setOneTimePin(""); }}
+              className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+            >
+              <option value="">All businesses</option>
+              {businesses.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-[10px] uppercase tracking-wider text-silver-500">Product combination</span>
+            <select
+              value={effectiveScope}
+              onChange={(event) => setScope(event.target.value as AccessCodeScope)}
+              className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+            >
+              {availableScopes.map((combo) => (
+                <option key={combo.id} value={combo.id}>{combo.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-[10px] uppercase tracking-wider text-silver-500">Expiry</span>
+            <select
+              value={expiryDays}
+              onChange={(event) => setExpiryDays(event.target.value)}
+              className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
+            >
+              <option value="30">30 days</option>
+              <option value="7">7 days</option>
+              <option value="90">90 days</option>
+              <option value="never">Never</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-[10px] uppercase tracking-wider text-silver-500">Label</span>
+            <input
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+              placeholder="Counter tablet"
+              className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <button
+          type="button"
+          disabled={busy || !businessId || !effectiveScope}
+          onClick={() =>
+            void run(() =>
+              createAccessCode(token, {
+                businessId,
+                scope: effectiveScope,
+                label: label.trim() || undefined,
+                expiryDays: days,
+              })
+            )
+          }
+          className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />}
+          Create access code
+        </button>
+      </section>
+
+      {oneTimePin ? (
+        <section className="rounded-xl border border-amber-400/30 bg-amber-400/[0.07] p-4" role="status">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-amber-200">Copy this code now</p>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <span className="font-mono text-2xl font-bold tracking-[0.4em] text-white">{oneTimePin}</span>
+            <button
+              type="button"
+              onClick={() => {
+                void copyText(oneTimePin).then(() => setCopied(true)).catch(() => setCopied(false));
+              }}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-amber-300/30 px-3 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-300/10"
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" /> {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <p className="mt-2 text-[11px] text-amber-100/70">
+            Share the code ID shown in the table below together with this 4-digit value. It cannot be retrieved later.
+          </p>
+        </section>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[12px] text-red-300">{error}</p>
+      ) : null}
+
+      <section className="panel overflow-hidden">
+        <div className="border-b border-white/10 px-5 py-3">
+          <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+            Issued codes {businessId ? "" : "(all businesses)"}
+          </h2>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-[11.5px]">
+            <thead className="bg-white/[0.02] text-[10px] uppercase tracking-wider text-silver-500">
+              <tr>
+                <th className="px-5 py-2.5">Code ID</th>
+                <th className="px-3 py-2.5">Business</th>
+                <th className="px-3 py-2.5">Scope</th>
+                <th className="px-3 py-2.5">Label</th>
+                <th className="px-3 py-2.5">Expires</th>
+                <th className="px-3 py-2.5">Last used</th>
+                <th className="px-3 py-2.5">State</th>
+                <th className="px-3 py-2.5">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5">
+              {codes.map((code) => {
+                const locked = code.lockedUntil > Date.now();
+                const expired = code.expiresAt !== null && code.expiresAt <= Date.now();
+                const state = !code.active ? "Revoked" : locked ? "Locked" : expired ? "Expired" : "Active";
+                return (
+                  <tr key={code.id} className="text-silver-300">
+                    <td className="px-5 py-2.5 font-mono text-[10.5px] text-white">{code.id}</td>
+                    <td className="max-w-[160px] truncate px-3 py-2.5">{businesses.find((item) => item.id === code.businessId)?.name || code.businessId}</td>
+                    <td className="px-3 py-2.5">{code.scope}</td>
+                    <td className="max-w-[140px] truncate px-3 py-2.5">{code.label || "—"}</td>
+                    <td className="px-3 py-2.5">{code.expiresAt === null ? "Never" : new Date(code.expiresAt).toLocaleDateString()}</td>
+                    <td className="px-3 py-2.5">{code.lastUsedAt ? new Date(code.lastUsedAt).toLocaleString() : "Never"}</td>
+                    <td className="px-3 py-2.5">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        state === "Active" ? "bg-emerald-500/15 text-emerald-300"
+                          : state === "Revoked" ? "bg-red-500/15 text-red-300"
+                            : "bg-amber-500/15 text-amber-300"
+                      }`}>{state}</span>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={busy || !code.active}
+                          onClick={() => void run(() => rotateAccessCode(token, code.id, { expiryDays: days }))}
+                          className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-white/15 px-2 text-[10.5px] font-semibold text-silver-200 transition hover:text-white disabled:opacity-40"
+                        >
+                          <RefreshCw className="h-3 w-3" aria-hidden="true" /> Rotate
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy || !code.active}
+                          onClick={() => void run(() => revokeAccessCode(token, code.id))}
+                          className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-red-400/30 px-2 text-[10.5px] font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-40"
+                        >
+                          <ShieldOff className="h-3 w-3" aria-hidden="true" /> Revoke
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!codes.length && !loading ? (
+                <tr><td colSpan={8} className="px-5 py-6 text-center text-silver-600">No access codes yet.</td></tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="panel p-5">
+        <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+          Test sign-in credentials
+        </h2>
+        <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-silver-500">
+          Admin-only tooling. Generates a fresh random email and password for the selected business,
+          for testing only. Values are shown once and never appear on public or client pages.
+        </p>
+        <button
+          type="button"
+          disabled={seedBusy || !businessId}
+          onClick={async () => {
+            setSeedBusy(true);
+            setSeedError("");
+            setSeedResult(null);
+            try {
+              const result = await createSeedCredentials(token, businessId);
+              setSeedResult({ email: result.email, password: result.password });
+              await refresh();
+            } catch (err) {
+              setSeedError(err instanceof Error ? err.message : "Could not generate test credentials.");
+            } finally {
+              setSeedBusy(false);
+            }
+          }}
+          className="mt-4 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3.5 text-[11.5px] font-semibold text-white transition hover:border-amber-400/40 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {seedBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />}
+          Generate test credentials
+        </button>
+        {seedError ? (
+          <p role="alert" className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">{seedError}</p>
+        ) : null}
+        {seedResult ? (
+          <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/[0.07] p-4" role="status">
+            <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-amber-200">Copy now — shown once</p>
+            <div className="mt-2 grid gap-2 text-[12px] text-white sm:grid-cols-2">
+              <p><span className="text-silver-500">Email: </span><span className="font-mono">{seedResult.email}</span></p>
+              <p><span className="text-silver-500">Password: </span><span className="font-mono">{seedResult.password}</span></p>
+            </div>
+          </div>
+        ) : null}
+      </section>
+    </div>
+  );
+}

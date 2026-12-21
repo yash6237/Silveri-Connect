@@ -1299,6 +1299,102 @@ export async function unifiedLogin(email: string, password: string): Promise<Uni
   });
 }
 
+export type AccessCodeScope =
+  | "review"
+  | "menu"
+  | "queue"
+  | "reward"
+  | "review-menu"
+  | "review-queue"
+  | "review-reward"
+  | "menu-reward"
+  | "review-menu-queue"
+  | "all";
+
+export type AccessCode = {
+  id: string;
+  businessId: string;
+  scope: string;
+  products: string[];
+  label: string;
+  expiresAt: number | null;
+  failedAttempts: number;
+  lockedUntil: number;
+  lastUsedAt: string;
+  createdAt: string;
+  revokedAt: string;
+  active: boolean;
+};
+
+export type PinLoginResult = {
+  token: string;
+  businessId: string;
+  businessName: string;
+  scope: string;
+  scopeProducts: string[];
+};
+
+/** One-time PIN is returned to the admin exactly once; the server stores a hash. */
+export async function createAccessCode(
+  token: string,
+  input: { businessId: string; scope: AccessCodeScope; label?: string; expiryDays?: number | null }
+): Promise<{ entry: AccessCode; pin: string }> {
+  return api("/admin/pins", {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: JSON.stringify(input),
+  });
+}
+
+export async function listAccessCodes(token: string, businessId?: string): Promise<AccessCode[]> {
+  const query = businessId ? `?businessId=${encodeURIComponent(businessId)}` : "";
+  const data = await api<{ pins: AccessCode[] }>(`/admin/pins${query}`, {
+    headers: adminHeaders(token),
+  });
+  return data.pins || [];
+}
+
+export async function rotateAccessCode(
+  token: string,
+  id: string,
+  input: { expiryDays?: number | null } = {}
+): Promise<{ entry: AccessCode; pin: string }> {
+  return api(`/admin/pins/${encodeURIComponent(id)}/rotate`, {
+    method: "PUT",
+    headers: adminHeaders(token),
+    body: JSON.stringify(input),
+  });
+}
+
+export async function revokeAccessCode(token: string, id: string): Promise<{ entry: AccessCode }> {
+  return api(`/admin/pins/${encodeURIComponent(id)}/revoke`, {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: "{}",
+  });
+}
+
+export async function pinLogin(id: string, pin: string): Promise<PinLoginResult> {
+  return api("/client/pin-login", {
+    method: "POST",
+    body: JSON.stringify({ id, pin }),
+  });
+}
+
+export type SeedCredentials = { email: string; password: string; businessId: string };
+
+/** Admin-only test sign-in. Fresh random values, shown exactly once. */
+export async function createSeedCredentials(
+  token: string,
+  businessId: string
+): Promise<SeedCredentials> {
+  return api("/admin/seed-credentials", {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: JSON.stringify({ businessId }),
+  });
+}
+
 export type RolePreview = "super_admin" | "admin" | "owner" | "invalid";
 
 /** Email-only role check for the login badge. Never sends a password. */

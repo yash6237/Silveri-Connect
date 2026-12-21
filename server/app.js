@@ -2703,6 +2703,53 @@ app.post("/api/admin/pins/:id/revoke", requireAdmin, async (req, res) => {
   }
 });
 
+/* Admin-only test credentials. Fresh random values are generated every time:
+ * there is no fixed public password, and the response is the only place the
+ * plaintext is ever visible. Never shown on public or client pages. */
+app.post("/api/admin/seed-credentials", rateLimit, requireAdmin, async (req, res) => {
+  const businessId = String(req.body?.businessId || "").trim().slice(0, 80);
+  if (!businessId) {
+    res.status(400).json({ error: "Choose a business first." });
+    return;
+  }
+  const business = await getBusiness(businessId);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  try {
+    let email = "";
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const candidate = `client${randomInt(1000, 999999)}@example.test`;
+      if (!(await getBusinessByOwnerEmail(candidate))) {
+        email = candidate;
+        break;
+      }
+    }
+    if (!email) {
+      res.status(503).json({ error: "Could not generate a unique test address. Try again." });
+      return;
+    }
+    const password = randomBytes(9).toString("base64url").slice(0, 12);
+    const previous = business.owner?.email || "";
+    const owner = { ...business.owner, email, passHash: hashPassword(password) };
+    await saveBusiness({ ...business, owner });
+    if (previous && previous !== email) await dbDel(`owneremail/${previous}`);
+    await dbSet(`owneremail/${email}`, business.id);
+    await addOwnerStore(email, business.id);
+    await logActivity({
+      type: "seed_credentials_created",
+      businessId: business.id,
+      actorId: "admin",
+      actorRole: "admin",
+      message: "Generated test sign-in credentials",
+    });
+    res.status(201).json({ email, password, businessId: business.id });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || "Could not generate test credentials." });
+  }
+});
+
 app.post("/api/client/pin-login", rateLimit, pinRateLimit, async (req, res) => {
   const id = String(req.body?.id || "").trim();
   const pin = String(req.body?.pin || "").trim();

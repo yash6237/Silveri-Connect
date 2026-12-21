@@ -30,6 +30,11 @@ const OwnerLoginPage = lazy(() =>
     default: module.OwnerLoginPage,
   }))
 );
+const InternalClientAccessPreview = lazy(() =>
+  import("./components/product/InternalClientAccessPreview").then((module) => ({
+    default: module.InternalClientAccessPreview,
+  }))
+);
 const ScaleContactPage = lazy(() =>
   import("./components/product/ScaleContactPage").then((module) => ({
     default: module.ScaleContactPage,
@@ -121,6 +126,8 @@ export default function App() {
     page = <AdminPage />;
   } else if (route.name === "owner-login") {
     page = <OwnerLoginPage />;
+  } else if (route.name === "client-access-preview") {
+    page = <InternalClientAccessPreview comboId={route.combo} />;
   } else if (route.name === "login") {
     page = <LoginPage />;
   } else if (route.name === "scale-contact") {
