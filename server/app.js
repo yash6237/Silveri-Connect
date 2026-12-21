@@ -4,6 +4,11 @@ import express from "express";
 import { z } from "zod";
 import { dbGet, dbSet, dbList, dbDel, storageDriver, storageLocation } from "./store.js";
 import {
+  businessView as entitlementBusinessView,
+  can as entitlementCan,
+  visibleProducts as entitlementVisibleProducts,
+} from "../src/lib/entitlement-engine.mjs";
+import {
   addStats,
   blankStats,
   hydrateReviews,
@@ -6457,6 +6462,62 @@ function rewardOwnerUnavailable(req, res, business) {
   return false;
 }
 
+/* One engine view for the whole API. A PIN scope can only narrow, never add. */
+function entitlementView(business, req) {
+  return entitlementBusinessView({
+    features: business.features,
+    modules: business.modules,
+    pinScope: pinScopeOf(req) || undefined,
+    tier: business.subscription?.tier || business.tier || "",
+    status: business.status || "",
+  });
+}
+
+async function requireBusinessScope(req, res, next) {
+  const business = req.ownerBusiness || (await resolveOwnerBusiness(req));
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  req.ownerBusiness = business;
+  next();
+}
+
+/** Direct API calls to a product the business did not buy always get a 403. */
+function requireEntitlement(product, action = "view") {
+  return (req, res, next) => {
+    const business = req.ownerBusiness;
+    if (!business) {
+      res.status(401).json({ error: "Missing or invalid access token." });
+      return;
+    }
+    const role = pinScopeOf(req) ? "client" : "owner";
+    if (!entitlementCan(entitlementView(business, req), role, product, action)) {
+      res.status(403).json({ error: `This business does not have access to ${product}.` });
+      return;
+    }
+    next();
+  };
+}
+
+app.get("/api/owner/entitlements", requireBusinessScope, (req, res) => {
+  const view = entitlementView(req.ownerBusiness, req);
+  const role = pinScopeOf(req) ? "client" : "owner";
+  const products = entitlementVisibleProducts(view, role);
+  res.json({
+    role,
+    products,
+    can: products.reduce((state, product) => {
+      state[product] = {
+        view: entitlementCan(view, role, product, "view"),
+        write: entitlementCan(view, role, product, "write"),
+        manage: entitlementCan(view, role, product, "manage"),
+      };
+      return state;
+    }, {}),
+  });
+});
+
 function rewardClaimKey(businessId, claimId) {
   return `${REWARD_CLAIM_PREFIX}${businessId}/${claimId}`;
 }
@@ -6876,7 +6937,7 @@ app.post("/api/public/reward/claim", otpLimit, async (req, res) => {
 
 /* -------------------------------- Owner ------------------------------- */
 
-app.post("/api/owner/reward/qr", async (req, res) => {
+app.post("/api/owner/reward/qr", requireEntitlement("rewards", "manage"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const campaignId = String(req.body?.campaignId || "").trim().slice(0, 80);
@@ -6918,7 +6979,7 @@ app.post("/api/owner/reward/qr", async (req, res) => {
   });
 });
 
-app.get("/api/owner/reward/claims", async (req, res) => {
+app.get("/api/owner/reward/claims", requireEntitlement("rewards", "view"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const status = String(req.query.status || "").trim();
@@ -6934,7 +6995,7 @@ app.get("/api/owner/reward/claims", async (req, res) => {
   res.json({ claims: rows.slice(0, 200), total: rows.length });
 });
 
-app.get("/api/owner/reward/summary", async (req, res) => {
+app.get("/api/owner/reward/summary", requireEntitlement("rewards", "view"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const summary = {
@@ -6959,7 +7020,7 @@ app.get("/api/owner/reward/summary", async (req, res) => {
   res.json(summary);
 });
 
-app.get("/api/owner/reward/audit", async (req, res) => {
+app.get("/api/owner/reward/audit", requireEntitlement("rewards", "view"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const keys = (await dbList(`${REWARD_AUDIT_PREFIX}${business.id}/`)).sort().reverse();
@@ -6972,7 +7033,7 @@ app.get("/api/owner/reward/audit", async (req, res) => {
   res.json({ rows });
 });
 
-app.post("/api/owner/reward/:id/approve", async (req, res) => {
+app.post("/api/owner/reward/:id/approve", requireEntitlement("rewards", "manage"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const claimId = String(req.params.id || "").trim().slice(0, 80);
@@ -7018,7 +7079,7 @@ app.post("/api/owner/reward/:id/approve", async (req, res) => {
   });
 });
 
-app.post("/api/owner/reward/:id/reject", async (req, res) => {
+app.post("/api/owner/reward/:id/reject", requireEntitlement("rewards", "manage"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const claimId = String(req.params.id || "").trim().slice(0, 80);

@@ -54,6 +54,7 @@ import {
   type ProductKey,
 } from "../../lib/entitlements";
 import { ProductShell } from "./ProductShell";
+import { FeatureGate } from "../ui/FeatureGate";
 
 function readToken(): string {
   try {
@@ -180,22 +181,26 @@ function CustomerHome({ businessId }: { businessId: string }) {
         ) : null}
         {scope ? (
           <div className="grid gap-2 sm:grid-cols-2">
-            {scope.review && slug ? (
-              <Card
-                title="QR Review"
-                text="Rate your visit. Low ratings stay private to the business."
-                href={`/review/${encodeURIComponent(slug)}`}
-                icon={<QrCode className="h-4 w-4" aria-hidden="true" />}
-              />
-            ) : null}
-            {scope.menu && slug ? (
-              <Card
-                title="Digital Menu"
-                text="Browse categories and items from this store."
-                href={`/menu/${encodeURIComponent(slug)}`}
-                icon={<UtensilsCrossed className="h-4 w-4" aria-hidden="true" />}
-              />
-            ) : null}
+            <FeatureGate product="review" scope={scope}>
+              {slug ? (
+                <Card
+                  title="QR Review"
+                  text="Rate your visit. Low ratings stay private to the business."
+                  href={`/review/${encodeURIComponent(slug)}`}
+                  icon={<QrCode className="h-4 w-4" aria-hidden="true" />}
+                />
+              ) : null}
+            </FeatureGate>
+            <FeatureGate product="menu" scope={scope}>
+              {slug ? (
+                <Card
+                  title="Digital Menu"
+                  text="Browse categories and items from this store."
+                  href={`/menu/${encodeURIComponent(slug)}`}
+                  icon={<UtensilsCrossed className="h-4 w-4" aria-hidden="true" />}
+                />
+              ) : null}
+            </FeatureGate>
             {scope.queue && slug ? (
               <Card
                 title="Waiting Queue"

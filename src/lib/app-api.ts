@@ -2390,6 +2390,19 @@ export async function submitLead(body: {
 /* Phase G: Digital Reward                                             */
 /* ------------------------------------------------------------------ */
 
+export type OwnerEntitlements = {
+  role: string;
+  products: string[];
+  can: Record<string, { view: boolean; write: boolean; manage: boolean }>;
+};
+
+/** The API's answer from the same engine the client console uses. */
+export async function getOwnerEntitlements(credential: string): Promise<OwnerEntitlements> {
+  return api(rewardOwnerUrl(credential, "/owner/entitlements"), {
+    headers: ownerHeaders(credential),
+  });
+}
+
 export type RewardOtpResult = {
   required: boolean;
   mode: string;

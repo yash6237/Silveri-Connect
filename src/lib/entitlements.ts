@@ -2,7 +2,26 @@
  * One entitlement engine for the real client console and the admin-only
  * access previews. A PIN session can only narrow the business' bought
  * features; it can never add a product the business did not buy.
+ *
+ * The rules live in `entitlement-engine.mjs`, imported by the Node API too,
+ * so a direct API call and a rendered tab can never disagree.
  */
+import {
+  businessView as engineBusinessView,
+  can as engineCan,
+  normaliseProduct as engineNormaliseProduct,
+  scopeFromFeatures as engineScopeFromFeatures,
+  visibleProducts as engineVisibleProducts,
+  type EntitlementAction,
+  type EntitlementBusiness,
+  type EntitlementRole,
+} from "./entitlement-engine.mjs";
+
+export type { EntitlementAction, EntitlementBusiness, EntitlementRole };
+export const can = engineCan;
+export const visibleProducts = engineVisibleProducts;
+export const normaliseProduct = engineNormaliseProduct;
+export const businessView = engineBusinessView;
 export const PRODUCT_KEYS = ["review", "menu", "queue", "rewards"] as const;
 export type ProductKey = (typeof PRODUCT_KEYS)[number];
 export type ClientScope = Record<ProductKey, boolean>;
@@ -37,14 +56,15 @@ export function scopeFromFeatures(
   modules?: Partial<Record<ProductKey, boolean>>,
   pinScope?: string[] | null
 ): ClientScope {
-  const list = Array.isArray(features) ? features : [];
-  return PRODUCT_KEYS.reduce((acc, key) => {
-    const moduleOn = key === "rewards" ? Boolean(modules?.rewards) : Boolean(modules?.[key]);
-    const bought = list.length === 0 ? moduleOn : list.includes(key);
-    const allowedByPin = pinScope ? pinScope.includes(key) : true;
-    acc[key] = bought && allowedByPin;
-    return acc;
-  }, {} as ClientScope);
+  return engineScopeFromFeatures(features, modules, pinScope) as ClientScope;
+}
+
+/** Build the engine's business view from the scope the console already has. */
+export function businessFromScope(scope: ClientScope): EntitlementBusiness {
+  return {
+    features: PRODUCT_KEYS.filter((key) => scope[key]),
+    modules: scope as Record<string, boolean>,
+  };
 }
 
 export const PRODUCT_LABEL: Record<ProductKey, string> = {
