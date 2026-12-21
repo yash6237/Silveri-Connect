@@ -1964,6 +1964,21 @@ app.get("/api/admin/restaurants/:id/payments", requireAdmin, async (req, res) =>
 /* Admin: plan catalogue                                               */
 /* ------------------------------------------------------------------ */
 
+app.get("/api/public/plans", async (_req, res) => {
+  const plans = await listPlans({ activeOnly: true });
+  res.json({
+    plans: plans.map((plan) => ({
+      id: plan.id,
+      label: plan.label,
+      tier: plan.tier,
+      price: plan.price,
+      months: plan.months,
+      products: plan.features || [],
+      limits: plan.limits || {},
+      custom: plan.custom || {},
+    })),
+  });
+});
 app.get("/api/admin/plans", requireAdmin, async (_req, res) => {
   const doc = await ensurePlans();
   res.json({ plans: doc.items, updatedAt: doc.updatedAt || null });
@@ -1978,12 +1993,15 @@ const planCatalogueSchema = z.object({
         months: z.number().int().min(1).max(60),
         price: z.number().min(0).max(10000000).optional().default(0),
         features: z.array(z.enum(["review", "menu", "queue", "rewards"])).max(4).optional(),
+        tier: z.enum(["starter", "growth", "scale", "custom", "free"]).optional(),
+        limits: z.record(z.number().nullable()).optional(),
+        custom: z.record(z.unknown()).optional(),
         active: z.boolean().optional().default(true),
         order: z.number().int().min(0).max(64).optional(),
       })
     )
     .min(1, "Keep at least one plan.")
-    .max(16),
+    .max(24),
 });
 
 app.put("/api/admin/plans", requireAdmin, async (req, res) => {

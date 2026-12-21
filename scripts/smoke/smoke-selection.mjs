@@ -80,6 +80,17 @@ async function approveAndRead(selectedProduct, label) {
   return view.json?.restaurant || {};
 }
 
+const catalogue = await call("/api/public/plans");
+check("public plan catalogue is readable", catalogue.status === 200, String(catalogue.status));
+const tierPlan = (products) =>
+  (catalogue.json?.plans || []).find(
+    (plan) => JSON.stringify([...(plan.products || [])].sort()) === JSON.stringify([...products].sort())
+  );
+const singlePlan = tierPlan(["menu"]);
+const comboPlan = tierPlan(["review", "queue"]);
+check("single-product plan is starter", singlePlan?.tier === "starter", JSON.stringify(catalogue.json?.plans));
+check("two-product plan is growth", comboPlan?.tier === "growth", JSON.stringify(catalogue.json?.plans));
+
 const comboA = await approveAndRead("combo-a", "Combo A");
 check(
   "Combo A buys QR Review + Digital Menu only",
@@ -115,6 +126,21 @@ check(
   "Buy now product id maps to one feature",
   JSON.stringify(single.features || []) === JSON.stringify(["menu"]),
   JSON.stringify(single.features)
+);
+
+const singleReward = await approveAndRead("reward", "Reward only");
+check(
+  "Starter Digital Reward buys only rewards",
+  JSON.stringify(singleReward.features || []) === JSON.stringify(["rewards"]),
+  JSON.stringify(singleReward.features)
+);
+check(
+  "Starter Digital Reward leaves other modules off",
+  singleReward.modules?.rewards === true &&
+    singleReward.modules?.review === false &&
+    singleReward.modules?.menu === false &&
+    singleReward.modules?.queue === false,
+  JSON.stringify(singleReward.modules)
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

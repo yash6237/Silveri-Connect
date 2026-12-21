@@ -10,15 +10,31 @@ import { dbGet, dbSet } from "./store.js";
  * `12m`) match the plans that already exist on older businesses.
  */
 const PLAN_KEY = "plans/catalogue";
-const MAX_PLANS = 16;
+const MAX_PLANS = 24;
 const MAX_LABEL = 40;
 const MAX_MONTHS = 60;
 
 export const DEFAULT_PLANS = [
-  { id: "1m", label: "1 month", months: 1, price: 0, active: true, order: 0 },
-  { id: "2m", label: "2 months", months: 2, price: 0, active: true, order: 1 },
-  { id: "3m", label: "3 months", months: 3, price: 0, active: true, order: 2 },
-  { id: "12m", label: "1 year", months: 12, price: 0, active: true, order: 3 },
+  // Legacy ids remain first so old subscriptions and payments keep resolving.
+  { id: "1m", label: "Legacy 1 month", months: 1, price: 0, active: true, order: 0, tier: "custom" },
+  { id: "2m", label: "Legacy 2 months", months: 2, price: 0, active: true, order: 1, tier: "custom" },
+  { id: "3m", label: "Legacy 3 months", months: 3, price: 0, active: true, order: 2, tier: "custom" },
+  { id: "12m", label: "Legacy 1 year", months: 12, price: 0, active: true, order: 3, tier: "custom" },
+  { id: "starter-review", label: "Starter - QR Review", months: 1, price: 799, active: true, order: 4, tier: "starter", features: ["review"] },
+  { id: "starter-menu", label: "Starter - Digital Menu", months: 1, price: 699, active: true, order: 5, tier: "starter", features: ["menu"] },
+  { id: "starter-queue", label: "Starter - Waiting Queue", months: 1, price: 999, active: true, order: 6, tier: "starter", features: ["queue"] },
+  { id: "starter-reward", label: "Starter - Digital Reward", months: 1, price: 899, active: true, order: 7, tier: "starter", features: ["rewards"] },
+  { id: "growth-review-menu", label: "Growth - QR Review + Digital Menu", months: 1, price: 1299, active: true, order: 8, tier: "growth", features: ["review", "menu"] },
+  { id: "growth-review-queue", label: "Growth - QR Review + Waiting Queue", months: 1, price: 1499, active: true, order: 9, tier: "growth", features: ["review", "queue"] },
+  { id: "growth-review-reward", label: "Growth - QR Review + Digital Reward", months: 1, price: 1399, active: true, order: 10, tier: "growth", features: ["review", "rewards"] },
+  { id: "growth-menu-queue", label: "Growth - Digital Menu + Waiting Queue", months: 1, price: 1399, active: true, order: 11, tier: "growth", features: ["menu", "queue"] },
+  { id: "growth-menu-reward", label: "Growth - Digital Menu + Digital Reward", months: 1, price: 1299, active: true, order: 12, tier: "growth", features: ["menu", "rewards"] },
+  { id: "growth-queue-reward", label: "Growth - Waiting Queue + Digital Reward", months: 1, price: 1599, active: true, order: 13, tier: "growth", features: ["queue", "rewards"] },
+  { id: "growth-review-menu-queue", label: "Growth - QR Review + Digital Menu + Waiting Queue", months: 1, price: 1899, active: true, order: 14, tier: "growth", features: ["review", "menu", "queue"] },
+  { id: "growth-review-menu-reward", label: "Growth - QR Review + Digital Menu + Digital Reward", months: 1, price: 1799, active: true, order: 15, tier: "growth", features: ["review", "menu", "rewards"] },
+  { id: "growth-review-queue-reward", label: "Growth - QR Review + Waiting Queue + Digital Reward", months: 1, price: 1999, active: true, order: 16, tier: "growth", features: ["review", "queue", "rewards"] },
+  { id: "growth-all", label: "Growth - All four products", months: 1, price: 2299, active: true, order: 17, tier: "growth", features: ["review", "menu", "queue", "rewards"] },
+  { id: "scale-custom", label: "Scale - Custom", months: 1, price: 0, active: true, order: 18, tier: "scale", features: ["review", "menu", "queue", "rewards"] },
 ];
 
 function slugId(value) {
@@ -44,10 +60,12 @@ function normalizePlan(raw, index) {
   const id = slugId(raw?.id || label) || `plan-${index + 1}`;
   const months = Math.round(Number(raw?.months));
   const price = Math.round(Number(raw?.price));
-  const allowed = ["review","menu","queue","rewards"];
+  const allowed = ["review", "menu", "queue", "rewards"];
   const features = Array.isArray(raw?.features)
-    ? Array.from(new Set(raw.features.map((v)=>slugId(v)).filter((v)=>allowed.includes(v))))
+    ? Array.from(new Set(raw.features.map((v) => slugId(v)).filter((v) => allowed.includes(v))))
     : null;
+  const tier = ["starter", "growth", "scale", "custom", "free"].includes(raw?.tier) ? raw.tier : (features && features.length === 1 ? "starter" : features && features.length > 1 ? "growth" : "custom");
+  const limits = raw?.limits && typeof raw.limits === "object" && !Array.isArray(raw.limits) ? raw.limits : undefined;
   return {
     id,
     label,
@@ -56,6 +74,9 @@ function normalizePlan(raw, index) {
     active: raw?.active !== false,
     order: Number.isFinite(Number(raw?.order)) ? Number(raw.order) : index,
     features,
+    tier,
+    ...(limits ? { limits } : {}),
+    ...(raw?.custom && typeof raw.custom === "object" && !Array.isArray(raw.custom) ? { custom: raw.custom } : {}),
   };
 }
 
@@ -82,7 +103,20 @@ function defaultPlans() {
 export async function readPlanDoc() {
   const value = await dbGet(PLAN_KEY);
   if (!value || !Array.isArray(value.items)) return null;
-  return { ...value, items: normalizePlans(value.items) };
+  const items = normalizePlans(value.items);
+  // Safe migration: keep stored ids, labels, prices and months, but enrich old
+  // records that predate tier/products with matching catalogue definitions.
+  const defaults = new Map(DEFAULT_PLANS.map((plan) => [plan.id, plan]));
+  const enriched = items.map((item) => {
+    const seed = defaults.get(item.id);
+    if (!seed) return item;
+    return {
+      ...item,
+      tier: item.tier && item.tier !== "custom" ? item.tier : seed.tier,
+      features: item.features || seed.features || null,
+    };
+  });
+  return { ...value, items: enriched };
 }
 
 /** Admin read: seeds defaults on the first call so edits are durable. */
