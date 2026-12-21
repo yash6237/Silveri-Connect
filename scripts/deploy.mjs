@@ -3,10 +3,12 @@ import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const siteId = process.env.NETLIFY_SITE_ID ?? "54a1bdb0-f1e4-49d7-b5a8-8a7f54a74bc6";
-const token = process.env.NETLIFY_AUTH_TOKEN;
+// The local keyring stores this as NETLIFY_API_TOKEN; the CLI and API expect
+// NETLIFY_AUTH_TOKEN. Accept either name without echoing the value.
+const token = process.env.NETLIFY_AUTH_TOKEN || process.env.NETLIFY_API_TOKEN;
 
 if (!token) {
-  console.error("NETLIFY_AUTH_TOKEN is not set.");
+  console.error("Set NETLIFY_AUTH_TOKEN (or NETLIFY_API_TOKEN) before deploying.");
   process.exit(1);
 }
 

@@ -1,6 +1,27 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { parseRoute } from "./lib/routes";
 
+/** Routes that hold credentials or private customer data — never indexable. */
+const INTERNAL_ROUTE_NAMES = new Set([
+  "admin",
+  "owner",
+  "owner-login",
+  "login",
+  "customer-login",
+  "client-access-preview",
+  "user-access-preview",
+  "customer",
+  "customer-home",
+  "queue-status",
+  "reward",
+  "reward-wallet",
+  "unavailable",
+  "thanks",
+  "signup",
+  "forgot-password",
+  "reset-password",
+]);
+
 /* Route-level code splitting: a guest scanning a QR gets the review, menu or
  * queue chunk plus React, not the landing page and its 3D orb. */
 const LandingPage = lazy(() => import("./components/LandingPage"));
@@ -134,6 +155,21 @@ export default function App() {
   }, []);
 
   const route = parseRoute(location.pathname, location.hash);
+
+  // Internal, signed-in and preview pages must never be indexed. Public pages
+  // own their meta via usePageMeta; this runs after child effects on mount, so
+  // it is the final word for the routes below without hiding public pages.
+  useEffect(() => {
+    if (typeof document === "undefined" || !INTERNAL_ROUTE_NAMES.has(route.name)) return;
+    let robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (!robots) {
+      robots = document.createElement("meta");
+      robots.setAttribute("name", "robots");
+      document.head.appendChild(robots);
+    }
+    robots.content = "noindex, nofollow";
+  }, [route.name]);
+
   let page: ReactNode;
 
   if (route.name === "legacy-review") {

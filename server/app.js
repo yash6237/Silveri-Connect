@@ -26,7 +26,7 @@ import {
   summarize,
 } from "./events.js";
 import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
-import { ensurePlans, findPlan, listPlans, savePlans } from "./plans.js";
+import { ensurePlans, findPlan, listPlans, readPlanDoc, savePlans } from "./plans.js";
 import { createPin, rotatePin, revokePin, listPins, checkPin } from "./pins.js";
 import { buildSitemap } from "./sitemap.js";
 import {
@@ -1973,6 +1973,16 @@ async function applyRestaurantPatch(business, patch) {
   if (touchesPlan || patch.modules) {
     await logActivity({ type: "plan_changed", businessId: saved.id, actorId: "admin", actorRole: "admin", message: `Plan updated: ${saved.name} (${saved.subscription?.planLabel || saved.subscription?.plan || "no plan"})`, meta:{plan:saved.subscription?.plan,endDate:saved.subscription?.endDate,status:saved.subscription?.status} });
   }
+  if (patch.modules || patch.features) {
+    await logActivity({
+      type: "custom_plan_changed",
+      businessId: saved.id,
+      actorId: "admin",
+      actorRole: "admin",
+      message: `Custom plan configuration updated: ${saved.name}`,
+      meta: { features: saved.features, modules: saved.modules },
+    });
+  }
   return { saved, payment, touchesPlan };
 }
 
@@ -2131,12 +2141,24 @@ app.put("/api/admin/plans", requireAdmin, async (req, res) => {
     id: item.id || `plan-${index + 1}`,
     order: item.order ?? index,
   }));
+  const previousItems = (await readPlanDoc())?.items || [];
+  const previousById = new Map(previousItems.map((item) => [item.id, item]));
   const doc = await savePlans(items);
+  const changed = doc.items.filter((item) => {
+    const before = previousById.get(item.id);
+    return (
+      !before ||
+      JSON.stringify(before.features) !== JSON.stringify(item.features) ||
+      JSON.stringify(before.limits) !== JSON.stringify(item.limits) ||
+      JSON.stringify(before.custom) !== JSON.stringify(item.custom)
+    );
+  });
   await logActivity({
     type: "plans_updated",
     actorId: "admin",
     actorRole: "admin",
     message: `Plan catalogue updated (${doc.items.length} plans)`,
+    meta: { changedPlans: changed.length, planIds: changed.map((item) => item.id) },
   });
   res.json({ plans: doc.items, updatedAt: doc.updatedAt });
 });
@@ -2696,6 +2718,14 @@ app.get("/api/admin/pins", requireAdmin, async (req, res) => {
 app.put("/api/admin/pins/:id/rotate", requireAdmin, async (req, res) => {
   try {
     const result = await rotatePin(req.params.id, req.body || {});
+    await logActivity({
+      type: "pin_rotated",
+      businessId: result.entry?.businessId,
+      actorId: "admin",
+      actorRole: "admin",
+      message: "Staff login code rotated",
+      meta: { pinId: result.entry?.id, scope: result.entry?.scope },
+    });
     res.json(result);
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message || "Could not rotate access code." });
@@ -2704,7 +2734,16 @@ app.put("/api/admin/pins/:id/rotate", requireAdmin, async (req, res) => {
 
 app.post("/api/admin/pins/:id/revoke", requireAdmin, async (req, res) => {
   try {
-    res.json({ entry: await revokePin(req.params.id) });
+    const entry = await revokePin(req.params.id);
+    await logActivity({
+      type: "pin_revoked",
+      businessId: entry?.businessId,
+      actorId: "admin",
+      actorRole: "admin",
+      message: "Staff login code revoked",
+      meta: { pinId: entry?.id, scope: entry?.scope },
+    });
+    res.json({ entry });
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message || "Could not revoke access code." });
   }
@@ -3114,7 +3153,7 @@ app.get("/api/owner/review-texts", async (req, res) => {
   });
 });
 
-app.put("/api/owner/review-texts", async (req, res) => {
+app.put("/api/owner/review-texts", requireEntitlement("review", "manage"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -3125,7 +3164,7 @@ app.put("/api/owner/review-texts", async (req, res) => {
   res.json({ texts: updated.review.texts, poolSource: updated.review.poolSource });
 });
 
-app.post("/api/owner/review-texts/reset", async (req, res) => {
+app.post("/api/owner/review-texts/reset", requireEntitlement("review", "manage"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -4755,7 +4794,7 @@ app.get("/api/owner/menu", async (req, res) => {
   });
 });
 
-app.put("/api/owner/menu", async (req, res) => {
+app.put("/api/owner/menu", requireEntitlement("menu", "manage"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -4784,6 +4823,7 @@ app.put("/api/owner/menu", async (req, res) => {
 app.post(
   "/api/owner/menu/image",
   express.json({ limit: "3mb" }),
+  requireEntitlement("menu", "manage"),
   async (req, res) => {
     const business = await resolveOwnerBusiness(req);
     if (!business) {
@@ -4999,7 +5039,7 @@ app.get("/api/owner/orders", async (req, res) => {
   });
 });
 
-app.patch("/api/owner/orders/:id", async (req, res) => {
+app.patch("/api/owner/orders/:id", requireEntitlement("menu", "write"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -5609,7 +5649,12 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     }
     if (demoOtps.size > 500) demoOtps.clear();
     const code = String(randomInt(100000, 1000000));
-    demoOtps.set(phone, { code, expiresAt: Date.now() + OTP_TTL_MS });
+    // Even the in-memory demo path stores only a keyed hash, never the code.
+    demoOtps.set(phone, {
+      hash: otpCodeHash("demo", phone, code),
+      expiresAt: Date.now() + OTP_TTL_MS,
+      attempts: 0,
+    });
     res.json({ required: true, mode: "dev", channel: "demo", ...(devCodeVisible() ? { devCode: code } : {}) });
     return;
   }
@@ -5738,7 +5783,13 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
       res.status(400).json({ error: "That code expired. Please request a new one." });
       return;
     }
-    if (record.code !== String(parsed.data.code || "").trim()) {
+    if ((record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+      demoOtps.delete(phone);
+      res.status(429).json({ error: "Too many attempts. Please request a new code." });
+      return;
+    }
+    if (otpCodeHash("demo", phone, String(parsed.data.code || "").trim()) !== record.hash) {
+      demoOtps.set(phone, { ...record, attempts: (record.attempts || 0) + 1 });
       res.status(400).json({ error: "That code is incorrect." });
       return;
     }
@@ -5773,7 +5824,13 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
       res.status(400).json({ error: "That code expired. Please request a new one." });
       return;
     }
-    if (record.code !== String(parsed.data.code || "").trim()) {
+    if ((record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+      demoOtps.delete(phone);
+      res.status(429).json({ error: "Too many attempts. Please request a new code." });
+      return;
+    }
+    if (otpCodeHash("demo", phone, String(parsed.data.code || "").trim()) !== record.hash) {
+      demoOtps.set(phone, { ...record, attempts: (record.attempts || 0) + 1 });
       res.status(400).json({ error: "That code is incorrect." });
       return;
     }
@@ -6032,7 +6089,7 @@ const queueWalkInSchema = z.object({
 
 /* Staff can add someone who walked in without a phone or an OTP. Name is
  * required (the counter needs to call them); phone stays optional. */
-app.post("/api/owner/queue/add", async (req, res) => {
+app.post("/api/owner/queue/add", requireEntitlement("queue", "write"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -6080,7 +6137,7 @@ app.post("/api/owner/queue/add", async (req, res) => {
   });
 });
 
-app.post("/api/owner/queue/next", async (req, res) => {
+app.post("/api/owner/queue/next", requireEntitlement("queue", "write"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -6114,7 +6171,7 @@ app.post("/api/owner/queue/next", async (req, res) => {
   res.json(queueOwnerState(business, after));
 });
 
-app.post("/api/owner/queue/:entryId/:action", async (req, res) => {
+app.post("/api/owner/queue/:entryId/:action", requireEntitlement("queue", "write"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -6195,7 +6252,7 @@ app.post("/api/owner/queue/:entryId/:action", async (req, res) => {
   });
 });
 
-app.post("/api/owner/queue/reset", async (req, res) => {
+app.post("/api/owner/queue/reset", requireEntitlement("queue", "manage"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -6218,7 +6275,7 @@ app.post("/api/owner/queue/reset", async (req, res) => {
   res.json({ ok: true, removed: keys.length, day: queueToday() });
 });
 
-app.post("/api/owner/queue/open", async (req, res) => {
+app.post("/api/owner/queue/open", requireEntitlement("queue", "manage"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });

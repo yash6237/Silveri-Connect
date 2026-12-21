@@ -198,6 +198,11 @@ export function normalizeBusiness(raw, pool = null) {
       // Derived on every read, so a plan locks itself the day after it ends
       // without needing a cron job.
       daysLeft,
+      // Plan family (starter/growth/scale/free/custom), normalised by the
+      // migration and by admin plan edits. Old docs simply have no tier.
+      tier: ["starter", "growth", "scale", "free", "custom"].includes(doc.subscription?.tier)
+        ? doc.subscription.tier
+        : "",
       status: subStatus,
     },
     // A sample score that is only ever shown when the store has no real stars

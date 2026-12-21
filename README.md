@@ -23,6 +23,14 @@ backend and share one business record:
 | Storage     | Netlify Blobs in production, SQLite on your machine (drivers in `server/store.js`) |
 | Deploy      | Netlify (`netlify.toml`, `scripts/deploy.mjs`) |
 
+## Security notes
+
+All authenticated APIs use bearer tokens sent in `Authorization` (owner links may
+use a legacy `?token=` query parameter). The app sets **no cookies at all**, so
+there is no cookie-based cross-site request state and CSRF tokens are not
+required; tokens and OTPs live in env-backed storage, never in source. Internal
+admin/owner/customer routes are `noindex`.
+
 ## Run locally
 
 ```bash
