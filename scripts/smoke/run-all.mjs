@@ -126,6 +126,12 @@ try {
   results.push(run("smoke-insights.mjs"));
   results.push(run("smoke-migration.mjs"));
   results.push(run("smoke-security.mjs"));
+  results.push(run("smoke-demo-removal.mjs"));
+  results.push(run("smoke-pricing.mjs"));
+  results.push(run("smoke-pin-login.mjs"));
+  results.push(run("smoke-customer-login.mjs"));
+  results.push(run("smoke-client-pages.mjs"));
+  results.push(run("smoke-custom-plan.mjs"));
   results.push(run("smoke-sitemap.mjs"));
   results.push(run("smoke-mail.mjs"));
   results.push(run("smoke-signup.mjs"));

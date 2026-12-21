@@ -5520,7 +5520,13 @@ app.get("/api/customer/access", async (req, res) => {
   }
   const businessId = String(req.query.businessId || payload.businessId || "").trim().slice(0, 80);
   const business = businessId ? await getBusiness(businessId) : null;
-  if (!business || sendPublicUnavailable(res, business)) return;
+  // Answer explicitly: an unknown/stale business used to fall through without
+  // sending a response, which left the customer's request hanging indefinitely.
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (sendPublicUnavailable(res, business)) return;
   const features = Array.isArray(business.features) ? business.features : [];
   const modules = business.modules || {};
   const scope = {};
