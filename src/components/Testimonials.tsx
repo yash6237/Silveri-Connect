@@ -8,7 +8,7 @@ const scenarios = [
     tone: "from-amber-300 to-amber-600",
     body:
       "A guest scans the table QR, picks a star rating, then chooses Google or a private note to the owner. No app, no account, and no rating is blocked.",
-    tools: ["AI Review Assistant", "QR Menu"],
+    tools: ["QR Review", "Digital Menu"],
   },
   {
     label: "ialon · Mumbai",

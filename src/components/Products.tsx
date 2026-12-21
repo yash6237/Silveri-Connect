@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { ArrowRight, Check } from "lucide-react";
-import { coreProducts, type Category, type Product } from "../data";
+import { categories, coreProducts, type Category, type Product } from "../data";
 import { Mockup } from "./Mockup";
 import { ProductModal } from "./ProductModal";
 import { Badge, Reveal, Section, SectionHead } from "./ui";
@@ -10,8 +10,6 @@ import { Badge, Reveal, Section, SectionHead } from "./ui";
  * The public site shows the four tools the client actually sells on the
  * landing page: AI review, digital QR menu, digital rewards and waiting queue.
  */
-const landingCategories: Category[] = ["Reviews", "Menu & Orders", "Loyalty", "Queue & Booking"];
-const categories = landingCategories;
 const products = coreProducts;
 
 type Filter = "All" | Category;

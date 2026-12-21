@@ -2,19 +2,14 @@ import {
   BadgeCheck,
   Bot,
   Briefcase,
-  CalendarCheck,
   Gift,
   Globe,
-  IdCard,
   ListOrdered,
   Lock,
   MapPin,
-  MessageSquareReply,
-  Nfc,
   QrCode,
   Rocket,
   Scissors,
-  ShieldCheck,
   Smartphone,
   Sprout,
   Star,
@@ -23,18 +18,10 @@ import {
   TrendingUp,
   UtensilsCrossed,
   Wallet,
-  Zap,
   type LucideIcon,
 } from "lucide-react";
 
-export type Category =
-  | "Reviews"
-  | "Menu & Orders"
-  | "Loyalty"
-  | "Queue & Booking"
-  | "Presence"
-  | "Hardware"
-  | "Free";
+export type Category = "QR Review" | "Digital Menu" | "Digital Reward" | "Waiting Queue";
 
 export type Product = {
   id: string;
@@ -51,66 +38,49 @@ export type Product = {
 };
 
 export const categories: Category[] = [
-  "Reviews",
-  "Menu & Orders",
-  "Loyalty",
-  "Queue & Booking",
-  "Presence",
-  "Hardware",
-  "Free",
+  "QR Review",
+  "Digital Menu",
+  "Digital Reward",
+  "Waiting Queue",
 ];
 
 export const products: Product[] = [
   {
     id: "ai-review",
-    name: "AI Review Assistant",
+    name: "QR Review",
     tagline: "Turn a happy visit into a Google review before they leave.",
     description:
       "One scan opens a short, friendly flow: pick a rating, choose a draft that sounds human, and post it on Google. No typing, no app, no awkward ask.",
-    price: "From ₹58.25/mo",
+    price: "From Rs 158.25/mo",
     badge: "Most popular",
     badgeTone: "amber",
-    category: "Reviews",
+    category: "QR Review",
     icon: Star,
-    features: ["QR to review", "AI-written drafts", "Works on any phone"],
+    features: ["QR review page", "AI-assisted draft", "Owner dashboard"],
     mockup: "review",
   },
   {
-    id: "smart-review",
-    name: "Private Feedback Inbox",
-    tagline: "A rough visit can reach you quietly — without blocking anyone's review.",
-    description:
-      "Every rating can still be posted wherever the guest wants. If they would rather tell you directly, they can send a private note that only you see. No review gating, no hidden stars.",
-    price: "Included",
-    badge: "Owner inbox",
-    badgeTone: "green",
-    category: "Reviews",
-    icon: ShieldCheck,
-    features: ["Optional private note", "Owner-only inbox", "No gated reviews"],
-    mockup: "filter",
-  },
-  {
     id: "qr-menu",
-    name: "QR Digital Menu",
+    name: "Digital Menu",
     tagline: "A menu you can update from your phone, any time.",
     description:
       "Add sections, photos and prices in minutes. Guests scan the code on the table and get a clean mobile menu — no reprinting, no app, no waiting for a waiter.",
-    price: "From ₹49/mo",
-    category: "Menu & Orders",
+    price: "From Rs 149/mo",
+    category: "Digital Menu",
     icon: QrCode,
-    features: ["No app needed", "Mobile-friendly menu", "Table + takeaway"],
+    features: ["QR menu page", "Owner menu editor", "Mobile-friendly browsing"],
     mockup: "menu",
   },
   {
     id: "loyalty",
-    name: "Digital Rewards",
+    name: "Digital Reward",
     tagline: "Reward the people who keep coming back.",
     description:
-      "Digital stamp cards live in the customer's browser. Set the reward, watch visits add up, and see which regulars are due for a nudge.",
-    price: "From ₹99/mo",
-    category: "Loyalty",
+      "Give regulars points for their visits and let them claim a reward in the browser. One simple loyalty loop, without cards to print or apps to install.",
+    price: "From Rs 199/mo",
+    category: "Digital Reward",
     icon: Gift,
-    features: ["Digital stamp cards", "Repeat-visit rewards", "Customer insights"],
+    features: ["Points per visit", "One-time claim QR", "Owner approval"],
     mockup: "loyalty",
   },
   {
@@ -118,91 +88,20 @@ export const products: Product[] = [
     name: "Waiting Queue",
     tagline: "Give every guest a token, not a crowded waiting area.",
     description:
-      "Guests join from a QR code, follow their position live and get a message when their turn is close. Staff call the next token from one simple screen.",
-    price: "Free trial · ₹299/mo",
+      "Guests sign in, join from a QR code, follow their position live and get a message when their turn is close. Staff call the next token from one simple screen.",
+    price: "From Rs 1299/mo",
     badge: "New",
     badgeTone: "amber",
-    category: "Queue & Booking",
+    category: "Waiting Queue",
     icon: ListOrdered,
-    features: ["QR registration", "SMS tokens", "Live dashboard"],
+    features: ["Customer login + token", "Live queue position", "Owner call screen"],
     mockup: "queue",
-  },
-  {
-    id: "appointment-booking",
-    name: "Appointment Booking",
-    tagline: "Let clients pick a service and a slot without calling.",
-    description:
-      "Show your services, team and open times. Bookings land on your calendar with a confirmation message, and reminders cut down on no-shows.",
-    price: "Free trial · ₹199/mo",
-    category: "Queue & Booking",
-    icon: CalendarCheck,
-    features: ["Service + slot picker", "SMS confirmation", "Staff calendar"],
-    mockup: "appointment",
-  },
-  {
-    id: "reply-gen",
-    name: "AI Review Reply",
-    tagline: "Answer every Google review in minutes, in your own voice.",
-    description:
-      "Paste a review and get a polite draft that matches the tone. Tweak a line if you want, then copy and post. Sentiment tags show what needs attention first.",
-    price: "Free to start",
-    category: "Reviews",
-    icon: MessageSquareReply,
-    features: ["Natural replies", "Sentiment detection", "Copy and post"],
-    mockup: "reply",
-  },
-  {
-    id: "nfc-profile",
-    name: "NFC Digital Profile",
-    tagline: "Your whole business card, one tap away.",
-    description:
-      "Share contact details, location, menu and social links from a single link, QR code or NFC card. Change anything later without reprinting.",
-    price: "Free to create",
-    badge: "Free",
-    badgeTone: "green",
-    category: "Presence",
-    icon: IdCard,
-    features: ["Tap or scan", "All links in one place", "Always up to date"],
-    mockup: "profile",
-  },
-  {
-    id: "qr-generator",
-    name: "Free QR Generator",
-    tagline: "Any link, any message, one clean QR code.",
-    description:
-      "Make codes for a URL, WhatsApp chat, UPI payment, email or plain text. Preview it, download it and start using it — no account needed.",
-    price: "100% free",
-    badge: "Free",
-    badgeTone: "green",
-    category: "Free",
-    icon: Zap,
-    features: ["No signup", "UPI and WhatsApp presets", "Instant download"],
-    mockup: "qr",
-  },
-  {
-    id: "nfc-cards",
-    name: "NFC Cards & QR Stands",
-    tagline: "Physical pieces that make the digital handoff effortless.",
-    description:
-      "Durable NFC cards, review cards, table tents and counter stands. Tap or scan works every time, and the design fits a busy Indian counter.",
-    price: "Shop online",
-    category: "Hardware",
-    icon: Nfc,
-    features: ["NFC business cards", "Table + counter stands", "Made for daily use"],
-    mockup: "nfc",
   },
 ];
 
-/**
- * The four products the client wants on the public site: AI review, digital
- * QR (menu), digital rewards and waiting queue. Everything else still exists in
- * `products` for the footer/goals, but the landing grid shows these four.
- */
-export const coreProductIds = ["ai-review", "qr-menu", "loyalty", "tapqueue"];
+export const coreProductIds = products.map((product) => product.id);
 
-export const coreProducts: Product[] = products.filter((product) =>
-  coreProductIds.includes(product.id)
-);
+export const coreProducts: Product[] = products;
 
 export type Goal = {
   id: string;
@@ -225,15 +124,15 @@ export const goals: Goal[] = [
   {
     id: "repeat-customers",
     title: "Bring regulars back",
-    description: "Reward visits automatically and give people a reason to return.",
+    description: "Give points for visits and let customers claim a reward when they return.",
     productId: "loyalty",
     icon: Gift,
     mockup: "loyalty",
   },
   {
-    id: "digital-orders",
-    title: "Take orders online",
-    description: "Publish your menu and let customers order without downloading anything.",
+    id: "digital-menu",
+    title: "Share a digital menu",
+    description: "Publish your menu once and let customers browse it on their own phone.",
     productId: "qr-menu",
     icon: QrCode,
     mockup: "menu",
@@ -246,35 +145,11 @@ export const goals: Goal[] = [
     icon: ListOrdered,
     mockup: "queue",
   },
-  {
-    id: "more-appointments",
-    title: "Fill your appointment book",
-    description: "Let clients choose a service and a time that suits them.",
-    productId: "appointment-booking",
-    icon: CalendarCheck,
-    mockup: "appointment",
-  },
-  {
-    id: "digital-presence",
-    title: "Look professional online",
-    description: "Share your details, menu and links with a single tap or scan.",
-    productId: "nfc-profile",
-    icon: IdCard,
-    mockup: "profile",
-  },
-  {
-    id: "reply-faster",
-    title: "Stay on top of reviews",
-    description: "Draft thoughtful replies quickly and spot the feedback that needs action.",
-    productId: "reply-gen",
-    icon: MessageSquareReply,
-    mockup: "reply",
-  },
 ];
 
 export const stats = [
   { value: "0", label: "Apps for guests" },
-  { value: "3", label: "Live modules" },
+  { value: "4", label: "Live modules" },
   { value: "1 tap", label: "To rate or join" },
   { value: "100%", label: "Links shareable" },
 ];
@@ -291,35 +166,35 @@ export const journey: JourneyStep[] = [
   {
     id: "discover",
     title: "Discover",
-    subtitle: "QR & NFC",
-    description: "A guest spots your stand, card or link and opens it in seconds.",
+    subtitle: "QR Review",
+    description: "A guest spots your QR stand or link and opens it in seconds.",
     icon: QrCode,
   },
   {
     id: "engage",
-    title: "Engage",
-    subtitle: "Menu & Profile",
-    description: "Your menu or profile loads in the browser — no install, no sign-up.",
+    title: "Browse",
+    subtitle: "Digital Menu",
+    description: "Your menu loads in the browser — no install, no sign-up.",
     icon: Smartphone,
   },
   {
     id: "review",
     title: "Review",
-    subtitle: "Smart & AI",
+    subtitle: "QR Review",
     description: "Happy guests post publicly; unhappy ones tell you privately.",
     icon: Star,
   },
   {
     id: "return",
     title: "Return",
-    subtitle: "Loyalty & Rewards",
+    subtitle: "Digital Reward",
     description: "Digital rewards give them a reason to come back.",
     icon: Gift,
   },
   {
     id: "grow",
     title: "Grow",
-    subtitle: "AI & Insights",
+    subtitle: "Waiting Queue",
     description: "See what is working and switch on the next tool when you need it.",
     icon: TrendingUp,
   },
@@ -338,11 +213,11 @@ export type Industry = {
 export const industries: Industry[] = [
   {
     id: "restaurants",
-    name: "Restaurants & Cafés",
+    name: "Restaurants & Cafes",
     icon: UtensilsCrossed,
     summary:
       "Menus, reviews and queue tokens that keep tables moving and guests coming back.",
-    tools: ["QR Menu", "Reviews", "TapQueue", "Loyalty"],
+    tools: ["Digital Menu", "QR Review", "Waiting Queue", "Digital Reward"],
     metric: { value: "Token", label: "live queue" },
     mockup: "menu",
   },
@@ -351,18 +226,18 @@ export const industries: Industry[] = [
     name: "Salons & Barbers",
     icon: Scissors,
     summary:
-      "Let clients book their own slot and reward the ones who return.",
-    tools: ["Appointments", "Loyalty", "Reviews"],
+      "Let clients join the queue, leave feedback and reward the ones who return.",
+    tools: ["Waiting Queue", "Digital Reward", "QR Review"],
     metric: { value: "QR", label: "guest check-in" },
-    mockup: "appointment",
+    mockup: "queue",
   },
   {
     id: "clinics",
     name: "Clinics & Hospitals",
     icon: Stethoscope,
     summary:
-      "Digital tokens keep the waiting room calm, while your profile builds trust.",
-    tools: ["TapQueue", "Profile", "Reviews"],
+      "Digital tokens keep the waiting room calm, while reviews build trust.",
+    tools: ["Waiting Queue", "QR Review", "Digital Menu"],
     metric: { value: "Live", label: "waiting count" },
     mockup: "queue",
   },
@@ -372,7 +247,7 @@ export const industries: Industry[] = [
     icon: Store,
     summary:
       "Turn every counter and carry bag into a reason for the next visit.",
-    tools: ["Loyalty", "Reviews", "NFC Cards"],
+    tools: ["Digital Reward", "QR Review", "Digital Menu"],
     metric: { value: "1 link", label: "per outlet" },
     mockup: "loyalty",
   },
@@ -381,9 +256,9 @@ export const industries: Industry[] = [
     name: "Professionals",
     icon: Briefcase,
     summary:
-      "A polished profile and NFC card that make a first meeting feel premium.",
-    tools: ["NFC Profile", "Reviews", "QR"],
-    metric: { value: "1 tap", label: "to share everything" },
+      "A clean digital presence that makes a first meeting feel premium.",
+    tools: ["QR Review", "Digital Menu", "Digital Reward"],
+    metric: { value: "1 scan", label: "to share everything" },
     mockup: "profile",
   },
 ];
@@ -399,25 +274,25 @@ export const reasons: Reason[] = [
     icon: Smartphone,
     title: "No app required",
     description:
-      "Everything opens in the phone browser after a scan or tap. There is nothing for customers to download.",
+      "Everything opens in the phone browser after a scan. There is nothing for customers to download.",
   },
   {
     icon: Bot,
     title: "AI where it saves time",
     description:
-      "AI handles the blank-page moments — review drafts, replies and sentiment — while your voice stays yours.",
+      "AI handles the blank-page moments — review drafts and replies — while your voice stays yours.",
   },
   {
     icon: Rocket,
     title: "Easy to start",
     description:
-      "Pick one tool, finish setup in a few minutes and add more only when you need them.",
+      "Pick one product, finish setup in a few minutes and add more only when you need them.",
   },
   {
     icon: Sprout,
     title: "Built to grow",
     description:
-      "Menus, queues, loyalty and bookings can share one account as your business expands.",
+      "Menus, queues and rewards can share one account as your business expands.",
   },
   {
     icon: MapPin,
@@ -440,7 +315,7 @@ export const faqs: FAQ[] = [
   {
     question: "What is Silveri Connect?",
     answer:
-      "Silveri Connect is a set of browser-based tools for local businesses: QR reviews, a digital menu, rewards, and waiting queues. Each tool can run on its own or together.",
+      "Silveri Connect is a set of browser-based tools for local businesses: QR Review, Digital Menu, Digital Reward and Waiting Queue. Each can run alone or together.",
   },
   {
     question: "Do my customers need to install an app?",
@@ -450,23 +325,17 @@ export const faqs: FAQ[] = [
   {
     question: "Can I start with only one tool?",
     answer:
-      "Yes. You can begin with reviews, a menu or a queue and add the rest later. No bundle is forced on you.",
+      "Yes. You can begin with QR Review, Digital Menu, Digital Reward or Waiting Queue and add the rest later. No bundle is forced on you.",
   },
   {
     question: "Which businesses use Silveri Connect?",
     answer:
-      "Cafés, restaurants, salons, clinics, shops and solo professionals — anyone who serves customers face to face.",
+      "Cafes, restaurants, salons, clinics, shops and solo professionals — anyone who serves customers face to face.",
   },
-  // REMOVED per client 13-Dec: NFC/hardware FAQ hidden.
-  // {
-  //   question: "Do you provide NFC cards and QR stands?",
-  //   answer:
-  //     "We supply NFC cards, review cards, table tents and QR stands. They are optional; the digital tools work without them.",
-  // },
   {
     question: "Is there a free plan?",
     answer:
-      "The QR generator and digital profile cost nothing to start. Review replies have a free tier, and the queue and booking tools include a trial.",
+      "You can start with one product and upgrade when you are ready. Contact us for the current Starter, Growth and Scale options.",
   },
   {
     question: "How do payments work?",
@@ -476,25 +345,15 @@ export const faqs: FAQ[] = [
   {
     question: "How fast can I go live?",
     answer:
-      "A menu, review link, or queue page usually takes a few minutes. You can start with one product and add more later.",
+      "A review, menu or queue page usually takes a few minutes. You can start with one product and add more later.",
   },
 ];
 
 export const marqueeTools = [
-  "AI Review Assistant",
-  // REMOVED per client 13-Dec: private feedback product removed from marketing.
-  // "Private Feedback Inbox",
-  "QR Digital Menu",
-  "Digital Loyalty",
+  "QR Review",
+  "Digital Menu",
+  "Digital Reward",
   "Waiting Queue",
-  // REMOVED per client 13-Dec
-  // "Appointment Booking",
-  // REMOVED per client 13-Dec
-  // "NFC Digital Profile",
-  "AI Review Reply",
-  "Free QR Generator",
-  // REMOVED per client 13-Dec
-  // "NFC Cards & QR Stands",
 ];
 
 export const navLinks = [
