@@ -131,6 +131,7 @@ try {
   results.push(run("smoke-pin-login.mjs"));
   results.push(run("smoke-customer-login.mjs"));
   results.push(run("smoke-client-pages.mjs"));
+  results.push(run("smoke-client-pins.mjs"));
   results.push(run("smoke-custom-plan.mjs"));
   results.push(run("smoke-sitemap.mjs"));
   results.push(run("smoke-mail.mjs"));
