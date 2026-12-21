@@ -3545,6 +3545,7 @@ app.get("/api/public/search", async (req, res) => {
     rating: ratingFor(ratings, doc),
   }));
 
+  const PRODUCT_LABELS = { review: "QR Review", menu: "Digital Menu", queue: "Waiting Queue", rewards: "Digital Reward" };
   const fields = (store) => [
     store.name,
     store.brandName,
@@ -3554,6 +3555,10 @@ app.get("/api/public/search", async (req, res) => {
     store.area,
     store.city,
     store.address,
+    // Let customers find businesses by the products they offer
+    ...Object.entries(store.modules || {}).flatMap(([key, enabled]) =>
+      enabled ? PRODUCT_LABELS[key] : []
+    ),
   ];
   const matches = (store) =>
     !q || fields(store).some((value) => String(value || "").toLowerCase().includes(q));
