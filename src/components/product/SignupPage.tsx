@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
   Building2,
@@ -23,12 +23,18 @@ type Done = { request: SignupRequest; adminMail: MailDraft; expiresIn: string };
 
 const PRODUCT_OPTIONS = [
   { value: "", label: "Select a plan/product" },
-  { value: "combo-a", label: "Starter Combo A - QR Review + Digital Menu" },
-  { value: "combo-b", label: "Starter Combo B - QR Review + Waiting Queue" },
-  { value: "review", label: "QR Review only" },
-  { value: "menu", label: "Digital Menu only" },
-  { value: "queue", label: "Waiting Queue only" },
-  { value: "all", label: "All products (Growth)" },
+  { value: "review", label: "Starter - QR Review only" },
+  { value: "menu", label: "Starter - Digital Menu only" },
+  { value: "queue", label: "Starter - Waiting Queue only" },
+  { value: "reward", label: "Starter - Digital Reward only" },
+  { value: "review-menu", label: "Growth - QR Review + Digital Menu" },
+  { value: "review-queue", label: "Growth - QR Review + Waiting Queue" },
+  { value: "review-reward", label: "Growth - QR Review + Digital Reward" },
+  { value: "menu-queue", label: "Growth - Digital Menu + Waiting Queue" },
+  { value: "menu-reward", label: "Growth - Digital Menu + Digital Reward" },
+  { value: "queue-reward", label: "Growth - Waiting Queue + Digital Reward (custom)" },
+  { value: "review-menu-queue", label: "Growth - QR Review + Digital Menu + Waiting Queue" },
+  { value: "all", label: "Growth - All four products" },
 ] as const;
 
 function readSelection() {
@@ -61,11 +67,7 @@ export function SignupPage() {
     message: "",
     selectedProduct:
       initial.product ||
-      (initial.plan === "starter"
-        ? "combo-a"
-        : initial.plan === "growth" || initial.plan === "scale"
-          ? "all"
-          : ""),
+      (initial.plan === "growth" || initial.plan === "scale" ? "all" : ""),
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -74,7 +76,8 @@ export function SignupPage() {
 
   const selectedPlan = useMemo(() => {
     if (form.selectedProduct === "all") return initial.plan === "scale" ? "scale" : "growth";
-    if (form.selectedProduct) return "starter";
+    if (["review", "menu", "queue", "reward"].includes(form.selectedProduct)) return "starter";
+    if (form.selectedProduct) return initial.plan === "scale" ? "scale" : "growth";
     return initial.plan || "";
   }, [form.selectedProduct, initial.plan]);
 

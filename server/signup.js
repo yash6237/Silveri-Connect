@@ -61,9 +61,17 @@ function cleanSelection(value) {
     "review",
     "menu",
     "queue",
+    "reward",
     "rewards",
     "combo-a",
     "combo-b",
+    "review-menu",
+    "review-queue",
+    "review-reward",
+    "menu-queue",
+    "menu-reward",
+    "queue-reward",
+    "review-menu-queue",
     "all",
     "starter",
     "growth",
@@ -74,19 +82,39 @@ function cleanSelection(value) {
 
 function selectionToModules(selection, type) {
   const sel = cleanSelection(selection);
-  if (sel === "review") return { review: true, menu: false, queue: false, rewards: false, plan: "starter", label: "QR Review" };
-  if (sel === "menu") return { review: false, menu: true, queue: false, rewards: false, plan: "starter", label: "Digital Menu" };
-  if (sel === "queue") return { review: false, menu: false, queue: true, rewards: false, plan: "starter", label: "Waiting Queue" };
-  if (sel === "rewards") return { review: false, menu: false, queue: false, rewards: true, plan: "starter", label: "Digital Rewards" };
-  // Combos: rewards removed. Combo A = QR Review + Digital Menu, Combo B = QR Review + Waiting Queue.
-  if (sel === "combo-a") return { review: true, menu: true, queue: false, rewards: false, plan: "starter", label: "Combo A (QR Review + Digital Menu)" };
-  if (sel === "combo-b") return { review: true, menu: false, queue: true, rewards: false, plan: "starter", label: "Combo B (QR Review + Waiting Queue)" };
-  if (sel === "all" || sel === "growth" || sel === "scale") {
-    return { review: true, menu: true, queue: true, rewards: true, plan: sel === "scale" ? "scale" : "growth", label: "All products" };
-  }
-  return { review: false, menu: true, queue: type === "salon", rewards: false, plan: "starter", label: "Starter (default)" };
-}
+  const base = { review: false, menu: false, queue: false, rewards: false };
+  const on = (...ids) => {
+    const result = { ...base };
+    for (const id of ids) {
+      if (id === "review") result.review = true;
+      if (id === "menu") result.menu = true;
+      if (id === "queue") result.queue = true;
+      if (id === "reward" || id === "rewards") result.rewards = true;
+    }
+    return result;
+  };
+  const single = (id, label) => ({ ...on(id), plan: "starter", label });
+  const combo = (ids, label) => ({ ...on(...ids), plan: "growth", label });
 
+  if (sel === "review") return single("review", "QR Review");
+  if (sel === "menu") return single("menu", "Digital Menu");
+  if (sel === "queue") return single("queue", "Waiting Queue");
+  if (sel === "reward" || sel === "rewards") return single("reward", "Digital Reward");
+  // Legacy starter combos stay mapped exactly as before.
+  if (sel === "combo-a") return combo(["review", "menu"], "Combo A (QR Review + Digital Menu)");
+  if (sel === "combo-b") return combo(["review", "queue"], "Combo B (QR Review + Waiting Queue)");
+  if (sel === "review-menu") return combo(["review", "menu"], "QR Review + Digital Menu");
+  if (sel === "review-queue") return combo(["review", "queue"], "QR Review + Waiting Queue");
+  if (sel === "review-reward") return combo(["review", "reward"], "QR Review + Digital Reward");
+  if (sel === "menu-queue") return combo(["menu", "queue"], "Digital Menu + Waiting Queue");
+  if (sel === "menu-reward") return combo(["menu", "reward"], "Digital Menu + Digital Reward");
+  if (sel === "queue-reward") return combo(["queue", "reward"], "Waiting Queue + Digital Reward");
+  if (sel === "review-menu-queue") return combo(["review", "menu", "queue"], "QR Review + Digital Menu + Waiting Queue");
+  if (sel === "all" || sel === "growth" || sel === "scale") {
+    return { ...on("review", "menu", "queue", "reward"), plan: sel === "scale" ? "scale" : "growth", label: "All products" };
+  }
+  return { ...on("menu", ...(type === "salon" ? ["queue"] : [])), plan: "starter", label: "Starter (default)" };
+}
 function normalizeEntry(raw) {
   if (!raw || typeof raw !== "object") return null;
   const type = ["restaurant", "salon", "shop"].includes(raw.type) ? raw.type : "restaurant";
