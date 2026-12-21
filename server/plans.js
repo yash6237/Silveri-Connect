@@ -15,7 +15,12 @@ const PLAN_KEY = "plans/catalogue";
 // merged list, deletions stick instead of being resurrected forever.
 const CATALOGUE_VERSION = 2;
 const MAX_PLANS = 24;
-const MAX_LABEL = 40;
+// Long Growth combo names ("... + Waiting Queue + Digital Reward") need more
+// than 40 chars; truncating them made the pricing page end mid-word.
+const MAX_LABEL = 64;
+// Catalogues saved by the old 40-char cap carry a cut-off copy of the default
+// label; that exact prefix is safe to restore without touching admin renames.
+const LEGACY_MAX_LABEL = 40;
 const MAX_MONTHS = 60;
 
 export const DEFAULT_PLANS = [
@@ -116,6 +121,7 @@ export async function readPlanDoc() {
     if (!seed) return item;
     return {
       ...item,
+      label: item.label === seed.label.slice(0, LEGACY_MAX_LABEL) ? seed.label : item.label,
       tier: item.tier && item.tier !== "custom" ? item.tier : seed.tier,
       features: item.features || seed.features || null,
     };

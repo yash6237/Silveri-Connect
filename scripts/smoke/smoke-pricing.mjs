@@ -44,6 +44,17 @@ check(
   JSON.stringify(scale)
 );
 
+const requiredLabels = [
+  "Growth - QR Review + Digital Menu + Waiting Queue",
+  "Growth - QR Review + Digital Menu + Digital Reward",
+  "Growth - QR Review + Waiting Queue + Digital Reward",
+];
+check(
+  "growth combo labels are complete, not truncated",
+  requiredLabels.every((label) => plans.some((plan) => plan.label === label)),
+  JSON.stringify(plans.map((plan) => plan.label))
+);
+
 const forbidden = /\b(order|orders|nfc|hardware|appointment|private feedback)\b/i;
 check(
   "no retired product appears in pricing",
@@ -70,6 +81,24 @@ try {
     legacyPlans.length > 10 && legacyPlans.some((plan) => plan.tier === "starter") && legacyPlans.some((plan) => plan.tier === "growth"),
     `${legacyPlans.length} plans`
   );
+  // A catalogue saved under the old cap must get its full label back on read.
+  if ((previous?.items || []).length) {
+    const cut = previous.items.map((item) =>
+      item.id === "growth-review-menu-queue" ? { ...item, label: item.label.slice(0, 40) } : item
+    );
+    await dbSet(PLAN_KEY, { ...previous, items: cut });
+    const restoredRes = await fetch(`${BASE}/api/public/plans`);
+    const restored = (await restoredRes.json()).plans || [];
+    check(
+      "truncated stored labels are restored",
+      restored.some(
+        (plan) =>
+          plan.id === "growth-review-menu-queue" &&
+          plan.label === "Growth - QR Review + Digital Menu + Waiting Queue"
+      ),
+      JSON.stringify(restored.find((plan) => plan.id === "growth-review-menu-queue")?.label)
+    );
+  }
 } finally {
   if (previous) await dbSet(PLAN_KEY, previous);
   else await dbDel(PLAN_KEY);

@@ -2114,7 +2114,7 @@ const planCatalogueSchema = z.object({
     .array(
       z.object({
         id: z.string().trim().max(24).optional().default(""),
-        label: z.string().trim().min(1, "Plan name is required.").max(40),
+        label: z.string().trim().min(1, "Plan name is required.").max(64),
         months: z.number().int().min(1).max(60),
         price: z.number().min(0).max(10000000).optional().default(0),
         features: z.array(z.enum(["review", "menu", "queue", "rewards"])).max(4).optional(),

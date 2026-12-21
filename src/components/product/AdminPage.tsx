@@ -3305,7 +3305,7 @@ function AdminConsole() {
                           value={plan.label}
                           onChange={(event) => patchPlanDraft(index, { label: event.target.value })}
                           placeholder="Plan name"
-                          maxLength={40}
+                          maxLength={64}
                           aria-label={`Plan ${index + 1} name`}
                           className="min-h-[34px] w-full min-w-[130px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
                         />
