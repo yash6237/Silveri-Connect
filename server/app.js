@@ -6,6 +6,7 @@ import { dbGet, dbSet, dbList, dbDel, storageDriver, storageLocation } from "./s
 import {
   businessView as entitlementBusinessView,
   can as entitlementCan,
+  normaliseProduct as normaliseEntitlementProduct,
   visibleProducts as entitlementVisibleProducts,
 } from "../src/lib/entitlement-engine.mjs";
 import {
@@ -6515,6 +6516,132 @@ app.get("/api/owner/entitlements", requireBusinessScope, (req, res) => {
       };
       return state;
     }, {}),
+  });
+});
+
+async function readRecentPrefixed(prefix, limit = 100) {
+  const keys = (await dbList(prefix)).sort().reverse().slice(0, limit);
+  const rows = [];
+  for (const key of keys) {
+    // eslint-disable-next-line no-await-in-loop
+    const row = await dbGet(key);
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
+/** Real aggregation for the owner dashboard. No numbers are hard-coded. */
+app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
+  const business = req.ownerBusiness;
+  const role = pinScopeOf(req) ? "client" : "owner";
+  const view = entitlementView(business, req);
+  const products = entitlementVisibleProducts(view, role);
+  const today = queueToday();
+  const links = storeLinks(business);
+
+  const [entries, pins, scans, claimKeys, queueAudit, rewardAudit, creditKeys] = await Promise.all([
+    products.includes("queue") ? readQueueEntries(business.id, today) : Promise.resolve([]),
+    listPins(business.id),
+    readScans({ businessId: business.id, from: today, to: today, limit: 500 }),
+    products.includes("rewards") ? dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`) : Promise.resolve([]),
+    products.includes("queue") ? readRecentPrefixed(`queueaudit/${business.id}/`) : Promise.resolve([]),
+    products.includes("rewards") ? readRecentPrefixed(`${REWARD_AUDIT_PREFIX}${business.id}/`) : Promise.resolve([]),
+    products.includes("rewards") ? dbList(`${REWARD_CREDIT_PREFIX}`) : Promise.resolve([]),
+  ]);
+
+  const claims = [];
+  for (const key of claimKeys) {
+    // eslint-disable-next-line no-await-in-loop
+    const claim = await dbGet(key);
+    if (claim) claims.push(claim);
+  }
+  const credits = [];
+  for (const key of creditKeys) {
+    // eslint-disable-next-line no-await-in-loop
+    const credit = await dbGet(key);
+    if (credit?.businessId === business.id) credits.push(credit);
+  }
+  const todayCredits = credits.filter((credit) => String(credit.createdAt || "").slice(0, 10) === today);
+  const todayClaims = claims.filter((claim) => String(claim.requestedAt || "").slice(0, 10) === today);
+  const scansByProduct = {};
+  for (const product of products) scansByProduct[product] = 0;
+  for (const scan of scans) {
+    const product = normaliseEntitlementProduct(scan.product || scan.type);
+    if (product && product in scansByProduct) scansByProduct[product] += 1;
+  }
+
+  const checklist = [
+    {
+      id: "profile",
+      label: "Business profile complete",
+      state: business.name && (business.phone || business.googleUrl) ? "complete" : "pending",
+    },
+    {
+      id: "products",
+      label: "Product(s) activated",
+      state: products.length > 0 ? "complete" : "pending",
+    },
+    {
+      id: "links",
+      label: "QR links generated",
+      state: products.some((product) => Boolean(links[product])) ? "complete" : "pending",
+    },
+    {
+      id: "staff",
+      label: "Staff login ready",
+      state: pins.length > 0 ? "complete" : "pending",
+    },
+    {
+      id: "rewards",
+      label: "Reward approval flow ready",
+      state: !products.includes("rewards")
+        ? "not_enabled"
+        : claims.some(
+            (claim) =>
+              claim.status === "pending_approval" &&
+              Date.now() - new Date(claim.requestedAt || 0).getTime() > 24 * 60 * 60 * 1000
+          )
+          ? "attention"
+          : "complete",
+    },
+  ];
+
+  const activity = [
+    ...queueAudit.map((row) => ({
+      id: row.id,
+      type: "queue",
+      customer: row.mobileMasked || "",
+      action: row.activityMessage || `Token ${row.token} ${row.newStatus}`,
+      ref: `Token ${row.token}`,
+      status: row.newStatus,
+      at: row.createdAt || row.timestamp,
+    })),
+    ...rewardAudit.map((row) => ({
+      id: row.id,
+      type: "reward",
+      customer: row.mobileMasked || "",
+      action: `Reward claim ${row.action}`,
+      ref: row.claimId,
+      status: row.status,
+      at: row.createdAt,
+    })),
+  ]
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .slice(0, 12);
+
+  res.json({
+    products,
+    checklist,
+    today: {
+      visits: entries.length,
+      waiting: entries.filter((entry) => ["booked", "waiting"].includes(entry.status)).length,
+      served: entries.filter((entry) => ["visited", "done"].includes(entry.status)).length,
+      rewardsPending: todayClaims.filter((claim) => claim.status === "pending_approval").length,
+      pointsIssued: todayCredits.reduce((sum, credit) => sum + (Number(credit.points) || 0), 0),
+      scans: scans.length,
+      scansByProduct,
+    },
+    activity,
   });
 });
 

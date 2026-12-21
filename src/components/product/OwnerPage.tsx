@@ -41,6 +41,7 @@ import { CustomersPanel } from "./owner/CustomersPanel";
 import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 import { QueueConsole } from "./owner/QueueConsole";
 import { RewardConsole } from "./owner/RewardConsole";
+import { InsightsPanel } from "./owner/InsightsPanel";
 import { HistoryPanel } from "./owner/HistoryPanel";
 import { HoverTabs } from "../ui/HoverTabs";
 import { QuickRangePicker } from "../ui/QuickRangePicker";
@@ -736,6 +737,8 @@ export function OwnerPage({ token }: { token: string }) {
               />
             ))}
           </div>
+
+          <InsightsPanel credential={credential} />
 
           {/* Upper half: activity feed + latest scans, side by side. */}
           <div className="mt-5 grid items-start gap-5 lg:grid-cols-[1fr_1fr]">

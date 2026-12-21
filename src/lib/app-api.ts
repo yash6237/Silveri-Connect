@@ -2403,6 +2403,36 @@ export async function getOwnerEntitlements(credential: string): Promise<OwnerEnt
   });
 }
 
+export type OwnerInsights = {
+  products: string[];
+  checklist: { id: string; label: string; state: "complete" | "pending" | "attention" | "not_enabled" }[];
+  today: {
+    visits: number;
+    waiting: number;
+    served: number;
+    rewardsPending: number;
+    pointsIssued: number;
+    scans: number;
+    scansByProduct: Record<string, number>;
+  };
+  activity: {
+    id: string;
+    type: string;
+    customer: string;
+    action: string;
+    ref: string;
+    status: string;
+    at: string;
+  }[];
+};
+
+/** Real dashboard aggregation; only enabled products contribute cards. */
+export async function getOwnerInsights(credential: string): Promise<OwnerInsights> {
+  return api(rewardOwnerUrl(credential, "/owner/insights"), {
+    headers: ownerHeaders(credential),
+  });
+}
+
 export type RewardOtpResult = {
   required: boolean;
   mode: string;

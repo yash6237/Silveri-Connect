@@ -123,6 +123,7 @@ try {
   results.push(run("smoke-rewards.mjs"));
   results.push(run("smoke-user-pages.mjs"));
   results.push(run("smoke-entitlements.mjs"));
+  results.push(run("smoke-insights.mjs"));
   results.push(run("smoke-sitemap.mjs"));
   results.push(run("smoke-mail.mjs"));
   results.push(run("smoke-signup.mjs"));
