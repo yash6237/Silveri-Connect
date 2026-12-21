@@ -1,0 +1,184 @@
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
+import { dbDel, dbGet, dbList, dbSet } from "./store.js";
+
+/** Short staff-device login codes. Never store the plaintext PIN. */
+const PREFIX = "pin/";
+const MAX_PINS = 200;
+const DEFAULT_TTL_DAYS = 30;
+
+export const PIN_SCOPES = {
+  review: ["review"],
+  menu: ["menu"],
+  queue: ["queue"],
+  reward: ["rewards"],
+  "review-menu": ["review", "menu"],
+  "review-queue": ["review", "queue"],
+  "review-reward": ["review", "rewards"],
+  "menu-reward": ["menu", "rewards"],
+  "review-menu-queue": ["review", "menu", "queue"],
+  all: ["review", "menu", "queue", "rewards"],
+  // Internal aliases for combos sold in Phase C but absent from the exact
+  // Phase D ten. They stay out of the public scope picker.
+  "menu-queue": ["menu", "queue"],
+  "queue-reward": ["queue", "rewards"],
+};
+
+function cleanId(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 40);
+}
+
+function hashPin(pin) {
+  const salt = randomBytes(12).toString("hex");
+  const derived = scryptSync(String(pin), salt, 32).toString("hex");
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPin(pin, stored) {
+  const parts = String(stored || "").split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  let expected;
+  try {
+    expected = Buffer.from(parts[2], "hex");
+    const actual = scryptSync(String(pin), parts[1], expected.length);
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  } catch {
+    return false;
+  }
+}
+
+function normalize(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const scope = cleanId(raw.scope);
+  if (!PIN_SCOPES[scope]) return null;
+  return {
+    id: cleanId(raw.id),
+    businessId: String(raw.businessId || ""),
+    scope,
+    products: PIN_SCOPES[scope],
+    label: String(raw.label || "").slice(0, 80),
+    pinHash: String(raw.pinHash || ""),
+    expiresAt: raw.expiresAt ? Number(raw.expiresAt) : null,
+    failedAttempts: Number(raw.failedAttempts) || 0,
+    lockedUntil: Number(raw.lockedUntil) || 0,
+    lastUsedAt: raw.lastUsedAt ? String(raw.lastUsedAt) : "",
+    createdAt: String(raw.createdAt || ""),
+    revokedAt: raw.revokedAt ? String(raw.revokedAt) : "",
+  };
+}
+
+function publicView(entry) {
+  if (!entry) return null;
+  const { pinHash, ...safe } = entry;
+  return { ...safe, active: !entry.revokedAt && (!entry.expiresAt || entry.expiresAt > Date.now()) };
+}
+
+function makePin() {
+  return String(randomInt(0, 10000)).padStart(4, "0");
+}
+
+export async function createPin(input) {
+  const businessId = String(input?.businessId || "");
+  const scope = cleanId(input?.scope);
+  if (!businessId || !PIN_SCOPES[scope]) {
+    throw Object.assign(new Error("Choose a valid business and combination."), { status: 400 });
+  }
+  const pin = input?.pin ? String(input.pin) : makePin();
+  if (!/^\d{4}$/.test(pin)) {
+    throw Object.assign(new Error("The access code must be exactly 4 digits."), { status: 400 });
+  }
+  const id = `pin_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+  const days = input?.expiryDays;
+  const parsedDays = days === null ? null : Number(days);
+  const ttlDays =
+    days === null
+      ? null
+      : Number.isFinite(parsedDays) && parsedDays > 0
+        ? Math.min(365, parsedDays)
+        : DEFAULT_TTL_DAYS;
+  const entry = normalize({
+    id,
+    businessId,
+    scope,
+    label: input?.label,
+    pinHash: hashPin(pin),
+    expiresAt: ttlDays === null ? null : Date.now() + ttlDays * 86400000,
+    createdAt: new Date().toISOString(),
+  });
+  await dbSet(`${PREFIX}${id}`, entry);
+  return { entry: publicView(entry), pin };
+}
+
+export async function rotatePin(id, input) {
+  const raw = await dbGet(`${PREFIX}${cleanId(id)}`);
+  if (!raw) throw Object.assign(new Error("Access code not found."), { status: 404 });
+  const pin = input?.pin ? String(input.pin) : makePin();
+  if (!/^\d{4}$/.test(pin)) {
+    throw Object.assign(new Error("The access code must be exactly 4 digits."), { status: 400 });
+  }
+  if (
+    input?.expiryDays !== undefined &&
+    input.expiryDays !== null &&
+    (!Number.isFinite(Number(input.expiryDays)) || Number(input.expiryDays) <= 0)
+  ) {
+    throw Object.assign(new Error("Expiry must be a positive number of days, or null."), { status: 400 });
+  }
+  const next = {
+    ...raw,
+    pinHash: hashPin(pin),
+    failedAttempts: 0,
+    lockedUntil: 0,
+    ...(input?.expiryDays !== undefined
+      ? { expiresAt: input.expiryDays === null ? null : Date.now() + Number(input.expiryDays) * 86400000 }
+      : {}),
+  };
+  await dbSet(`${PREFIX}${raw.id}`, next);
+  return { entry: publicView(normalize(next)), pin };
+}
+
+export async function revokePin(id) {
+  const raw = await dbGet(`${PREFIX}${cleanId(id)}`);
+  if (!raw) throw Object.assign(new Error("Access code not found."), { status: 404 });
+  const next = { ...raw, revokedAt: new Date().toISOString() };
+  await dbSet(`${PREFIX}${raw.id}`, next);
+  return publicView(normalize(next));
+}
+
+export async function listPins(businessId) {
+  const ids = await dbList(PREFIX);
+  const wanted = businessId ? String(businessId) : "";
+  const rows = [];
+  for (const key of ids) {
+    const entry = normalize(await dbGet(key));
+    if (entry && (!wanted || entry.businessId === wanted)) rows.push(publicView(entry));
+  }
+  return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, MAX_PINS);
+}
+
+/** Verify by code id + PIN. Lockout is per code id and IP. */
+export async function checkPin(id, pin, ip = "unknown") {
+  const key = `${PREFIX}${cleanId(id)}`;
+  const raw = normalize(await dbGet(key));
+  if (!raw || raw.revokedAt) return { error: "This access code is not active.", status: 401 };
+  if (raw.expiresAt && raw.expiresAt <= Date.now()) {
+    return { error: "This access code has expired.", status: 401 };
+  }
+  if (raw.lockedUntil > Date.now()) {
+    return { error: "Too many failed attempts. Try again in 15 minutes.", status: 429 };
+  }
+  if (!/^\d{4}$/.test(String(pin || ""))) {
+    return { error: "Enter the 4-digit access code.", status: 400 };
+  }
+  if (!verifyPin(pin, raw.pinHash)) {
+    const failedAttempts = raw.failedAttempts + 1;
+    const lockedUntil = failedAttempts >= 5 ? Date.now() + 15 * 60000 : 0;
+    await dbSet(key, { ...raw, failedAttempts, lockedUntil, lastAttemptIp: String(ip).slice(0, 64) });
+    if (lockedUntil) return { error: "Too many failed attempts. Try again in 15 minutes.", status: 429 };
+    return { error: "Wrong access code.", status: 401 };
+  }
+  await dbSet(key, { ...raw, failedAttempts: 0, lockedUntil: 0, lastUsedAt: new Date().toISOString() });
+  return { entry: raw };
+}

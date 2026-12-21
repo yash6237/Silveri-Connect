@@ -21,6 +21,7 @@ import {
 } from "./events.js";
 import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, savePlans } from "./plans.js";
+import { createPin, rotatePin, revokePin, listPins, checkPin } from "./pins.js";
 import { buildSitemap } from "./sitemap.js";
 import {
   leadMail,
@@ -596,7 +597,12 @@ function ownerPayload(req) {
   const header = req.headers.authorization || "";
   if (!header.startsWith("Bearer ")) return null;
   const payload = verifyToken(header.slice(7));
-  return payload?.role === "owner" ? payload : null;
+  if (payload?.role === "owner") return payload;
+  // A staff PIN session is a restricted owner-console session. Its scope is
+  // enforced below; treating it as a normal owner token is only for the shared
+  // read/write plumbing, never for account or admin operations.
+  if (payload?.role === "client" && payload.sessionKind === "pin") return payload;
+  return null;
 }
 
 function withPlanGrace(business, settings) {
@@ -642,6 +648,57 @@ async function resolveOwnerBusiness(req) {
   return withPlanGrace(doc, await readPlatformSettings());
 }
 
+/** Scope helpers for short-lived staff PIN sessions. Owner tokens never carry
+ *  `sessionKind: "pin"`, so these checks are a no-op for existing clients. */
+function pinScopeOf(req) {
+  const payload = ownerPayload(req);
+  if (payload?.role !== "client" || payload.sessionKind !== "pin") return null;
+  return Array.isArray(payload.scopeProducts) ? payload.scopeProducts : [];
+}
+
+const PIN_PRODUCT_PATHS = [
+  [/^\/review-texts(?:\/|$)/, "review"],
+  [/^\/review-categories(?:\/|$)/, "review"],
+  [/^\/reviews(?:\/|$)/, "review"],
+  [/^\/users(?:\/|$)/, "review"],
+  [/^\/menu(?:\/|$)/, "menu"],
+  [/^\/orders(?:\/|$)/, "menu"],
+  [/^\/queue(?:\/|$)/, "queue"],
+];
+
+const PIN_DENIED_PATHS = [
+  "/change-password",
+  "/forgot",
+  "/reset",
+  "/renew-request",
+  "/switch",
+  "/stores",
+  "/profile",
+];
+
+function pinProductForPath(path) {
+  const hit = PIN_PRODUCT_PATHS.find(([pattern]) => pattern.test(path));
+  return hit ? hit[1] : null;
+}
+
+function pinEventAllowed(event, scope) {
+  const type = String(event?.type || "");
+  if (/^(queue_|booking_|token_)/.test(type)) return scope.includes("queue");
+  if (type === "order" || type.startsWith("order_")) return scope.includes("menu");
+  if (type === "scan" || type === "rate" || type === "select" || type === "push" || type === "private") {
+    return scope.includes("review") || scope.includes("menu");
+  }
+  return true;
+}
+
+function pinActivityAllowed(type, scope) {
+  const value = String(type || "");
+  if (/^queue/.test(value)) return scope.includes("queue");
+  if (/^(menu|order)/.test(value)) return scope.includes("menu");
+  if (/^(review|rating|feedback|scan)/.test(value)) return scope.includes("review");
+  return true;
+}
+
 /**
  * Gate every owner API call behind the same rules as owner login: disabled
  * businesses and expired plans get a clear 403 instead of a half-working
@@ -667,6 +724,24 @@ app.use("/api/owner", async (req, res, next) => {
   if (blocked) {
     res.status(403).json({ error: blocked });
     return;
+  }
+  const pinScope = pinScopeOf(req);
+  if (pinScope) {
+    if (PIN_DENIED_PATHS.some((path) => req.path === path || req.path.startsWith(`${path}/`))) {
+      res.status(403).json({ error: "This access code cannot manage account settings." });
+      return;
+    }
+    const product = pinProductForPath(req.path);
+    if (product && !pinScope.includes(product)) {
+      const label = { review: "QR Review", menu: "Digital Menu", queue: "Waiting Queue" }[product];
+      res.status(403).json({ error: `This access code does not include ${label}.` });
+      return;
+    }
+    if (req.path === "/scans" && !pinScope.some((id) => id === "review" || id === "menu")) {
+      res.status(403).json({ error: "This access code does not include scan insights." });
+      return;
+    }
+    req.pinScope = pinScope;
   }
   req.ownerBusiness = business;
   next();
@@ -721,6 +796,36 @@ const AUTH_RATE_LIMIT = Math.min(
   Math.max(1, Number(process.env.AUTH_RATE_LIMIT) || 30)
 );
 const rateLimit = makeRateLimit(AUTH_RATE_LIMIT);
+
+/** PIN attempts are capped per IP *and* code id, so one tablet cannot burn the
+ *  shared IP allowance for every other code at the same venue. */
+function makeKeyedRateLimit(maxRequests, keyOf, windowMs = 60_000) {
+  const hits = new Map();
+  return function limiter(req, res, next) {
+    const key = keyOf(req);
+    const now = Date.now();
+    const entry = hits.get(key) ?? { count: 0, reset: now + windowMs };
+    if (now > entry.reset) {
+      entry.count = 0;
+      entry.reset = now + windowMs;
+    }
+    entry.count += 1;
+    hits.set(key, entry);
+    if (hits.size > 5000) hits.clear();
+    if (entry.count > maxRequests) {
+      res
+        .set("Retry-After", String(Math.max(1, Math.ceil((entry.reset - now) / 1000))))
+        .status(429)
+        .json({ error: "Too many attempts for this access code. Try again in a minute." });
+      return;
+    }
+    next();
+  };
+}
+const PIN_RATE_LIMIT = Math.max(1, Number(process.env.PIN_RATE_LIMIT) || 20);
+const pinRateLimit = makeKeyedRateLimit(PIN_RATE_LIMIT, (req) =>
+  `${clientIp(req)}:${String(req.body?.id || "").slice(0, 40)}`
+);
 
 /**
  * Analytics writes: generous. A whole cafe can share one public IP (venue wifi),
@@ -1183,8 +1288,11 @@ app.get("/api/owner/activity", async (req, res) => {
   const from = validDay(req.query.from);
   const to = validDay(req.query.to);
   const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 200));
+  const rows = await listBusinessActivity(req.ownerBusiness.id, { from, to, limit });
   res.json({
-    activity: await listBusinessActivity(req.ownerBusiness.id, { from, to, limit }),
+    activity: req.pinScope
+      ? rows.filter((row) => pinActivityAllowed(row.type, req.pinScope))
+      : rows,
   });
 });
 
@@ -2563,6 +2671,75 @@ async function ownerSignIn(email, password) {
   };
 }
 
+/* ------------------------------ Staff PIN login ---------------------------- */
+app.post("/api/admin/pins", requireAdmin, async (req, res) => {
+  try {
+    const result = await createPin(req.body || {});
+    await logActivity({ type: "pin_created", actorId: "admin", actorRole: "admin", businessId: result.entry.businessId, scope: result.entry.scope });
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || "Could not create access code." });
+  }
+});
+
+app.get("/api/admin/pins", requireAdmin, async (req, res) => {
+  res.json({ pins: await listPins(String(req.query.businessId || "")) });
+});
+
+app.put("/api/admin/pins/:id/rotate", requireAdmin, async (req, res) => {
+  try {
+    const result = await rotatePin(req.params.id, req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || "Could not rotate access code." });
+  }
+});
+
+app.post("/api/admin/pins/:id/revoke", requireAdmin, async (req, res) => {
+  try {
+    res.json({ entry: await revokePin(req.params.id) });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || "Could not revoke access code." });
+  }
+});
+
+app.post("/api/client/pin-login", rateLimit, pinRateLimit, async (req, res) => {
+  const id = String(req.body?.id || "").trim();
+  const pin = String(req.body?.pin || "").trim();
+  const result = await checkPin(id, pin, clientIp(req));
+  if (result.error) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+  const entry = result.entry;
+  const business = await getBusiness(entry.businessId);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  const allowed = new Set(business.features || []);
+  const products = entry.products.filter((product) => allowed.has(product));
+  if (!products.length) {
+    res.status(403).json({ error: "This business has not enabled the module for this access code." });
+    return;
+  }
+  const token = signToken({
+    role: "client",
+    sessionKind: "pin",
+    pinId: entry.id,
+    biz: business.id,
+    scopeProducts: products,
+    scope: entry.scope,
+    exp: Date.now() + Number(process.env.PIN_SESSION_MINUTES || 480) * 60000,
+  });
+  res.json({
+    token,
+    businessId: business.id,
+    businessName: business.name,
+    scope: entry.scope,
+    scopeProducts: products,
+  });
+});
 app.post("/api/owner/login", rateLimit, async (req, res) => {
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const password = typeof req.body?.password === "string" ? req.body.password : "";
@@ -2839,16 +3016,22 @@ app.get("/api/owner", async (req, res) => {
   }
 
   const scope = eventScopeFromQuery(req);
-  const events = filterEventsByDate(
+  const allEvents = filterEventsByDate(
     await readEvents(restEventPrefix(business.id)),
     scope.from,
     scope.to
   );
+  const events = req.pinScope
+    ? allEvents.filter((event) => pinEventAllowed(event, req.pinScope))
+    : allEvents;
   const summary = summarize(events);
   const view = withAnalytics(business, summary);
   const hydrated = await hydrateReviews(events.slice(0, 24), 16);
   const entries = await readEventEntries(events, 300);
-  const feedback = mergeFeedback(await readFeedback(business.id, 30), business.feedback);
+  const feedback =
+    req.pinScope && !req.pinScope.includes("review")
+      ? []
+      : mergeFeedback(await readFeedback(business.id, 30), business.feedback);
 
   const { owner: _owner, ownerToken: _ownerToken, ...safe } = view;
   res.json({
