@@ -138,7 +138,6 @@ export function Footer() {
               <li><a href="/about" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">About</a></li>
               <li><a href="/#pricing" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">Pricing</a></li>
               <li><a href="/#faq" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">FAQ</a></li>
-              <li><a href="/#start" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">Book demo</a></li>
               <li><a href="/login" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">Sign in</a></li>
               <li><a href="/signup" className="text-[12.5px] text-silver-500 transition hover:text-silver-200">Create account</a></li>
             </ul>

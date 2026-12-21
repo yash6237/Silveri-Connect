@@ -1,11 +1,10 @@
 import clsx from "clsx";
-import { HelpCircle, House, LayoutGrid, Sparkles, Store } from "lucide-react";
+import { HelpCircle, House, LayoutGrid, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const items = [
   { label: "Home", href: "#top", icon: House, id: "top" },
   { label: "Tools", href: "#products", icon: LayoutGrid, id: "products" },
-  { label: "Book demo", href: "#start", icon: Store, id: "start" },
   { label: "FAQ", href: "#faq", icon: HelpCircle, id: "faq" },
 ];
 

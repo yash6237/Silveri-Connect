@@ -277,7 +277,6 @@ export const stats = [
   { value: "3", label: "Live modules" },
   { value: "1 tap", label: "To rate or join" },
   { value: "100%", label: "Links shareable" },
-  { value: "Demo", label: "Try before you buy" },
 ];
 
 export type JourneyStep = {

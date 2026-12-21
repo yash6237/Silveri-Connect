@@ -34,7 +34,7 @@ const ADDED: Entry[] = [
   },
   {
     title: "Every outlet link previews properly now",
-    body: "Each review, menu, queue and brand page rewrites its own title, description, canonical URL and Open Graph tags, so a QR or a WhatsApp forward shows the outlet's real name and score before the site even opens. Real guest ratings are published as structured data for search engines; sample demo scores are not, and admin and owner consoles are marked noindex. A Share button uses the phone's own share sheet, with copy-link as the fallback. The sitemap at /sitemap.xml is now built from the live store list, so every outlet's link is in it as soon as it is created.",
+    body: "Each review, menu, queue and brand page rewrites its own title, description, canonical URL and Open Graph tags, so a QR or a WhatsApp forward shows the outlet's real name and score before the site even opens. Real guest ratings are published as structured data for search engines, and admin and owner consoles are marked noindex. A Share button uses the phone's own share sheet, with copy-link as the fallback. The sitemap at /sitemap.xml is now built from the live store list, so every outlet's link is in it as soon as it is created.",
   },
   {
     title: "A finder that remembers you",
@@ -46,7 +46,7 @@ const ADDED: Entry[] = [
   },
   {
     title: "One language across the whole site",
-    body: "Every page, demo note, 404 screen and confirm dialog now reads in English. Mixed Hindi-English copy was fine while the product was being built, but a business owner in another state should never have to guess what a button means.",
+    body: "Every page, 404 screen and confirm dialog now reads in English. Mixed Hindi-English copy was fine while the product was being built, but a business owner in another state should never have to guess what a button means.",
   },
   {
     title: "Search a brand, then pick the outlet",
@@ -59,10 +59,6 @@ const ADDED: Entry[] = [
   {
     title: "Rank by best rated or most reviewed",
     body: "Both the brand page and the search results sort by best rated, most reviewed or nearest (when location is allowed). Unrated outlets sit at the bottom of a rating sort rather than pretending to be zero, so a single 5★ never outranks fifty 4.8★ visits.",
-  },
-  {
-    title: "Demo outlets say Demo on the badge",
-    body: "The example chain carries a sample score so you can see how a ranked list looks, and that badge is tagged Demo — it is never presented as guest opinion. The first real star a guest leaves replaces the sample completely, and the demo score then disappears on its own.",
   },
   {
     title: "One brand, many stores",
@@ -109,10 +105,6 @@ const ADDED: Entry[] = [
     body: "Admin gets every business, analytics events, entries, the review-text editor and a QR for each purpose. Owners get a scoped dashboard after email and password login — overview, texts, menu and queue. Tokens are signed and public writes are rate limited.",
   },
   {
-    title: "A demo business that saves nothing",
-    body: "silveri-demo is built in. It runs the real review, menu and queue flows, but events and feedback are thrown away. So you or anyone else can try the whole thing without leaving test data behind.",
-  },
-  {
     title: "A health endpoint and our own deploy script",
     body: "/api/health answers with a bare ok flag now; the full picture — storage, admin, AI, OTP mode and channels — lives behind admin login at /api/admin/health. scripts/deploy.mjs tries a production deploy first, then falls back to a draft and promotes it, so the site still updates when credits run out.",
   },
@@ -122,10 +114,6 @@ const REMOVED: Entry[] = [
   {
     title: "The old hash links are gone, but nothing broke",
     body: "New routes are /admin, /owner/login, /review/<slug>, /menu/<slug> and /queue/<slug>. The old #admin, #rest/<id>, #menu/<id> and #queue/<id> links still resolve, because those QRs are already printed — breaking them would be a bad trade.",
-  },
-  {
-    title: "The website's old demo QR link is replaced",
-    body: "The QR studio used to generate #review?b=Silveri+Demo..., the legacy preview with no 1–2★ popup at all. That QR now points at /review/silveri-demo?qr=demo. Old demo links that people already scanned redirect themselves to the same page.",
   },
   {
     title: "3★ is no longer treated as a low rating",
@@ -155,12 +143,8 @@ const CHANGED: Entry[] = [
     body: "Netlify's production deploy credits ran out. So deploy.mjs now tries a production deploy, and on failure creates a draft and promotes it. The site stays live, the pipeline is just different.",
   },
   {
-    title: "Demo page preview params",
-    body: "/review/silveri-demo?b=<name>&g=<google-link> lets anyone preview the demo with their own business name and Google link. The page says \"Demo preview · nothing is saved\" so nobody gets confused.",
-  },
-  {
     title: "Smaller fixes",
-    body: "The redirect for old demo QRs, a cache-buster on the QR (?qr=demo), no-store for in-app browsers on mobile, and the {ok:true,demo:true} response for demo events and feedback — all landed in this cycle.",
+    body: "No-store for in-app browsers on mobile and the lightweight response for discarded events and feedback — all landed in this cycle.",
   },
 ];
 

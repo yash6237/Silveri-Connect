@@ -53,7 +53,7 @@ export function RatingBreakdown({
           </div>
           <p className="mt-1 text-[10.5px] leading-relaxed text-silver-500">
             {count} rating{count === 1 ? "" : "s"}
-            {demo ? " · sample score for this demo outlet" : " from guests on Silveri"}
+            {demo ? " · sample score" : " from guests on Silveri"}
           </p>
         </div>
       </div>

@@ -514,14 +514,6 @@ export function OwnerPage({ token }: { token: string }) {
         </button>
       }
     >
-      {["silveri-demo", "demo-salon", "demo-shop"].includes(restaurant.slug) ? (
-        <div className="mb-4 rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] p-3">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">Demo mode (for showing clients)</p>
-          <p className="mt-1 text-[12px] leading-relaxed text-silver-300">
-            This is sample data — changes are not saved here. To show an owner: add or edit an item in <span className="text-white">Digital Menu</span>, press Next/Done in <span className="text-white">Waiting Queue</span>, and change a text in <span className="text-white">Reviews</span>. Each section has its own copy/open link card.
-          </p>
-        </div>
-      ) : null}
       {stores.length > 1 ? (
       <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">

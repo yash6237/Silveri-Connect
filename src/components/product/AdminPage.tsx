@@ -1322,7 +1322,7 @@ function AdminConsole() {
   /* ----------------------------- Login screen ---------------------------- */
   if (!token) {
     return (
-      <ProductShell maxWidth="max-w-md" label="Console" showDemo={false}>
+      <ProductShell maxWidth="max-w-md" label="Console">
         <div className="mx-auto mt-8 w-full max-w-sm">
           <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
             <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
@@ -3700,7 +3700,7 @@ function AdminConsole() {
             </h2>
             <ul className="mt-3 space-y-2 text-[12px] text-silver-300">
               <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">
-                Rotate the admin password from the default demo value before the first real client.
+                Rotate the default admin password before the first real client.
                 Admin sessions are bearer tokens stored in the browser.
               </li>
               <li className="rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5">

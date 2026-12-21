@@ -17,7 +17,6 @@ export type AppRoute =
   | { name: "brand"; brandId: string; purpose: "review" | "menu" | "queue"; storeCode: string }
   | { name: "customer"; id: string }
   | { name: "changelog" }
-  | { name: "demo" }
   | { name: "find"; query: string; sort: string }
   | { name: "about" }
   | { name: "industries" }
@@ -150,7 +149,6 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
   if (first === "c" && second) return { name: "customer", id: second };
 
   if (first === "changelog") return { name: "changelog" };
-  if (first === "demo") return { name: "demo" };
   // REMOVED per client 13-Dec: /find and /search hidden. Keep landing redirect.
   if (first === "find" || first === "search") {
     return {

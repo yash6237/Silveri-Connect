@@ -397,7 +397,7 @@ export function PublicReviewPage({
             </div>
             <p className="truncate text-[11.5px] text-silver-500">
               {preview?.name
-                ? "Demo preview · nothing is saved"
+                ? "Preview · nothing is saved"
                 : data.restaurant.address || "Share your experience"}
             </p>
           </div>

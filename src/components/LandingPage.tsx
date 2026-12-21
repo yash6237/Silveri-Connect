@@ -16,8 +16,6 @@ import { FAQ } from "./FAQ";
 import { StartCTA } from "./StartCTA";
 import { Footer } from "./Footer";
 import { MobileNav } from "./MobileNav";
-import { ReviewStudio } from "./ReviewStudio";
-import { DemoShowcase } from "./DemoShowcase";
 
 function ScrollProgress() {
   const { scrollYProgress } = useScroll();
@@ -66,9 +64,6 @@ export function LandingPage() {
         <Pricing />
         <AboutStrip />
         <FAQ />
-        {SHOW_LEGACY_MARKETING_SECTIONS ? <DemoShowcase /> : null}
-        {/* REMOVED per client 13-Dec: extra review studio section hidden. */}
-        {SHOW_LEGACY_MARKETING_SECTIONS ? <ReviewStudio /> : null}
         <StartCTA />
       </main>
 

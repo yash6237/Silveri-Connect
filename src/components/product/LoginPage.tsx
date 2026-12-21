@@ -101,7 +101,7 @@ export function LoginPage() {
   };
 
   return (
-    <ProductShell maxWidth="max-w-md" label="Sign in" showDemo={false}>
+    <ProductShell maxWidth="max-w-md" label="Sign in">
       <div className="mx-auto mt-8 w-full max-w-sm">
         <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-7">
           <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">

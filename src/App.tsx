@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { parseRoute } from "./lib/routes";
-import { parseReviewConfig } from "./lib/review";
 
 /* Route-level code splitting: a guest scanning a QR gets the review, menu or
  * queue chunk plus React, not the landing page and its 3D orb. */
@@ -10,9 +9,6 @@ const ReviewPage = lazy(() =>
 );
 const ChangelogPage = lazy(() =>
   import("./components/ChangelogPage").then((module) => ({ default: module.ChangelogPage }))
-);
-const DemoHubPage = lazy(() =>
-  import("./components/DemoHubPage").then((module) => ({ default: module.DemoHubPage }))
 );
 const PlaceholderPage = lazy(() =>
   import("./components/PlaceholderPage").then((module) => ({ default: module.PlaceholderPage }))
@@ -82,18 +78,7 @@ const CustomerPage = lazy(() =>
   import("./components/product/CustomerPage").then((module) => ({ default: module.CustomerPage }))
 );
 
-/** Old printed/demo QRs point at #review?b=Silveri+Demo…; send them to the real
- * demo page so they get the current flow (and the 1-2 star popup). */
-function LegacyDemoRedirect() {
-  useEffect(() => {
-    window.location.replace("/review/silveri-demo?qr=demo");
-  }, []);
-  return (
-    <div className="grid min-h-screen place-items-center bg-ink-950 px-4 text-center text-[13px] text-silver-400">
-      Opening the demo…
-    </div>
-  );
-}
+/** Legacy hash links from older printed QR codes still resolve to the review flow. */
 
 function RouteLoading() {
   return (
@@ -131,12 +116,7 @@ export default function App() {
   let page: ReactNode;
 
   if (route.name === "legacy-review") {
-    const legacyConfig = parseReviewConfig(location.hash);
-    page = /silveri\s*demo/i.test(legacyConfig.business) ? (
-      <LegacyDemoRedirect />
-    ) : (
-      <ReviewPage initialHash={location.hash} />
-    );
+    page = <ReviewPage initialHash={location.hash} />;
   } else if (route.name === "admin") {
     page = <AdminPage />;
   } else if (route.name === "owner-login") {
@@ -189,8 +169,6 @@ export default function App() {
     page = <CustomerPage id={route.id} />;
   } else if (route.name === "changelog") {
     page = <ChangelogPage />;
-  } else if (route.name === "demo") {
-    page = <DemoHubPage />;
   // REMOVED per client 13-Dec: /find and /search hidden. Keep landing redirect.
   } else if (route.name === "find") {
     page = <LandingPage />;
@@ -221,7 +199,7 @@ export default function App() {
           { title: "What you get today", text: "A clean QR review flow, digital menu, waiting list, and owner dashboard with feedback insights." },
           { title: "What’s next", text: "We are improving the product step by step based on real business needs." },
         ]}
-        ctaLabel="Book demo"
+        ctaLabel="Get started"
         ctaHref="/#start"
         note="Full About page content is being prepared."
       />

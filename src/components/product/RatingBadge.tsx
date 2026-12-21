@@ -49,7 +49,7 @@ export function RatingBadge({
       )}
       title={
         demo
-          ? `${avg} out of 5 — sample score for this demo outlet, not guest reviews`
+          ? `${avg} out of 5 — sample score, not guest reviews`
           : `${avg} out of 5 from ${count} review${count === 1 ? "" : "s"} on Silveri`
       }
     >
@@ -62,7 +62,7 @@ export function RatingBadge({
       <span className="font-semibold text-amber-300/70">({count})</span>
       {demo ? (
         <span className="rounded bg-amber-400/20 px-1 text-[8.5px] font-bold uppercase tracking-[0.08em] text-amber-200">
-          Demo
+          Sample
         </span>
       ) : null}
     </span>

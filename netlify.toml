@@ -95,11 +95,6 @@
   status = 200
 
 [[redirects]]
-  from = "/demo"
-  to = "/index.html"
-  status = 200
-
-[[redirects]]
   from = "/find"
   to = "/index.html"
   status = 200
@@ -270,11 +265,6 @@
 
 [[headers]]
   for = "/industries"
-  [headers.values]
-    Cache-Control = "no-store, max-age=0"
-
-[[headers]]
-  for = "/demo"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
 

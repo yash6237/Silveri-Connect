@@ -364,12 +364,6 @@ export function PublicQueuePage({ slug }: { slug: string }) {
             />
           </div>
 
-          {slug === "silveri-demo" ? (
-            <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">
-              Demo queue · sample tokens. The code appears on screen and no SMS is sent.
-            </p>
-          ) : null}
-
           <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3 text-center">
@@ -562,12 +556,6 @@ export function PublicQueuePage({ slug }: { slug: string }) {
         </div>
 
         <StoreIdentity store={business} purpose="queue" label={business.name} />
-
-        {slug === "silveri-demo" ? (
-          <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">
-            Demo queue · this token is not real. Nothing is saved.
-          </p>
-        ) : null}
 
         <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           {done ? (

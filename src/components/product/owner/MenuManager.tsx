@@ -216,8 +216,8 @@ export function MenuManager({ credential }: { credential: string }) {
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3">
-        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Demo tip — menu kaise dale</p>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) Pick a category below (for example, Indian) or type your own and press Add. 2) Open the category and use “Add item” to enter a name, price and photo. 3) Press “Save menu”. The same menu appears on the customer's phone. (Saves are not permanent in a demo account.)</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Tip â€” how to add a menu</p>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) Pick a category below (for example, Indian) or type your own and press Add. 2) Open the category and use “Add item” to enter a name, price and photo. 3) Press “Save menu”. The same menu appears on the customer's phone. (Saves in sample accounts are not permanent.)</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11.5px] text-silver-500">

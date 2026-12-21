@@ -56,11 +56,10 @@ export async function buildSitemap() {
   const entries = [
     urlEntry(`${site}/`, { priority: 1.0, changefreq: "monthly" }),
     urlEntry(`${site}/find`, { priority: 0.9 }),
-    urlEntry(`${site}/demo`, { priority: 0.8, changefreq: "monthly" }),
     urlEntry(`${site}/changelog`, { priority: 0.5, changefreq: "weekly" }),
   ];
 
-  const seen = new Set(["/", "/find", "/demo", "/changelog"]);
+  const seen = new Set(["/", "/find", "/changelog"]);
   const brands = new Set();
 
   for (const doc of businesses) {

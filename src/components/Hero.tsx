@@ -129,11 +129,11 @@ export function Hero() {
 
               <div className="absolute left-1 top-6 hidden rounded-xl border border-white/10 bg-ink-800/80 px-3 py-2 shadow-glow backdrop-blur sm:block">
                 <div className="text-[10px] uppercase tracking-widest text-silver-500">
-                  Try it now
+                  Live tools
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-sm font-semibold text-white">
                   <BadgeCheck className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                  Demo store
+                  Ready for your store
                 </div>
               </div>
 

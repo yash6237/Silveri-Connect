@@ -298,12 +298,6 @@ export function PublicMenuPage({ slug }: { slug: string }) {
             </div>
           ) : null}
 
-          {slug === "silveri-demo" ? (
-            <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-[10.5px] font-semibold leading-relaxed text-amber-200">
-              Demo menu · sample items. Ordering is off; nothing here is saved.
-            </p>
-          ) : null}
-
           {sections.total === 0 ? (
             <p className="mt-6 rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-5 text-center text-[12.5px] text-silver-400">
               The menu is being updated. Please ask the staff for today&apos;s items.
