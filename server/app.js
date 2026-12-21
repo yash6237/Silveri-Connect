@@ -664,6 +664,7 @@ const PIN_PRODUCT_PATHS = [
   [/^\/menu(?:\/|$)/, "menu"],
   [/^\/orders(?:\/|$)/, "menu"],
   [/^\/queue(?:\/|$)/, "queue"],
+  [/^\/reward(?:\/|$)/, "rewards"],
 ];
 
 const PIN_DENIED_PATHS = [
@@ -733,7 +734,7 @@ app.use("/api/owner", async (req, res, next) => {
     }
     const product = pinProductForPath(req.path);
     if (product && !pinScope.includes(product)) {
-      const label = { review: "QR Review", menu: "Digital Menu", queue: "Waiting Queue" }[product];
+      const label = { review: "QR Review", menu: "Digital Menu", queue: "Waiting Queue", rewards: "Digital Reward" }[product];
       res.status(403).json({ error: `This access code does not include ${label}.` });
       return;
     }
@@ -1629,7 +1630,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     category: parsed.data.category || type,
     services: parsed.data.services ?? [],
     status: parsed.data.status || "active",
-    features: cataloguePlan?.features || ["review", "menu", "queue"].filter((key) => modules[key]),
+    features: cataloguePlan?.features || ["review", "menu", "queue", "rewards"].filter((key) => modules[key]),
     subscription: {
       plan,
       planLabel: cataloguePlan?.label || "",
@@ -6401,6 +6402,657 @@ app.post("/api/lead", rateLimit, async (req, res) => {
   }
 
   res.status(201).json({ ok: true, id: lead.id, message: "Lead received." });
+});
+
+/* ------------------------------------------------------------------ */
+/* Phase G: Digital Reward — points only, OTP + one-time signed QR       */
+/* ------------------------------------------------------------------ */
+
+const REWARD_CLAIM_PREFIX = "rewardclaim/";
+const REWARD_CUSTOMER_CLAIM_PREFIX = "rewardcustclaim/";
+const REWARD_QR_PREFIX = "rewardqr/";
+const REWARD_USE_PREFIX = "rewarduse/";
+const REWARD_IDEM_PREFIX = "rewardidem/";
+const REWARD_CREDIT_PREFIX = "rewardcredit/";
+const REWARD_AUDIT_PREFIX = "rewardaudit/";
+const REWARD_VERIFY_PREFIX = "rewardverify/";
+
+/** Exactly the same feature map the client console and guest access API use. */
+function rewardEnabled(business) {
+  const features = Array.isArray(business?.features) ? business.features : [];
+  if (features.length > 0) return features.includes("rewards");
+  return Boolean(business?.modules?.rewards);
+}
+
+function rewardPointsFor(business) {
+  const custom = Number(business?.reward?.pointsPerClaim);
+  if (Number.isFinite(custom) && custom > 0) return Math.min(10000, Math.floor(custom));
+  const configured = Number(process.env.REWARD_POINTS_DEFAULT);
+  return Number.isFinite(configured) && configured > 0
+    ? Math.min(10000, Math.floor(configured))
+    : 10;
+}
+
+function rewardPublicUnavailable(res, business) {
+  if (sendPublicUnavailable(res, business)) return true;
+  if (!rewardEnabled(business)) {
+    res.status(403).json({ error: "This business does not have Digital Reward." });
+    return true;
+  }
+  return false;
+}
+
+function rewardOwnerUnavailable(req, res, business) {
+  if (!rewardEnabled(business)) {
+    res.status(403).json({ error: "This business does not have Digital Reward." });
+    return true;
+  }
+  const scope = pinScopeOf(req);
+  if (scope && !scope.includes("rewards")) {
+    res.status(403).json({ error: "This access code does not include Digital Reward." });
+    return true;
+  }
+  return false;
+}
+
+function rewardClaimKey(businessId, claimId) {
+  return `${REWARD_CLAIM_PREFIX}${businessId}/${claimId}`;
+}
+function rewardCreditKey(customerId, claimId) {
+  // One append-only key per decided claim. Summing these avoids a shared
+  // read-modify-write balance, which could double-credit under concurrent
+  // approvals or eventually-consistent blob storage.
+  return `${REWARD_CREDIT_PREFIX}${customerId}/${claimId}`;
+}
+function rewardUseKey(businessId, useId, mobileHash) {
+  return `${REWARD_USE_PREFIX}${businessId}/${useId}/${mobileHash}`;
+}
+function rewardDay(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : queueToday();
+}
+
+/** No plaintext mobile, hash or internal key ever leaves the API. */
+function rewardPublicClaimView(claim) {
+  return {
+    id: claim.id,
+    businessId: claim.businessId,
+    customerId: claim.customerId,
+    mobileMasked: claim.mobileMasked || "••••",
+    qrId: claim.qrId || "",
+    qrScanId: claim.qrScanId || "",
+    source: claim.source || "take-reward",
+    points: Number(claim.points) || 0,
+    status: claim.status,
+    requestedAt: claim.requestedAt || "",
+    decidedAt: claim.decidedAt || "",
+    decidedByStaffId: claim.decidedByStaffId || "",
+    decisionReason: claim.decisionReason || "",
+  };
+}
+
+function rewardOwnerClaimView(claim) {
+  return {
+    ...rewardPublicClaimView(claim),
+    otpVerificationId: claim.otpVerificationId || "",
+    idempotencyKey: claim.idempotencyKey || "",
+    pointsCredited: Boolean(claim.pointsCredited),
+    createdAt: claim.createdAt || claim.requestedAt || "",
+  };
+}
+
+async function rewardWalletFor(businessId, customerId) {
+  let points = 0;
+  for (const key of await dbList(`${REWARD_CREDIT_PREFIX}${customerId}/`)) {
+    // eslint-disable-next-line no-await-in-loop
+    const credit = await dbGet(key);
+    if (credit && (!businessId || credit.businessId === businessId)) {
+      points += Number(credit.points) || 0;
+    }
+  }
+  const keys = await dbList(`${REWARD_CUSTOMER_CLAIM_PREFIX}${customerId}/`);
+  const claims = [];
+  for (const key of keys) {
+    // eslint-disable-next-line no-await-in-loop
+    const ref = await dbGet(key);
+    if (!ref || (businessId && ref.businessId !== businessId)) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const claim = await dbGet(rewardClaimKey(ref.businessId, ref.claimId));
+    if (claim) claims.push(claim);
+  }
+  claims.sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)));
+  const counts = { pending: 0, approved: 0, rejected: 0 };
+  for (const claim of claims) {
+    if (claim.status === "pending_approval") counts.pending += 1;
+    else if (claim.status === "approved") counts.approved += 1;
+    else if (claim.status === "rejected") counts.rejected += 1;
+  }
+  return {
+    businessId,
+    customerId,
+    points,
+    ...counts,
+    claims: claims.map(rewardPublicClaimView),
+  };
+}
+
+async function auditRewardChange(businessId, claim, action, actor, reason, role = "owner") {
+  const now = Date.now();
+  const key = `${REWARD_AUDIT_PREFIX}${businessId}/${claim.id}/${String(now).padStart(15, "0")}~${randomBytes(3).toString("hex")}`;
+  const row = {
+    id: key.split("/").pop(),
+    businessId,
+    claimId: claim.id,
+    actorId: String(actor || "owner"),
+    actorRole: role,
+    action,
+    reason: String(reason || "").slice(0, 160),
+    points: Number(claim.points) || 0,
+    status: claim.status,
+    createdAt: new Date(now).toISOString(),
+  };
+  await dbSet(key, row);
+  await logActivity({
+    type: `reward_${action}`,
+    businessId,
+    actorId: row.actorId,
+    actorRole: role,
+    message: `Reward claim ${claim.id} ${action}`,
+    meta: { claimId: claim.id, points: row.points },
+  });
+}
+
+function parseRewardQr(token, businessId) {
+  const value = String(token || "").trim();
+  const [payload, signature = ""] = value.split(".");
+  if (!payload || !signature) return null;
+  let data = null;
+  try {
+    data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (!data || data.b !== businessId || !data.q) return null;
+  const expected = createHmac("sha256", AUTH_SECRET)
+    .update(`${data.b}:${data.q}:${data.c || ""}`)
+    .digest("base64url");
+  const left = Buffer.from(expected);
+  const right = Buffer.from(signature);
+  if (left.length !== right.length || !timingSafeEqual(left, right)) return null;
+  return { qrId: String(data.q).slice(0, 80), campaignId: String(data.c || "").slice(0, 80), signature };
+}
+
+/* ------------------------------- Public ------------------------------- */
+
+// Registered before `/:slug` so a wallet request is never read as a store slug.
+app.get("/api/public/reward/me", async (req, res) => {
+  const payload = rewardCustomer(req, res);
+  if (!payload) return;
+  const record = await dbGet(`${CUSTOMER_AUTH_PREFIX}${payload.customerId}`);
+  if (!record || record.mobileHash !== payload.mobileHash) {
+    res.status(401).json({ error: "Customer sign-in required." });
+    return;
+  }
+  const businessId = String(req.query.businessId || req.query.b || "").trim().slice(0, 80);
+  if (businessId) {
+    const business = await getBusiness(businessId);
+    if (!business || rewardPublicUnavailable(res, business)) return;
+  }
+  const wallet = await rewardWalletFor(businessId, payload.customerId);
+  res.json({ ...wallet, mobileMasked: record.mobileMasked });
+});
+
+app.get("/api/public/reward/:slug", async (req, res) => {
+  const business = await resolvePublicBusiness(req);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  if (rewardPublicUnavailable(res, business)) return;
+  const qrToken = String(req.query.q || "").trim();
+  const parsed = qrToken ? parseRewardQr(qrToken, business.id) : null;
+  res.json({
+    restaurant: publicBusinessView(business),
+    enabled: true,
+    loginRequired: otpRequired(),
+    otp: { required: otpRequired(), mode: queueOtpMode() },
+    points: rewardPointsFor(business),
+    qr: parsed
+      ? { qrId: parsed.qrId, campaignId: parsed.campaignId, valid: true }
+      : qrToken
+        ? { valid: false }
+        : null,
+  });
+});
+
+app.post("/api/public/reward/otp", otpLimit, async (req, res) => {
+  const parsed = customerPhoneSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please enter a valid mobile number." });
+    return;
+  }
+  const phone = queuePhone(parsed.data.phone);
+  if (phone.length < 10) {
+    res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+    return;
+  }
+  const businessId = String(req.body?.businessId || req.body?.b || "").trim().slice(0, 80);
+  if (businessId) {
+    const business = await getBusiness(businessId);
+    if (!business || rewardPublicUnavailable(res, business)) return;
+  }
+  const mode = queueOtpMode();
+  if (mode === "off") {
+    res.json({ required: false, mode });
+    return;
+  }
+  const business = businessId ? await getBusiness(businessId) : null;
+  const key = otpStoreKey("reward", phone);
+  const existing = await dbGet(key);
+  if (existing && Date.now() - Number(existing.sentAt || 0) < OTP_COOLDOWN_MS) {
+    const wait = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - Number(existing.sentAt || 0))) / 1000);
+    res.status(429).json({ error: `Please wait ${wait}s before requesting another code.` });
+    return;
+  }
+  const code = String(randomInt(100000, 1000000));
+  const record = {
+    id: `otp_${randomBytes(4).toString("hex")}`,
+    hash: otpCodeHash("reward", phone, code),
+    expiresAt: Date.now() + OTP_TTL_MS,
+    attempts: 0,
+    sentAt: Date.now(),
+    channel: mode === "dev" ? "dev" : "pending",
+  };
+  if (mode === "dev") {
+    await dbSet(key, record);
+    res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
+    return;
+  }
+  const delivery = await deliverOtp(phone, code, business?.name || "Silveri", "reward");
+  if (!delivery.sent) {
+    res.status(502).json({ error: "We could not send the code right now. Please try again." });
+    return;
+  }
+  await dbSet(key, { ...record, channel: delivery.channel });
+  res.json({ required: true, mode, channel: delivery.channel });
+});
+
+app.post("/api/public/reward/verify", otpLimit, async (req, res) => {
+  const parsed = customerPhoneSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please enter a valid mobile number." });
+    return;
+  }
+  const mode = queueOtpMode();
+  const phone = queuePhone(parsed.data.phone);
+  // With OTP disabled the phone itself is the sign-in, but it still issues the
+  // same one-time verification id so the claim rules stay identical.
+  const checked =
+    mode === "off" ? { ok: true } : await verifyQueueOtp("reward", phone, String(req.body?.code || ""));
+  if (!checked.ok) {
+    res.status(401).json({ error: checked.error });
+    return;
+  }
+  const businessId = String(req.body?.businessId || req.body?.b || "").trim().slice(0, 80);
+  const record = await findOrCreateCustomer(phone, req.body?.name, businessId);
+  const otpVerificationId = `rverify_${randomBytes(6).toString("hex")}`;
+  await dbSet(`${REWARD_VERIFY_PREFIX}${otpVerificationId}`, {
+    id: otpVerificationId,
+    customerId: record.id,
+    mobileHash: record.mobileHash,
+    businessId: record.lastBusinessId,
+    used: false,
+    createdAt: new Date().toISOString(),
+  });
+  const token = signToken({
+    role: "customer",
+    sessionKind: "customer",
+    customerId: record.id,
+    mobileHash: record.mobileHash,
+    businessId: record.lastBusinessId,
+    exp: Date.now() + CUSTOMER_TOKEN_TTL_MS,
+  });
+  res.json({
+    token,
+    customerId: record.id,
+    name: record.name,
+    mobileMasked: record.mobileMasked,
+    businessId: record.lastBusinessId,
+    otpVerificationId,
+  });
+});
+
+function rewardCustomer(req, res) {
+  const payload = customerPayload(req);
+  if (!payload) {
+    res.status(401).json({ error: "Customer sign-in required." });
+    return null;
+  }
+  return payload;
+}
+
+app.post("/api/public/reward/claim", otpLimit, async (req, res) => {
+  const payload = rewardCustomer(req, res);
+  if (!payload) return;
+  const record = await dbGet(`${CUSTOMER_AUTH_PREFIX}${payload.customerId}`);
+  if (!record || record.mobileHash !== payload.mobileHash) {
+    res.status(401).json({ error: "Customer sign-in required." });
+    return;
+  }
+  const businessId = String(req.body?.businessId || req.body?.b || payload.businessId || "")
+    .trim()
+    .slice(0, 80);
+  const business = businessId ? await getBusiness(businessId) : null;
+  if (!business || rewardPublicUnavailable(res, business)) return;
+
+  // A replay of the same claim must return the original result even if the
+  // one-time OTP verification or QR limit has moved on since the first call.
+  const earlyIdem = String(req.body?.idempotencyKey || "").trim().slice(0, 120);
+  if (earlyIdem) {
+    const idemDoc = await dbGet(`${REWARD_IDEM_PREFIX}${business.id}/${earlyIdem}`);
+    if (idemDoc) {
+      const existing = await dbGet(rewardClaimKey(business.id, idemDoc.claimId));
+      if (existing && existing.customerId === payload.customerId) {
+        res.json({ claim: rewardPublicClaimView(existing), idempotent: true, points: 0 });
+        return;
+      }
+      res.status(409).json({ error: "That claim request was already used." });
+      return;
+    }
+  }
+
+  const source = ["qr", "take-reward", "manual"].includes(req.body?.source)
+    ? req.body.source
+    : "take-reward";
+  const qrToken = String(req.body?.qr || "").trim();
+  let qrId = "";
+  let campaignId = "";
+  if (qrToken) {
+    const parsed = parseRewardQr(qrToken, business.id);
+    if (!parsed) {
+      res.status(400).json({ error: "This reward QR is not valid." });
+      return;
+    }
+    const qr = await dbGet(`${REWARD_QR_PREFIX}${business.id}/${parsed.qrId}`);
+    if (!qr || qr.active === false || qr.signature !== parsed.signature) {
+      res.status(400).json({ error: "This reward QR is not active." });
+      return;
+    }
+    const uses = await dbList(`${REWARD_USE_PREFIX}${business.id}/${parsed.qrId}/`);
+    if (Number(qr.maxClaims) > 0 && uses.length >= Number(qr.maxClaims)) {
+      res.status(409).json({ error: "This reward QR has reached its claim limit." });
+      return;
+    }
+    qrId = parsed.qrId;
+    campaignId = parsed.campaignId;
+  } else if (source === "qr") {
+    res.status(400).json({ error: "Scan a reward QR first." });
+    return;
+  }
+
+  const verificationId = String(req.body?.otpVerificationId || "").trim().slice(0, 80);
+  const verification = verificationId ? await dbGet(`${REWARD_VERIFY_PREFIX}${verificationId}`) : null;
+  if (
+    !verification ||
+    verification.customerId !== payload.customerId ||
+    verification.mobileHash !== payload.mobileHash ||
+    verification.businessId !== business.id ||
+    verification.used
+  ) {
+    res.status(409).json({ error: "Verify your mobile number before claiming again." });
+    return;
+  }
+
+  const day = queueToday();
+  const useId = qrId || `take-${day}`;
+  const useKey = rewardUseKey(business.id, useId, record.mobileHash);
+  if (await dbGet(useKey)) {
+    res.status(409).json({ error: "You have already claimed this reward." });
+    return;
+  }
+  const defaultIdem = createHash("sha256")
+    .update(`${business.id}:${useId}:${record.mobileHash}:${day}`)
+    .digest("hex")
+    .slice(0, 32);
+  const idemKey = String(req.body?.idempotencyKey || "").trim().slice(0, 120) || defaultIdem;
+  const idemDoc = await dbGet(`${REWARD_IDEM_PREFIX}${business.id}/${idemKey}`);
+  if (idemDoc) {
+    const existing = await dbGet(rewardClaimKey(business.id, idemDoc.claimId));
+    if (existing && existing.customerId === payload.customerId) {
+      res.json({ claim: rewardPublicClaimView(existing), idempotent: true, points: 0 });
+      return;
+    }
+    res.status(409).json({ error: "That claim request was already used." });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const claimId = `claim_${randomBytes(8).toString("hex")}`;
+  const claim = {
+    id: claimId,
+    businessId: business.id,
+    customerId: payload.customerId,
+    mobileHash: record.mobileHash,
+    mobileMasked: record.mobileMasked,
+    qrId,
+    qrScanId: qrToken ? `${qrId}:${record.mobileHash}` : "",
+    campaignId,
+    source,
+    points: rewardPointsFor(business),
+    status: "pending_approval",
+    requestedAt: now,
+    createdAt: now,
+    decidedAt: "",
+    decidedByStaffId: "",
+    decisionReason: "",
+    otpVerificationId: verificationId,
+    idempotencyKey: idemKey,
+    pointsCredited: false,
+  };
+  await dbSet(useKey, {
+    id: `use_${randomBytes(6).toString("hex")}`,
+    qrId: useId,
+    businessId: business.id,
+    mobileHash: record.mobileHash,
+    claimId,
+    usedAt: now,
+    status: "reserved",
+  });
+  await dbSet(rewardClaimKey(business.id, claimId), claim);
+  await dbSet(`${REWARD_CUSTOMER_CLAIM_PREFIX}${payload.customerId}/${claimId}`, {
+    businessId: business.id,
+    claimId,
+  });
+  await dbSet(`${REWARD_IDEM_PREFIX}${business.id}/${idemKey}`, {
+    claimId,
+    customerId: payload.customerId,
+    createdAt: now,
+  });
+  await dbSet(`${REWARD_VERIFY_PREFIX}${verificationId}`, { ...verification, used: true, claimId });
+  await auditRewardChange(business.id, claim, "submitted", "customer", "", "customer");
+  res.status(201).json({ claim: rewardPublicClaimView(claim), idempotent: false, points: 0 });
+});
+
+/* -------------------------------- Owner ------------------------------- */
+
+app.post("/api/owner/reward/qr", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business || rewardOwnerUnavailable(req, res, business)) return;
+  const campaignId = String(req.body?.campaignId || "").trim().slice(0, 80);
+  const parsedMax = Number(req.body?.maxClaims);
+  const maxClaims = Number.isFinite(parsedMax) && parsedMax > 0 ? Math.min(100000, Math.floor(parsedMax)) : 0;
+  const qrId = `qr_${randomBytes(8).toString("hex")}`;
+  const signature = createHmac("sha256", AUTH_SECRET)
+    .update(`${business.id}:${qrId}:${campaignId}`)
+    .digest("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({ b: business.id, q: qrId, c: campaignId })
+  ).toString("base64url");
+  const token = `${payload}.${signature}`;
+  await dbSet(`${REWARD_QR_PREFIX}${business.id}/${qrId}`, {
+    id: qrId,
+    businessId: business.id,
+    campaignId,
+    signature,
+    active: true,
+    maxClaims,
+    createdAt: new Date().toISOString(),
+  });
+  await logActivity({
+    type: "reward_qr_created",
+    businessId: business.id,
+    actorId: business.owner?.email || "owner",
+    actorRole: pinScopeOf(req) ? "client" : "owner",
+    message: `Reward QR created: ${qrId}`,
+    meta: { qrId, campaignId, maxClaims },
+  });
+  res.status(201).json({
+    qrId,
+    signature,
+    token,
+    campaignId,
+    maxClaims: maxClaims || null,
+    active: true,
+    url: `/reward/${encodeURIComponent(business.slug)}?q=${encodeURIComponent(token)}`,
+  });
+});
+
+app.get("/api/owner/reward/claims", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business || rewardOwnerUnavailable(req, res, business)) return;
+  const status = String(req.query.status || "").trim();
+  const rows = [];
+  for (const key of await dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`)) {
+    // eslint-disable-next-line no-await-in-loop
+    const claim = await dbGet(key);
+    if (!claim) continue;
+    if (status && claim.status !== status) continue;
+    rows.push(rewardOwnerClaimView(claim));
+  }
+  rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  res.json({ claims: rows.slice(0, 200), total: rows.length });
+});
+
+app.get("/api/owner/reward/summary", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business || rewardOwnerUnavailable(req, res, business)) return;
+  const summary = {
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    total: 0,
+    pointsIssued: 0,
+    pointsPerClaim: rewardPointsFor(business),
+  };
+  for (const key of await dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`)) {
+    // eslint-disable-next-line no-await-in-loop
+    const claim = await dbGet(key);
+    if (!claim) continue;
+    summary.total += 1;
+    if (claim.status === "pending_approval") summary.pending += 1;
+    else if (claim.status === "approved") {
+      summary.approved += 1;
+      summary.pointsIssued += Number(claim.points) || 0;
+    } else if (claim.status === "rejected") summary.rejected += 1;
+  }
+  res.json(summary);
+});
+
+app.get("/api/owner/reward/audit", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business || rewardOwnerUnavailable(req, res, business)) return;
+  const keys = (await dbList(`${REWARD_AUDIT_PREFIX}${business.id}/`)).sort().reverse();
+  const rows = [];
+  for (const key of keys.slice(0, 100)) {
+    // eslint-disable-next-line no-await-in-loop
+    const row = await dbGet(key);
+    if (row) rows.push(row);
+  }
+  res.json({ rows });
+});
+
+app.post("/api/owner/reward/:id/approve", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business || rewardOwnerUnavailable(req, res, business)) return;
+  const claimId = String(req.params.id || "").trim().slice(0, 80);
+  const claim = await dbGet(rewardClaimKey(business.id, claimId));
+  if (!claim) {
+    res.status(404).json({ error: "Reward claim not found." });
+    return;
+  }
+  if (claim.status !== "pending_approval") {
+    res.status(409).json({ error: "This claim has already been decided." });
+    return;
+  }
+  const actor = pinScopeOf(req) ? req.pinScope?.[0] || "staff" : business.owner?.email || "owner";
+  const role = pinScopeOf(req) ? "client" : "owner";
+  const now = new Date().toISOString();
+  // Idempotent by claim id: a retried approval overwrites the same key with the
+  // same value instead of adding a second credit.
+  await dbSet(rewardCreditKey(claim.customerId, claim.id), {
+    claimId: claim.id,
+    businessId: business.id,
+    customerId: claim.customerId,
+    points: Number(claim.points) || 0,
+    createdAt: now,
+  });
+  claim.pointsCredited = true;
+  claim.status = "approved";
+  claim.decidedAt = now;
+  claim.decidedByStaffId = actor;
+  claim.decisionReason = "";
+  await dbSet(rewardClaimKey(business.id, claim.id), claim);
+  const useKey = rewardUseKey(
+    business.id,
+    claim.qrId || `take-${rewardDay(claim.requestedAt)}`,
+    claim.mobileHash
+  );
+  const use = await dbGet(useKey);
+  if (use) await dbSet(useKey, { ...use, status: "consumed", claimId: claim.id });
+  await auditRewardChange(business.id, claim, "approved", actor, "", role);
+  res.json({
+    ok: true,
+    claim: rewardOwnerClaimView(claim),
+    wallet: await rewardWalletFor(business.id, claim.customerId),
+  });
+});
+
+app.post("/api/owner/reward/:id/reject", async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business || rewardOwnerUnavailable(req, res, business)) return;
+  const claimId = String(req.params.id || "").trim().slice(0, 80);
+  const claim = await dbGet(rewardClaimKey(business.id, claimId));
+  if (!claim) {
+    res.status(404).json({ error: "Reward claim not found." });
+    return;
+  }
+  if (claim.status !== "pending_approval") {
+    res.status(409).json({ error: "This claim has already been decided." });
+    return;
+  }
+  const reason = String(req.body?.reason || "").trim().slice(0, 160);
+  if (!reason) {
+    res.status(400).json({ error: "Add a reason before rejecting a reward claim." });
+    return;
+  }
+  const actor = pinScopeOf(req) ? req.pinScope?.[0] || "staff" : business.owner?.email || "owner";
+  const role = pinScopeOf(req) ? "client" : "owner";
+  const now = new Date().toISOString();
+  claim.status = "rejected";
+  claim.decidedAt = now;
+  claim.decidedByStaffId = actor;
+  claim.decisionReason = reason;
+  await dbSet(rewardClaimKey(business.id, claim.id), claim);
+  // Rejection consumes the QR/mobile use too: a guest cannot keep retrying the
+  // same reward until a different answer appears.
+  const useKey = rewardUseKey(
+    business.id,
+    claim.qrId || `take-${rewardDay(claim.requestedAt)}`,
+    claim.mobileHash
+  );
+  const use = await dbGet(useKey);
+  if (use) await dbSet(useKey, { ...use, status: "consumed", claimId: claim.id });
+  await auditRewardChange(business.id, claim, "rejected", actor, reason, role);
+  res.json({ ok: true, claim: rewardOwnerClaimView(claim) });
 });
 
 app.use((_req, res) => {

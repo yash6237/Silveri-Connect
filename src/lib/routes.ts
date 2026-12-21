@@ -15,6 +15,8 @@ export type AppRoute =
   | { name: "review"; slug: string; qrId: string; restaurantId: string; storeCode: string }
   | { name: "menu"; slug: string }
   | { name: "queue"; slug: string }
+  | { name: "reward"; slug: string; qr: string }
+  | { name: "reward-wallet" }
   | { name: "store"; code: string; purpose: "review" | "menu" | "queue" }
   | { name: "short"; code: string }
   | { name: "brand"; brandId: string; purpose: "review" | "menu" | "queue"; storeCode: string }
@@ -58,6 +60,8 @@ function segments(pathname: string): string[] {
  *   /owner/<token>            â†’ owner dashboard (access link)
  *   /review/<businessSlug>    â†’ public review page (?b=<id>&q=<qrId>)
  *   /menu/<businessSlug>      â†’ public digital menu
+ *   /reward/<businessSlug>    → public reward claim (?q=<signed QR token>)
+ *   /reward/wallet            → signed-in guest points and claims
  *   /queue/<businessSlug>     â†’ public queue join + live token
  *   /r/<storeCode>            â†’ same as /review/<slug>, stable code links
  *   /m/<storeCode>            â†’ same as /menu/<slug>
@@ -136,6 +140,14 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
 
   if (first === "menu" && second) return { name: "menu", slug: second };
   if (first === "queue" && second) return { name: "queue", slug: second };
+  if (first === "reward" && second === "wallet") return { name: "reward-wallet" };
+  if (first === "reward" && second) {
+    return {
+      name: "reward",
+      slug: second,
+      qr: search.get("q")?.trim() || params.get("q")?.trim() || "",
+    };
+  }
 
   // Stable per-store codes. The API resolves either the slug or the code, so
   // printed `storeCode` links keep working even after a rename.

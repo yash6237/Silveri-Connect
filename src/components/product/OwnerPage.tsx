@@ -40,6 +40,7 @@ import { MenuManager } from "./owner/MenuManager";
 import { CustomersPanel } from "./owner/CustomersPanel";
 import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 import { QueueConsole } from "./owner/QueueConsole";
+import { RewardConsole } from "./owner/RewardConsole";
 import { HistoryPanel } from "./owner/HistoryPanel";
 import { HoverTabs } from "../ui/HoverTabs";
 import { QuickRangePicker } from "../ui/QuickRangePicker";
@@ -970,27 +971,7 @@ export function OwnerPage({ token }: { token: string }) {
             onCopy={handleCopy}
             openLabel="Open dashboard"
           />
-          <div className="rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] p-4">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-emerald-300" aria-hidden="true" />
-              <h2 className="text-[14px] font-semibold text-white">Digital Rewards is active</h2>
-            </div>
-            <p className="mt-1.5 text-[11.5px] leading-relaxed text-emerald-100/80">
-              Your plan includes Digital Rewards. Ask Silveri Connect admin to set up the stamp card
-              and repeat-visit offers for this outlet.
-            </p>
-          </div>
-          <ul className="grid gap-2 sm:grid-cols-3">
-            {["Digital stamp cards", "Repeat-visit rewards", "Customer insights"].map((feature) => (
-              <li
-                key={feature}
-                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-[11.5px] text-silver-300"
-              >
-                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
-                {feature}
-              </li>
-            ))}
-          </ul>
+          <RewardConsole credential={credential} />
         </div>
       ) : tab === "history" ? (
         <HistoryPanel key="history" credential={credential} modules={modules} />

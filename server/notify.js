@@ -179,7 +179,12 @@ export async function sendWhatsApp(phone, message) {
 
 /** Deliver a login/join OTP through the first configured channel. */
 export async function deliverOtp(phone, code, businessName, purpose = "queue verification") {
-  const label = purpose === "sign-in" ? "Silveri sign-in" : `${businessName} queue verification`;
+  const label =
+    purpose === "sign-in"
+      ? "Silveri sign-in"
+      : purpose === "reward"
+        ? `${businessName} reward claim`
+        : `${businessName} queue verification`;
   const message = `${code} is your ${label} code. It expires in 5 minutes.`;
   for (const channel of preferredChannels()) {
     // eslint-disable-next-line no-await-in-loop

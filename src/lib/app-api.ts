@@ -354,7 +354,8 @@ function customerAuthHeader(path: string): Record<string, string> {
   if (
     !path.startsWith("/customer/") &&
     !path.startsWith("/public/queue/") &&
-    !path.startsWith("/public/customer/")
+    !path.startsWith("/public/customer/") &&
+    !path.startsWith("/public/reward/")
   ) {
     return {};
   }
@@ -2376,4 +2377,202 @@ export async function submitLead(body: {
   tools?: string[];
 }): Promise<{ ok: boolean; id: string; message: string }> {
   return api("/lead", { method: "POST", body: JSON.stringify(body) });
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase G: Digital Reward                                             */
+/* ------------------------------------------------------------------ */
+
+export type RewardOtpResult = {
+  required: boolean;
+  mode: string;
+  channel?: string;
+  devCode?: string;
+};
+
+export type RewardLoginResult = {
+  token: string;
+  customerId: string;
+  name: string;
+  mobileMasked: string;
+  businessId: string;
+  otpVerificationId: string;
+};
+
+export type RewardInfo = {
+  restaurant: { name: string; slug: string; storeCode?: string };
+  enabled: boolean;
+  loginRequired: boolean;
+  otp: { required: boolean; mode: string };
+  points: number;
+  qr: { qrId: string; campaignId: string; valid: boolean } | { valid: false } | null;
+};
+
+export type RewardClaim = {
+  id: string;
+  businessId: string;
+  customerId: string;
+  mobileMasked: string;
+  qrId: string;
+  qrScanId: string;
+  source: string;
+  points: number;
+  status: "pending_approval" | "approved" | "rejected";
+  requestedAt: string;
+  decidedAt: string;
+  decidedByStaffId: string;
+  decisionReason: string;
+};
+
+export type RewardWallet = {
+  businessId: string;
+  customerId: string;
+  points: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+  claims: RewardClaim[];
+  mobileMasked?: string;
+};
+
+export type RewardQr = {
+  qrId: string;
+  signature: string;
+  token: string;
+  campaignId: string;
+  maxClaims: number | null;
+  active: boolean;
+  url: string;
+};
+
+export type OwnerRewardSummary = {
+  pending: number;
+  approved: number;
+  rejected: number;
+  total: number;
+  pointsIssued: number;
+  pointsPerClaim: number;
+};
+
+export type OwnerRewardClaim = RewardClaim & {
+  otpVerificationId: string;
+  idempotencyKey: string;
+  pointsCredited: boolean;
+  createdAt: string;
+};
+
+export type RewardAuditRow = {
+  id: string;
+  businessId: string;
+  claimId: string;
+  actorId: string;
+  actorRole: string;
+  action: string;
+  reason: string;
+  points: number;
+  status: string;
+  createdAt: string;
+};
+
+export async function getPublicReward(slug: string, qr = ""): Promise<RewardInfo> {
+  const query = qr ? `?q=${encodeURIComponent(qr)}` : "";
+  return api(`/public/reward/${encodeURIComponent(slug)}${query}`);
+}
+
+export async function requestRewardOtp(input: {
+  phone: string;
+  businessId?: string;
+}): Promise<RewardOtpResult> {
+  return api("/public/reward/otp", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function verifyRewardOtp(input: {
+  phone: string;
+  code: string;
+  businessId?: string;
+  name?: string;
+}): Promise<RewardLoginResult> {
+  return api("/public/reward/verify", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function claimReward(input: {
+  businessId: string;
+  qr?: string;
+  source: "qr" | "take-reward" | "manual";
+  idempotencyKey: string;
+  otpVerificationId: string;
+}): Promise<{ claim: RewardClaim; idempotent: boolean; points: number }> {
+  return api("/public/reward/claim", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function getRewardWallet(businessId: string): Promise<RewardWallet> {
+  return api(`/public/reward/me?businessId=${encodeURIComponent(businessId)}`);
+}
+
+function rewardOwnerUrl(
+  credential: string,
+  path: string,
+  extra: Record<string, string> = {}
+): string {
+  const search = new URLSearchParams();
+  if (!credential.includes(".")) search.set("token", credential);
+  for (const [key, value] of Object.entries(extra)) {
+    if (value) search.set(key, value);
+  }
+  const query = search.toString();
+  return `${path}${query ? `?${query}` : ""}`;
+}
+
+export async function createRewardQr(
+  credential: string,
+  input: { campaignId?: string; maxClaims?: number }
+): Promise<RewardQr> {
+  return api(rewardOwnerUrl(credential, "/owner/reward/qr"), {
+    method: "POST",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getOwnerRewardClaims(
+  credential: string,
+  status = ""
+): Promise<{ claims: OwnerRewardClaim[]; total: number }> {
+  return api(rewardOwnerUrl(credential, "/owner/reward/claims", { status }), {
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function getOwnerRewardSummary(credential: string): Promise<OwnerRewardSummary> {
+  return api(rewardOwnerUrl(credential, "/owner/reward/summary"), {
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function getOwnerRewardAudit(credential: string): Promise<{ rows: RewardAuditRow[] }> {
+  return api(rewardOwnerUrl(credential, "/owner/reward/audit"), {
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function approveRewardClaim(
+  credential: string,
+  id: string
+): Promise<{ ok: boolean; claim: OwnerRewardClaim; wallet: RewardWallet }> {
+  return api(rewardOwnerUrl(credential, `/owner/reward/${encodeURIComponent(id)}/approve`), {
+    method: "POST",
+    headers: ownerHeaders(credential),
+  });
+}
+
+export async function rejectRewardClaim(
+  credential: string,
+  id: string,
+  reason: string
+): Promise<{ ok: boolean; claim: OwnerRewardClaim }> {
+  return api(rewardOwnerUrl(credential, `/owner/reward/${encodeURIComponent(id)}/reject`), {
+    method: "POST",
+    headers: ownerHeaders(credential),
+    body: JSON.stringify({ reason }),
+  });
 }

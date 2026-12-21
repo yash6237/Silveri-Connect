@@ -92,6 +92,9 @@ const ShortLinkPage = lazy(() =>
 const CustomerPage = lazy(() =>
   import("./components/product/CustomerPage").then((module) => ({ default: module.CustomerPage }))
 );
+const RewardPage = lazy(() =>
+  import("./components/product/RewardPage").then((module) => ({ default: module.RewardPage }))
+);
 
 /** Legacy hash links from older printed QR codes still resolve to the review flow. */
 
@@ -167,6 +170,10 @@ export default function App() {
     page = <PublicMenuPage slug={route.slug} />;
   } else if (route.name === "queue") {
     page = <PublicQueuePage slug={route.slug} />;
+  } else if (route.name === "reward") {
+    page = <RewardPage slug={route.slug} qr={route.qr} />;
+  } else if (route.name === "reward-wallet") {
+    page = <RewardPage walletOnly />;
   } else if (route.name === "store") {
     page =
       route.purpose === "menu" ? (
