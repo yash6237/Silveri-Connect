@@ -5211,6 +5211,186 @@ async function verifyQueueOtp(businessId, phone, rawCode) {
   return { ok: true };
 }
 
+/* -------------------------- Customer session login ------------------------- */
+/* One login per verified mobile number, valid for 30 days. The mobile is only
+ * ever stored hashed; OTP records never contain the plaintext code. */
+const CUSTOMER_AUTH_PREFIX = "custauth/";
+const CUSTOMER_PHONE_PREFIX = "custphone/";
+const CUSTOMER_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function customerPhoneHash(phone) {
+  return createHash("sha256").update(phone).digest("hex").slice(0, 32);
+}
+
+function maskedMobile(phone) {
+  const digits = queuePhone(phone);
+  return digits.length >= 4 ? `••••${digits.slice(-4)}` : "••••";
+}
+
+/** Dev codes are only ever returned outside production, never to real users. */
+function devCodeVisible() {
+  return process.env.NODE_ENV !== "production" && queueOtpMode() === "dev";
+}
+
+const customerPhoneSchema = z.object({
+  phone: z
+    .string()
+    .trim()
+    .min(10, "Please enter a valid mobile number.")
+    .max(18)
+    .regex(/^[0-9+\-\s()]+$/, "Please enter a valid mobile number."),
+});
+
+function customerPayload(req) {
+  const header = typeof req.headers?.authorization === "string" ? req.headers.authorization : "";
+  if (!header.toLowerCase().startsWith("bearer ")) return null;
+  const payload = verifyToken(header.slice(7).trim());
+  return payload?.role === "customer" && payload.sessionKind === "customer" ? payload : null;
+}
+
+async function findOrCreateCustomer(phone, name, businessId) {
+  const mobileHash = customerPhoneHash(phone);
+  const id = (await dbGet(`${CUSTOMER_PHONE_PREFIX}${mobileHash}`))?.id || `cust_${randomBytes(8).toString("hex")}`;
+  const existing = (await dbGet(`${CUSTOMER_AUTH_PREFIX}${id}`)) || {};
+  const record = {
+    id,
+    mobileHash,
+    name: String(name || existing.name || "").slice(0, 60),
+    mobileMasked: maskedMobile(phone),
+    lastBusinessId: String(businessId || existing.lastBusinessId || ""),
+    createdAt: existing.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  await dbSet(`${CUSTOMER_AUTH_PREFIX}${id}`, record);
+  await dbSet(`${CUSTOMER_PHONE_PREFIX}${mobileHash}`, { id });
+  return record;
+}
+
+app.post("/api/customer/otp/request", otpLimit, async (req, res) => {
+  const parsed = customerPhoneSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please enter a valid mobile number." });
+    return;
+  }
+  const phone = queuePhone(parsed.data.phone);
+  if (phone.length < 10) {
+    res.status(400).json({ error: "Please enter a valid 10-digit mobile number." });
+    return;
+  }
+  const businessId = String(req.body?.businessId || "").trim().slice(0, 80);
+  if (businessId) {
+    const business = await getBusiness(businessId);
+    if (!business || sendPublicUnavailable(res, business)) return;
+  }
+  const mode = queueOtpMode();
+  if (mode === "off") {
+    res.json({ required: false, mode });
+    return;
+  }
+  const key = otpStoreKey("customer", phone);
+  const existing = await dbGet(key);
+  if (existing && Date.now() - Number(existing.sentAt || 0) < OTP_COOLDOWN_MS) {
+    const wait = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - Number(existing.sentAt || 0))) / 1000);
+    res.status(429).json({ error: `Please wait ${wait}s before requesting another code.` });
+    return;
+  }
+  const code = String(randomInt(100000, 1000000));
+  const record = {
+    id: `otp_${randomBytes(4).toString("hex")}`,
+    hash: otpCodeHash("customer", phone, code),
+    expiresAt: Date.now() + OTP_TTL_MS,
+    attempts: 0,
+    sentAt: Date.now(),
+    channel: mode === "dev" ? "dev" : "pending",
+  };
+  if (mode === "dev") {
+    await dbSet(key, record);
+    res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
+    return;
+  }
+  const delivery = await deliverOtp(phone, code, "Silveri", "sign-in");
+  if (!delivery.sent) {
+    res.status(502).json({ error: "We could not send the code right now. Please try again." });
+    return;
+  }
+  await dbSet(key, { ...record, channel: delivery.channel });
+  res.json({ required: true, mode, channel: delivery.channel });
+});
+
+app.post("/api/customer/otp/verify", otpLimit, async (req, res) => {
+  const parsed = customerPhoneSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "Please enter a valid mobile number." });
+    return;
+  }
+  if (queueOtpMode() === "off") {
+    res.status(409).json({ error: "Customer sign-in is not enabled right now." });
+    return;
+  }
+  const phone = queuePhone(parsed.data.phone);
+  const checked = await verifyQueueOtp("customer", phone, String(req.body?.code || ""));
+  if (!checked.ok) {
+    res.status(401).json({ error: checked.error });
+    return;
+  }
+  const businessId = String(req.body?.businessId || "").trim().slice(0, 80);
+  const record = await findOrCreateCustomer(phone, req.body?.name, businessId);
+  const token = signToken({
+    role: "customer",
+    sessionKind: "customer",
+    customerId: record.id,
+    mobileHash: record.mobileHash,
+    businessId: record.lastBusinessId,
+    exp: Date.now() + CUSTOMER_TOKEN_TTL_MS,
+  });
+  res.json({
+    token,
+    customerId: record.id,
+    name: record.name,
+    mobileMasked: record.mobileMasked,
+    businessId: record.lastBusinessId,
+  });
+});
+
+app.get("/api/customer/session", async (req, res) => {
+  const payload = customerPayload(req);
+  const record = payload ? await dbGet(`${CUSTOMER_AUTH_PREFIX}${payload.customerId}`) : null;
+  if (!payload || !record || record.mobileHash !== payload.mobileHash) {
+    res.status(401).json({ error: "Customer sign-in required." });
+    return;
+  }
+  res.json({
+    customerId: record.id,
+    name: record.name || "",
+    mobileMasked: record.mobileMasked,
+    lastBusinessId: record.lastBusinessId || "",
+  });
+});
+
+/** Same feature map the client console and internal previews use. */
+app.get("/api/customer/access", async (req, res) => {
+  const payload = customerPayload(req);
+  if (!payload) {
+    res.status(401).json({ error: "Customer sign-in required." });
+    return;
+  }
+  const businessId = String(req.query.businessId || payload.businessId || "").trim().slice(0, 80);
+  const business = businessId ? await getBusiness(businessId) : null;
+  if (!business || sendPublicUnavailable(res, business)) return;
+  const features = Array.isArray(business.features) ? business.features : [];
+  const modules = business.modules || {};
+  const scope = {};
+  for (const key of ["review", "menu", "queue", "rewards"]) {
+    const moduleOn = key === "rewards" ? Boolean(modules.rewards) : Boolean(modules[key]);
+    scope[key] = features.length === 0 ? moduleOn : features.includes(key);
+  }
+  res.json({
+    businessId: business.id,
+    businessName: business.name,
+    scope,
+    products: Object.keys(scope).filter((key) => scope[key]),
+  });
+});
 
 function queueSnapshot(business, entries, entryId) {
   const current = entries.find((entry) => entry.status === "serving") ?? null;
@@ -5298,7 +5478,7 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     if (demoOtps.size > 500) demoOtps.clear();
     const code = String(randomInt(100000, 1000000));
     demoOtps.set(phone, { code, expiresAt: Date.now() + OTP_TTL_MS });
-    res.json({ required: true, mode: "dev", devCode: code, channel: "demo" });
+    res.json({ required: true, mode: "dev", channel: "demo", ...(devCodeVisible() ? { devCode: code } : {}) });
     return;
   }
   const business = await resolvePublicBusiness(req);
@@ -5350,7 +5530,7 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
 
   if (mode === "dev") {
     await dbSet(key, record);
-    res.json({ required: true, mode, devCode: code, channel: "dev" });
+    res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
     return;
   }
 
@@ -5472,12 +5652,26 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
   const entries = await readQueueEntries(business.id);
   const digits = parsed.data.phone.replace(/[^\d]/g, "").slice(0, 15);
 
+  let joinedCustomer = null;
+  let customerToken = "";
   if (otpRequired()) {
-    const verified = await verifyQueueOtp(business.id, queuePhone(parsed.data.phone), parsed.data.code);
+    const normalizedPhone = queuePhone(parsed.data.phone);
+    const verified = await verifyQueueOtp(business.id, normalizedPhone, parsed.data.code);
     if (!verified.ok) {
       res.status(400).json({ error: verified.error });
       return;
     }
+    // The queue OTP is also the one-time customer sign-in, so a guest who joins
+    // a queue does not have to sign in again for rewards or history.
+    joinedCustomer = await findOrCreateCustomer(normalizedPhone, parsed.data.name, business.id);
+    customerToken = signToken({
+      role: "customer",
+      sessionKind: "customer",
+      customerId: joinedCustomer.id,
+      mobileHash: joinedCustomer.mobileHash,
+      businessId: business.id,
+      exp: Date.now() + CUSTOMER_TOKEN_TTL_MS,
+    });
   }
 
   const duplicate = entries.find(
@@ -5486,7 +5680,12 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
       (entry.status === "waiting" || entry.status === "serving")
   );
   if (duplicate) {
-    res.status(200).json({ entry: duplicate, duplicate: true });
+    res.status(200).json({
+      entry: duplicate,
+      duplicate: true,
+      customerId: joinedCustomer?.id || undefined,
+      customerToken: customerToken || undefined,
+    });
     return;
   }
 
@@ -5516,7 +5715,7 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
 
   // Optional customer id (stored on the phone only) keeps a lightweight visit
   // history so `/c/<id>` can show past tokens without an account.
-  const customerId = parsed.data.customerId;
+  const customerId = parsed.data.customerId || joinedCustomer?.id || "";
   if (CUSTOMER_ID_RE.test(customerId)) {
     await dbSet(
       `custlog/${customerId}/${String(Date.now()).padStart(15, "0")}~${entry.id}`,
@@ -5536,7 +5735,11 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     );
   }
 
-  res.status(201).json({ entry });
+  res.status(201).json({
+    entry,
+    customerId: customerId || undefined,
+    customerToken: customerToken || undefined,
+  });
 });
 
 /* A customer can drop their own token. Only the matching waiting entry can be

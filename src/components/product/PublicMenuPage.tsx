@@ -16,6 +16,7 @@ import {
 import clsx from "clsx";
 import { getPublicMenu, placeOrder, recordEvent, type MenuItem, type MenuPayload } from "../../lib/app-api";
 import { rememberStore, storePlace } from "../../lib/store";
+import { isFeatureDisabled } from "../../lib/entitlements";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
 import { StoreIdentity } from "./StoreIdentity";
@@ -209,11 +210,17 @@ export function PublicMenuPage({ slug }: { slug: string }) {
           ) : (
             <div className="rounded-3xl border border-red-500/25 bg-red-500/[0.07] p-6 text-center">
               <AlertTriangle className="mx-auto h-6 w-6 text-red-400" aria-hidden="true" />
-              <p className="mt-3 text-[13px] font-semibold text-red-300">Menu unavailable</p>
+              <p className="mt-3 text-[13px] font-semibold text-red-300">
+                {isFeatureDisabled(error) ? "Feature unavailable" : "Menu unavailable"}
+              </p>
               <p className="mt-1.5 text-[12px] leading-relaxed text-silver-400">
                 {error || "This QR code may be old or the business was removed."}
               </p>
+              {isFeatureDisabled(error) ? (
+                <p className="mt-2 text-[12px] font-medium text-amber-200">Ask the business to enable it.</p>
+              ) : null}
               <div className="mt-4 flex justify-center gap-2">
+                {!isFeatureDisabled(error) ? (
                 <button
                   type="button"
                   onClick={() => void load()}
@@ -221,6 +228,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Retry
                 </button>
+                ) : null}
                 <a
                   href="/"
                   className="inline-flex min-h-[40px] items-center rounded-lg bg-amber-500 px-3.5 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400"

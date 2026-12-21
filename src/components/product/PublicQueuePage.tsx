@@ -14,16 +14,19 @@ import {
   Users,
 } from "lucide-react";
 import {
+  CUSTOMER_TOKEN_KEY,
   customerLink,
   getCustomerId,
   getQueueStatus,
   joinQueue,
   leaveQueue,
+  saveCustomerId,
   sendQueueOtp,
   type PublicQueueEntry,
   type QueueSnapshot,
 } from "../../lib/app-api";
 import { rememberStore, storePlace } from "../../lib/store";
+import { isFeatureDisabled } from "../../lib/entitlements";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
 import { StoreIdentity } from "./StoreIdentity";
@@ -243,6 +246,10 @@ export function PublicQueuePage({ slug }: { slug: string }) {
       });
       saveEntryId(slug, result.entry.id);
       setEntryId(result.entry.id);
+      if (result.customerToken) {
+        try { localStorage.setItem(CUSTOMER_TOKEN_KEY, result.customerToken); } catch { /* ignore */ }
+      }
+      if (result.customerId) saveCustomerId(result.customerId);
       setNotified(false);
       setOtpSent(false);
       setDevCode("");
@@ -305,17 +312,23 @@ export function PublicQueuePage({ slug }: { slug: string }) {
           ) : (
             <div className="rounded-3xl border border-red-500/25 bg-red-500/[0.07] p-6 text-center">
               <AlertTriangle className="mx-auto h-6 w-6 text-red-400" aria-hidden="true" />
-              <p className="mt-3 text-[13px] font-semibold text-red-300">Queue unavailable</p>
+              <p className="mt-3 text-[13px] font-semibold text-red-300">
+                {isFeatureDisabled(error) ? "Feature unavailable" : "Queue unavailable"}
+              </p>
               <p className="mt-1.5 text-[12px] leading-relaxed text-silver-400">
                 {error || "This QR code may be old or the business was removed."}
               </p>
-              <button
-                type="button"
-                onClick={() => void load(entryId, false)}
-                className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3.5 text-[12px] font-semibold text-silver-200 transition hover:bg-white/[0.07]"
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Retry
-              </button>
+              {isFeatureDisabled(error) ? (
+                <p className="mt-2 text-[12px] font-medium text-amber-200">Ask the business to enable it.</p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void load(entryId, false)}
+                  className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3.5 text-[12px] font-semibold text-silver-200 transition hover:bg-white/[0.07]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Retry
+                </button>
+              )}
             </div>
           )}
         </div>

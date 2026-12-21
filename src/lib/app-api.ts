@@ -1395,6 +1395,59 @@ export async function createSeedCredentials(
   });
 }
 
+export const CUSTOMER_TOKEN_KEY = "silveri_customer_token";
+
+export type CustomerSession = {
+  customerId: string;
+  name: string;
+  mobileMasked: string;
+  lastBusinessId: string;
+};
+
+export type CustomerLoginResult = CustomerSession & { token: string };
+
+export async function requestCustomerOtp(input: {
+  phone: string;
+  businessId?: string;
+  name?: string;
+}): Promise<{ required: boolean; mode: string; channel?: string; devCode?: string }> {
+  return api("/customer/otp/request", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function verifyCustomerOtp(input: {
+  phone: string;
+  code: string;
+  name?: string;
+  businessId?: string;
+}): Promise<CustomerLoginResult> {
+  return api("/customer/otp/verify", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getCustomerSession(token: string): Promise<CustomerSession> {
+  return api("/customer/session", {
+    headers: customerHeaders(token),
+  });
+}
+
+export async function getCustomerAccess(
+  token: string,
+  businessId: string
+): Promise<{ businessId: string; businessName: string; scope: Record<string, boolean>; products: string[] }> {
+  return api(`/customer/access?businessId=${encodeURIComponent(businessId)}`, {
+    headers: customerHeaders(token),
+  });
+}
+
+function customerHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}` };
+}
+
 export type RolePreview = "super_admin" | "admin" | "owner" | "invalid";
 
 /** Email-only role check for the login badge. Never sends a password. */
@@ -1671,8 +1724,8 @@ export async function sendQueueOtp(
 export async function joinQueue(
   slug: string,
   input: { name: string; phone: string; code?: string; customerId?: string }
-): Promise<{ entry: QueueEntry }> {
-  return api<{ entry: QueueEntry }>(`/public/queue/${encodeURIComponent(slug)}/join`, {
+): Promise<{ entry: QueueEntry; customerId?: string; customerToken?: string }> {
+  return api<{ entry: QueueEntry; customerId?: string; customerToken?: string }>(`/public/queue/${encodeURIComponent(slug)}/join`, {
     method: "POST",
     body: JSON.stringify({ ...input, deviceId: getDeviceId() }),
   });
@@ -2030,6 +2083,16 @@ export function getCustomerId(): string {
     return value;
   } catch {
     return "";
+  }
+}
+
+/** Persist the verified customer id returned by queue join / OTP login. */
+export function saveCustomerId(id: string): void {
+  if (!/^cust_[A-Za-z0-9]{8,40}$/.test(id)) return;
+  try {
+    localStorage.setItem(CUSTOMER_KEY, id);
+  } catch {
+    /* ignore */
   }
 }
 

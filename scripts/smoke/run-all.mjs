@@ -124,6 +124,8 @@ try {
   results.push(run("smoke-signup.mjs"));
   results.push(run("smoke-selection.mjs"));
   results.push(run("smoke-pins.mjs"));
+  results.push(run("smoke-customer-auth.mjs"));
+  results.push(run("smoke-prod-otp.mjs"));
   results.push(run("smoke-dec13.mjs"));
   results.push(run("smoke-owner-history.mjs"));
   results.push(run("smoke-linked-businesses.mjs"));

@@ -78,6 +78,28 @@ export function clientTabs(scope: ClientScope): string[] {
   ];
 }
 
+export const USER_PAGES_BY_PRODUCT: Record<ProductKey, string[]> = {
+  review: ["Review page", "Rate & review", "1–2★ private feedback"],
+  menu: ["Digital Menu", "Categories & items"],
+  queue: ["Waiting Queue", "Join & token", "My queue history"],
+  rewards: ["Digital Reward", "Claim reward", "My wallet"],
+};
+
+/** The exact guest pages a combination unlocks after one customer sign-in. */
+export function userPages(scope: ClientScope): string[] {
+  return PRODUCT_KEYS.flatMap((key) => (scope[key] ? USER_PAGES_BY_PRODUCT[key] : []));
+}
+
+/** Public API errors that mean the business did not buy this product. */
+export function isFeatureDisabled(message: string): boolean {
+  return /does not have|not enabled/i.test(message || "");
+}
+
+/** Products that require a verified customer session before use. */
+export function loginRequiredProducts(scope: ClientScope): string[] {
+  return PRODUCT_KEYS.filter((key) => scope[key] && (key === "queue" || key === "rewards"));
+}
+
 /** Shared by the dashboard and the admin preview so the two never drift. */
 export function clientCtas(scope: ClientScope): string[] {
   const ctas: string[] = [];

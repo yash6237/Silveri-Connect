@@ -84,6 +84,12 @@
   to = "/index.html"
   status = 200
 
+# One customer sign-in for queue, rewards and history.
+[[redirects]]
+  from = "/user/*"
+  to = "/index.html"
+  status = 200
+
 [[redirects]]
   from = "/contact/scale"
   to = "/index.html"
@@ -238,6 +244,12 @@
   for = "/login"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/user/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
 
 [[headers]]
   for = "/contact/scale"

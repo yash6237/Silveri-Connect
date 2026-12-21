@@ -10,6 +10,8 @@ export type AppRoute =
   | { name: "reset-password" }
   | { name: "owner"; token: string }
   | { name: "client-access-preview"; combo: string }
+  | { name: "user-access-preview"; combo: string }
+  | { name: "customer-login" }
   | { name: "review"; slug: string; qrId: string; restaurantId: string; storeCode: string }
   | { name: "menu"; slug: string }
   | { name: "queue"; slug: string }
@@ -110,6 +112,10 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
   if (first === "internal" && second === "access" && parts[2] === "client") {
     return { name: "client-access-preview", combo: decode(parts[3] || "") };
   }
+  if (first === "internal" && second === "access" && parts[2] === "user") {
+    return { name: "user-access-preview", combo: decode(parts[3] || "") };
+  }
+  if (first === "user" && second === "login") return { name: "customer-login" };
   if (first === "login") return { name: "login" };
   if (first === "contact" && second === "scale") return { name: "scale-contact" };
   if (first === "signup") return { name: "signup" };
