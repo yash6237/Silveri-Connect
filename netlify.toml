@@ -90,6 +90,34 @@
   to = "/index.html"
   status = 200
 
+# Customer home, reward claim + wallet, visit history, locked-feature and
+# confirmation screens. These are real client routes, so a reload or a link
+# from another page must serve the SPA shell instead of the 404 page.
+[[redirects]]
+  from = "/u/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/reward/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/customer/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/unavailable/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/thanks/*"
+  to = "/index.html"
+  status = 200
+
 [[redirects]]
   from = "/contact/scale"
   to = "/index.html"
@@ -247,6 +275,36 @@
 
 [[headers]]
   for = "/user/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
+
+[[headers]]
+  for = "/u/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
+
+[[headers]]
+  for = "/reward/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
+
+[[headers]]
+  for = "/customer/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
+
+[[headers]]
+  for = "/unavailable/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
+
+[[headers]]
+  for = "/thanks/*"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
     X-Robots-Tag = "noindex, nofollow"

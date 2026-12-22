@@ -180,6 +180,9 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
     };
   }
   if (first === "c" && second) return { name: "customer", id: second };
+  // Long-form alias used by the customer sign-in redirect and visit links.
+  // `history` resolves through the signed-in session; an id covers old links.
+  if (first === "customer" && second) return { name: "customer", id: second };
 
   if (first === "changelog") return { name: "changelog" };
   // REMOVED per client 13-Dec: /find and /search hidden. Keep landing redirect.

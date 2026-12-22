@@ -41,6 +41,18 @@ check("Netlify redirects cover /admin", netlify.includes('from = "/admin"'));
 check("Netlify redirects cover /login", netlify.includes('from = "/login"'));
 check("Netlify redirects cover /contact/scale", netlify.includes('from = "/contact/scale"'));
 check("Netlify redirects cover owner routes", netlify.includes('from = "/owner/*"'));
+check(
+  "Netlify redirects cover customer home, reward and history routes",
+  netlify.includes('from = "/u/*"') &&
+    netlify.includes('from = "/reward/*"') &&
+    netlify.includes('from = "/customer/*"') &&
+    netlify.includes('from = "/unavailable/*"') &&
+    netlify.includes('from = "/thanks/*"')
+);
+check(
+  "routes resolve both /c/:id and /customer/:id",
+  routes.includes('first === "c" && second') && routes.includes('first === "customer" && second')
+);
 
 check("signup approval default is 24 hours", signup.includes('ttlMinutes("TOKEN_TTL_MINUTES", 1440)'));
 check("password reset default is 15 minutes", signup.includes('ttlMinutes("RESET_TOKEN_TTL_MINUTES")') && signup.includes("fallback = 15"));
