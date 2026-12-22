@@ -4,11 +4,11 @@
 > Status legend: `[ ]` pending · `[~]` in progress · `[x]` done + verified
 
 ## Resume state (update every time work pauses)
-- **Last updated:** 2026-12-23 (Phases 0–6 done + local verification 18/18; commit/Deploy pending)
-- **Current phase:** Phase 7 — commit, push, deploy, live verify
-- **Next step:** commit + push `feat/landing-admin-owner-requests`, run `npm run -s deploy`, verify live `/api/health` + live chunks/UI, then send final consolidated report.
-- **Do not redo:** Phases 1–6 + local verification (typecheck, build, smoke 36/36, browser 18/18, diff check).
-- **If restarting:** read this section first and continue from `Current phase` / `Next step`.
+- **Last updated:** 2026-12-23 (ALL phases done, shipped to production)
+- **Current phase:** Done — no pending work.
+- **Next step:** none; report sent to Yash.
+- **Do not redo:** Phases 0–7; commit `d6e5d0e` on `feat/landing-admin-owner-requests`; Netlify deploy `6b2accb06c3f431b3f088057` promoted to production.
+- **If restarting:** read this section first; live site is `https://silveri-connect.netlify.app`.
 
 ## Phase 0 — Doubts cleared with Yash (answers given in chat)
 - [x] What the "—" dash in the Business table means (missing owner / amount / expiry)
@@ -77,8 +77,8 @@
 - [x] `npm run -s test:smoke` (36/36 suites, all passed)
 - [x] `git diff --check`
 - [x] Local browser check for new UI (18/18: share menus, owner icons, no checklist, plan links box, menu category flow save/reload, rewards link, mobile 390px)
-- [ ] Commit with clear message
-- [ ] Push branch
-- [ ] Deploy to Netlify
-- [ ] Live verify `/api/health` + live chunks/UI
-- [ ] Update this checklist (all done) + resume rule + inform Yash (doubts + waiting queue + rewards explanation)
+- [x] Commit with clear message
+- [x] Push branch
+- [x] Deploy to Netlify
+- [x] Live verify `/api/health` + live chunks/UI
+- [x] Update this checklist (all done) + resume rule + inform Yash (doubts + waiting queue + rewards explanation)
