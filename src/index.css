@@ -101,6 +101,7 @@
 
   .panel {
     position: relative;
+    min-width: 0;
     isolation: isolate;
     border: 1px solid rgba(234, 228, 216, 0.12);
     border-radius: 1.4rem;

@@ -216,7 +216,7 @@ export function MenuManager({ credential }: { credential: string }) {
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3">
-        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Tip â€” how to add a menu</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Tip — how to add a menu</p>
         <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) Pick a category below (for example, Indian) or type your own and press Add. 2) Open the category and use “Add item” to enter a name, price and photo. 3) Press “Save menu”. The same menu appears on the customer's phone. (Saves in sample accounts are not permanent.)</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -224,8 +224,8 @@ export function MenuManager({ credential }: { credential: string }) {
           Sections and items appear on the public menu page. Toggle an item off to hide it without
           deleting it.
         </p>
-        <div className="flex gap-1.5">
-          <label className="relative">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto">
+          <label className="relative min-w-0 flex-1 sm:flex-none">
             <Search
               className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
               aria-hidden="true"
@@ -235,7 +235,7 @@ export function MenuManager({ credential }: { credential: string }) {
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Find an item"
               aria-label="Search menu items"
-              className="min-h-[34px] w-[180px] rounded-lg border border-white/10 bg-ink-950/70 pl-7 pr-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/40 focus:outline-none"
+              className="min-h-[34px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-7 pr-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/40 focus:outline-none sm:w-[180px]"
             />
           </label>
           <button

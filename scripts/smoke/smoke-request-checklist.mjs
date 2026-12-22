@@ -29,6 +29,8 @@ const admin = read("src/components/product/AdminPage.tsx");
 const owner = read("src/components/product/OwnerPage.tsx");
 const nav = read("src/components/Nav.tsx");
 const testimonials = read("src/components/Testimonials.tsx");
+const css = read("src/index.css");
+const menuManager = read("src/components/product/owner/MenuManager.tsx");
 
 check("admin route exists", routes.includes('pathPart === "admin"') && routes.includes('return { name: "admin" }'));
 check("owner login route exists", routes.includes('pathPart === "owner/login"') && routes.includes('name: "owner-login"'));
@@ -78,6 +80,13 @@ check(
     testimonials.includes("Salon · Mumbai") &&
     testimonials.includes("subject=Silveri%20Connect%20enquiry") &&
     testimonials.includes("Start now")
+);
+check("dashboard panels can shrink inside grids", /\.panel\s*\{[^}]*min-width:\s*0/.test(css));
+check(
+  "owner menu toolbar wraps on small screens",
+  menuManager.includes("flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto") &&
+    menuManager.includes("Tip — how to add a menu") &&
+    !menuManager.includes("â€")
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);
