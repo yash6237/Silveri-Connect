@@ -206,8 +206,8 @@ export function normalizeBusiness(raw, pool = null) {
       status: subStatus,
     },
     // A sample score that is only ever shown when the store has no real stars
-    // yet, and always with a Demo tag. Nothing here is presented as guest
-    // opinion; it exists so a demo chain can show what a ranked list looks like.
+    // yet, and always with a Sample tag. Nothing here is presented as guest
+    // opinion; it exists so a seeded chain can show what a ranked list looks like.
     demoRating: normalizeDemoRating(doc.demoRating),
     geo: {
       lat: optionalNumber(doc.geo?.lat),

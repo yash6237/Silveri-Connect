@@ -11,10 +11,15 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
+  CUSTOMER_PHONE_KEY,
+  CUSTOMER_TOKEN_KEY,
+  createTestCustomerSession,
+  getAdminTestLogins,
   lookupLoginRole,
   pinLogin,
   requestRenewal,
   unifiedLogin,
+  type AdminTestLogin,
   type RolePreview,
 } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
@@ -40,9 +45,83 @@ export function LoginPage() {
   const [codePin, setCodePin] = useState("");
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeError, setCodeError] = useState("");
+  const [testLogins, setTestLogins] = useState<AdminTestLogin[] | null>(null);
+  const [testCustomerPhone, setTestCustomerPhone] = useState("");
+  const [testBusy, setTestBusy] = useState("");
+  const [testError, setTestError] = useState("");
 
   const expired = isExpiredMessage(error);
   const emailLooksComplete = email.includes("@") && /\.[a-z]{2,}$/i.test(email.trim());
+
+  const readAdminToken = () => {
+    try {
+      return localStorage.getItem(ADMIN_TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  };
+
+  // Test logins are admin-only: no admin session means the panel never loads
+  // and the credentials never reach a visitor's browser.
+  useEffect(() => {
+    const adminToken = readAdminToken();
+    if (!adminToken) return;
+    let cancelled = false;
+    void getAdminTestLogins(adminToken)
+      .then((data) => {
+        if (cancelled) return;
+        setTestLogins(data.accounts);
+        setTestCustomerPhone(data.customerPhone || "");
+      })
+      .catch(() => {
+        /* expired or missing admin session: keep the panel hidden */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const openTestClient = async (row: AdminTestLogin) => {
+    setTestBusy(`client:${row.id}`);
+    setTestError("");
+    try {
+      const data = await unifiedLogin(row.email, row.password);
+      if (data.role !== "owner") throw new Error("This test login is not an owner account.");
+      try {
+        sessionStorage.setItem(SESSION_KEY, data.token);
+        localStorage.setItem(SESSION_KEY, data.token);
+      } catch {
+        /* ignore */
+      }
+      window.location.assign(`/owner/${encodeURIComponent(data.token)}`);
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : "Could not open the client console.");
+      setTestBusy("");
+    }
+  };
+
+  const openTestCustomer = async (row: AdminTestLogin) => {
+    const adminToken = readAdminToken();
+    if (!adminToken) {
+      setTestError("Admin session ended. Sign in again to use test logins.");
+      return;
+    }
+    setTestBusy(`customer:${row.id}`);
+    setTestError("");
+    try {
+      const data = await createTestCustomerSession(adminToken, row.id);
+      try {
+        localStorage.setItem(CUSTOMER_TOKEN_KEY, data.token);
+        localStorage.setItem(CUSTOMER_PHONE_KEY, data.phone);
+      } catch {
+        /* ignore */
+      }
+      window.location.assign(`/u/${encodeURIComponent(data.businessId)}`);
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : "Could not open the customer view.");
+      setTestBusy("");
+    }
+  };
 
   useEffect(() => {
     const value = email.trim();
@@ -137,7 +216,7 @@ export function LoginPage() {
   };
 
   return (
-    <ProductShell maxWidth="max-w-md" label="Sign in">
+    <ProductShell maxWidth={testLogins ? "max-w-2xl" : "max-w-md"} label="Sign in">
       <div className="mx-auto mt-8 w-full max-w-sm">
         <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-7">
           <span className="grid h-11 w-11 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
@@ -374,6 +453,94 @@ export function LoginPage() {
           </p>
         </div>
       </div>
+
+      {testLogins ? (
+        <section
+          aria-label="Admin test logins"
+          className="mx-auto mt-6 w-full max-w-2xl rounded-3xl border border-white/10 bg-ink-900/80 p-5 backdrop-blur-xl sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-300/80">
+                Admin only
+              </p>
+              <h2 className="mt-1 font-display text-lg font-semibold text-white">Test logins</h2>
+              <p className="mt-1 text-[11.5px] leading-relaxed text-silver-500">
+                One client console and one customer view for each of the ten plans. This panel
+                only appears when a signed-in admin opens this page, so visitors never see these
+                accounts.
+              </p>
+            </div>
+            <a href="/admin" className="text-[11px] text-silver-500 transition hover:text-white">
+              Back to admin
+            </a>
+          </div>
+
+          {testError ? (
+            <p role="alert" className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
+              {testError}
+            </p>
+          ) : null}
+
+          <ul className="mt-4 grid gap-2">
+            {testLogins.map((row) => (
+              <li key={row.id} className="rounded-xl border border-white/10 bg-ink-950/50 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] font-semibold text-white">{row.label}</p>
+                    <p className="mt-0.5 break-all font-mono text-[10.5px] text-silver-400">
+                      {row.email} · {row.password}
+                    </p>
+                    <p className="break-all font-mono text-[10.5px] text-silver-600">
+                      4-digit code {row.pin}
+                      {row.pinId ? ` · ID ${row.pinId}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void openTestClient(row)}
+                      disabled={!row.seeded || Boolean(testBusy)}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {testBusy === `client:${row.id}` ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : null}
+                      Client console
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openTestCustomer(row)}
+                      disabled={!row.seeded || Boolean(testBusy)}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 text-[11px] font-semibold text-emerald-200 transition hover:border-emerald-400/50 hover:text-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {testBusy === `customer:${row.id}` ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : null}
+                      Customer view
+                    </button>
+                  </div>
+                </div>
+                {!row.seeded ? (
+                  <p className="mt-2 text-[10.5px] text-amber-200/80">
+                    This test account is not seeded on this server yet.
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+
+          <p className="mt-3 text-[10.5px] leading-relaxed text-silver-600">
+            Client console uses the real owner email login for that plan. Customer view signs in
+            as the preview guest{testCustomerPhone ? ` (${testCustomerPhone})` : ""} and opens the
+            customer home of the same business. Real customer sign-in with mobile OTP is at{" "}
+            <a href="/user/login" className="text-amber-300 transition hover:text-amber-200">
+              /user/login
+            </a>
+            .
+          </p>
+        </section>
+      ) : null}
     </ProductShell>
   );
 }

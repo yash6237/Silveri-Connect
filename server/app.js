@@ -28,6 +28,7 @@ import {
 import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, readPlanDoc, savePlans } from "./plans.js";
 import { createPin, rotatePin, revokePin, listPins, checkPin } from "./pins.js";
+import { TEST_LOGINS, TEST_OWNER_PASSWORD, TEST_CUSTOMER_PHONE, testLoginById } from "./test-logins.js";
 import { buildSitemap } from "./sitemap.js";
 import {
   leadMail,
@@ -2793,6 +2794,81 @@ app.post("/api/admin/seed-credentials", rateLimit, requireAdmin, async (req, res
     res.status(201).json({ email, password, businessId: business.id });
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message || "Could not generate test credentials." });
+  }
+});
+
+/* Ready-made test logins for the admin-only panel on /login. The browser
+ * bundle carries no credentials: a signed-in admin reads this list, then opens
+ * a client console (real owner login) or a customer home (preview session for
+ * the same business) one click at a time. */
+app.get("/api/admin/test-logins", requireAdmin, async (_req, res) => {
+  const accounts = [];
+  for (const combo of TEST_LOGINS) {
+    const business = await getBusinessByOwnerEmail(combo.email);
+    const pins = business
+      ? (await listPins(business.id)).filter((pin) => pin.active && pin.scope === combo.id)
+      : [];
+    accounts.push({
+      id: combo.id,
+      label: combo.label,
+      products: combo.products,
+      plan: combo.plan,
+      email: combo.email,
+      password: TEST_OWNER_PASSWORD,
+      pin: combo.pin,
+      pinId: pins[0]?.id || "",
+      businessId: business?.id || "",
+      businessName: business?.name || "",
+      slug: business?.slug || "",
+      storeCode: business?.storeCode || "",
+      seeded: Boolean(business && pins[0]),
+    });
+  }
+  res.json({ accounts, customerPhone: TEST_CUSTOMER_PHONE });
+});
+
+app.post("/api/admin/test-logins/customer-session", requireAdmin, rateLimit, async (req, res) => {
+  try {
+    const combo = testLoginById(req.body?.comboId);
+    if (!combo) {
+      res.status(400).json({ error: "Choose a valid test plan." });
+      return;
+    }
+    const business = await getBusinessByOwnerEmail(combo.email);
+    if (!business) {
+      res.status(404).json({ error: "This test account is not seeded yet." });
+      return;
+    }
+    if (sendPublicUnavailable(res, business)) return;
+    const record = await findOrCreateCustomer(TEST_CUSTOMER_PHONE, "Preview Guest", business.id);
+    const token = signToken({
+      role: "customer",
+      sessionKind: "customer",
+      customerId: record.id,
+      mobileHash: record.mobileHash,
+      businessId: business.id,
+      exp: Date.now() + CUSTOMER_TOKEN_TTL_MS,
+    });
+    await logActivity({
+      type: "test_customer_session",
+      businessId: business.id,
+      actorId: "admin",
+      actorRole: "admin",
+      message: "Issued a test customer session",
+      meta: { comboId: combo.id },
+    });
+    res.json({
+      token,
+      customerId: record.id,
+      phone: TEST_CUSTOMER_PHONE,
+      mobileMasked: record.mobileMasked,
+      businessId: business.id,
+      businessName: business.name,
+      slug: business.slug,
+      storeCode: business.storeCode,
+    });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || "Could not open the customer preview." });
   }
 });
 

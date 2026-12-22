@@ -1447,6 +1447,52 @@ export async function createSeedCredentials(
   });
 }
 
+export type AdminTestLogin = {
+  id: string;
+  label: string;
+  products: string[];
+  plan: string;
+  email: string;
+  password: string;
+  pin: string;
+  pinId: string;
+  businessId: string;
+  businessName: string;
+  slug: string;
+  storeCode: string;
+  seeded: boolean;
+};
+
+/** Admin-only: ready-made test logins shown on /login to a signed-in admin. */
+export async function getAdminTestLogins(
+  token: string
+): Promise<{ accounts: AdminTestLogin[]; customerPhone: string }> {
+  return api("/admin/test-logins", { headers: adminHeaders(token) });
+}
+
+export type TestCustomerSession = {
+  token: string;
+  customerId: string;
+  phone: string;
+  mobileMasked: string;
+  businessId: string;
+  businessName: string;
+  slug: string;
+  storeCode: string;
+};
+
+/** Admin-only: open the customer side of one preview business. */
+export async function createTestCustomerSession(
+  token: string,
+  comboId: string
+): Promise<TestCustomerSession> {
+  return api("/admin/test-logins/customer-session", {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: JSON.stringify({ comboId }),
+  });
+}
+
 export const CUSTOMER_TOKEN_KEY = "silveri_customer_token";
 /** Kept on this device only so a signed-in guest need not retype their number. */
 export const CUSTOMER_PHONE_KEY = "silveri_customer_phone";

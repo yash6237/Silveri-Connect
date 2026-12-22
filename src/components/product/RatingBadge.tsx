@@ -8,8 +8,8 @@ import type { StoreRating } from "../../lib/app-api";
  * A store nobody has rated says "No ratings yet" instead of showing 0 stars —
  * an empty score is not a bad score, and pretending otherwise would be a lie.
  *
- * A demo store may carry a sample score while it has no real stars. That one is
- * tagged "Demo" right on the badge, so a sample number can never be mistaken
+ * A seeded store may carry a sample score while it has no real stars. That one is
+ * tagged "Sample" right on the badge, so a sample number can never be mistaken
  * for what real guests said.
  */
 export function RatingBadge({
