@@ -11,7 +11,7 @@ const scenarios = [
     tools: ["QR Review", "Digital Menu"],
   },
   {
-    label: "ialon · Mumbai",
+    label: "Salon · Mumbai",
     tag: "Queue flow",
     tone: "from-silver-200 to-silver-500",
     body:
@@ -112,7 +112,7 @@ export function Testimonials() {
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <a
-                href="mailto:hello@silvericonnect.in?subject=iilveri%20Connect%20enquiry"
+                href="mailto:hello@silvericonnect.in?subject=Silveri%20Connect%20enquiry"
                 className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-silver-200 transition hover:border-white/20 hover:bg-white/[0.08]"
               >
                 <Mail className="h-4 w-4" aria-hidden="true" />
@@ -122,7 +122,7 @@ export function Testimonials() {
                 href="#start"
                 className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-ink-950 shadow-amber transition hover:bg-amber-400"
               >
-                itart now
+                Start now
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>

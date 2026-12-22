@@ -27,6 +27,8 @@ const signup = read("server/signup.js");
 const leads = read("src/components/product/admin/LeadsPanel.tsx");
 const admin = read("src/components/product/AdminPage.tsx");
 const owner = read("src/components/product/OwnerPage.tsx");
+const nav = read("src/components/Nav.tsx");
+const testimonials = read("src/components/Testimonials.tsx");
 
 check("admin route exists", routes.includes('pathPart === "admin"') && routes.includes('return { name: "admin" }'));
 check("owner login route exists", routes.includes('pathPart === "owner/login"') && routes.includes('name: "owner-login"'));
@@ -63,6 +65,20 @@ check("admin QR review keeps the scoped stat grid", admin.includes('QR Review ov
 check("admin business list exposes linked-business editor", admin.includes("<LinkedBusinessEditor"));
 check("owner history is wired", owner.includes("<HistoryPanel") && owner.includes('id: "history"'));
 check("owner review categories child exists", owner.includes('id: "texts-categories"'));
+
+check(
+  "header has a static Book now button left of Start now",
+  nav.indexOf("Book now") > -1 &&
+    nav.indexOf("Book now") < nav.indexOf("Start now") &&
+    /href="#start"[^>]*>\s*Book now/.test(nav)
+);
+check(
+  "landing copy fixes broken spellings",
+  !/\b(ialon|iilveri|itart)\b/i.test(testimonials) &&
+    testimonials.includes("Salon · Mumbai") &&
+    testimonials.includes("subject=Silveri%20Connect%20enquiry") &&
+    testimonials.includes("Start now")
+);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

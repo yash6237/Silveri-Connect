@@ -183,15 +183,15 @@ const DEMO_BUSINESS = {
   id: "demo_business",
   slug: DEMO_SLUG,
   schemaVersion: 3,
-  name: "Silveri Demo Café",
-  address: "Demo mode · nothing is saved",
+  name: "Silveri Café",
+  address: "Preview mode · nothing is saved",
   type: "restaurant",
   brandId: "silveri-demo",
-  brandName: "Silveri Demo",
+  brandName: "Silveri",
   storeCode: "demo",
-  storeNumber: "Demo 1",
+  storeNumber: "1",
   city: "Pune",
-  area: "Demo counter",
+  area: "Preview counter",
   phone: "",
   hours: "9:00 am – 11:00 pm",
   avgServiceMin: 8,
@@ -201,7 +201,7 @@ const DEMO_BUSINESS = {
   review: {
     googleUrl: "https://www.google.com/maps",
     poolSource: "curated",
-    texts: fallbackPool("Silveri Demo Café", "restaurant"),
+    texts: fallbackPool("Silveri Café", "restaurant"),
   },
   menu: {
     updatedAt: null,
@@ -306,7 +306,7 @@ function demoQueueEntry(phone, name) {
   return {
     id: "demo_entry",
     token: 4,
-    name: (name || "").trim() || "Demo guest",
+    name: (name || "").trim() || "Guest",
     phone: phone ? phone.slice(-4) : "",
     status: "waiting",
     joinedAt: new Date(now).toISOString(),
@@ -372,7 +372,7 @@ function demoQueueSnapshot(entryId) {
       {
         id: "demo_prev_0",
         token: 0,
-        name: "Demo guest",
+        name: "Guest",
         phone: "",
         status: "done",
         joinedAt: minutesAgo(25),
@@ -5009,7 +5009,7 @@ app.post("/api/orders", async (req, res) => {
   const body = parsed.data;
   const ref = (body.slug || "").toLowerCase();
   if (ref === DEMO_SLUG || body.restaurantId === DEMO_BUSINESS.id) {
-    res.status(400).json({ error: "This is a demo menu. Orders are not saved here." });
+    res.status(400).json({ error: "Orders are not saved on this preview menu." });
     return;
   }
   const fallbackId = body.restaurantId;

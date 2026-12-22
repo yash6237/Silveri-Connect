@@ -8,17 +8,17 @@ export function Logo({ onClick }: { onClick?: () => void }) {
     <a
       href="#top"
       onClick={onClick}
-      className="group flex min-h-[44px] items-center gap-2.5"
+      className="group flex min-h-[44px] items-center gap-1.5 sm:gap-2.5"
     >
-      <span className="relative grid h-9 w-9 place-items-center rounded-xl bg-ink-800 ring-1 ring-white/10 transition group-hover:ring-amber-500/40">
-        <span className="h-5 w-5 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] shadow-[inset_-3px_-4px_8px_rgba(0,0,0,0.45)]" />
-        <span className="absolute h-3 w-8 -rotate-[24deg] rounded-[50%] border border-amber-500/80" />
+      <span className="relative grid h-7 w-7 place-items-center rounded-xl bg-ink-800 ring-1 ring-white/10 transition group-hover:ring-amber-500/40 sm:h-9 sm:w-9">
+        <span className="h-3.5 w-3.5 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] shadow-[inset_-3px_-4px_8px_rgba(0,0,0,0.45)] sm:h-5 sm:w-5" />
+        <span className="absolute h-2.5 w-6 -rotate-[24deg] rounded-[50%] border border-amber-500/80 sm:h-3 sm:w-8" />
       </span>
       <span className="flex flex-col leading-none">
-        <span className="font-display text-[15px] font-semibold tracking-tight text-white">
+        <span className="font-display text-[13px] font-semibold tracking-tight text-white sm:text-[15px]">
           Silveri <span className="text-silver-400">Connect</span>
         </span>
-        <span className="mt-1 text-[9px] font-medium uppercase tracking-[0.22em] text-silver-500">
+        <span className="mt-1 text-[8px] font-medium uppercase tracking-[0.18em] text-silver-500 sm:text-[9px] sm:tracking-[0.22em]">
           Digital tools
         </span>
       </span>
@@ -61,7 +61,7 @@ export function Nav() {
       <div className="container-x">
         <div
           className={clsx(
-            "glass mt-3 flex items-center justify-between rounded-2xl px-4 transition-all duration-300 sm:px-5",
+            "glass mt-3 flex items-center justify-between rounded-2xl px-3 transition-all duration-300 sm:px-5",
             scrolled ? "h-14 shadow-[0_16px_40px_-20px_rgba(0,0,0,0.9)]" : "h-16"
           )}
         >
@@ -97,6 +97,12 @@ export function Nav() {
 
           <div className="hidden items-center gap-2 lg:flex">
             <a
+              href="#start"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-4 text-[13.5px] font-semibold text-silver-200 transition hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
+            >
+              Book now
+            </a>
+            <a
               href="/signup"
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-[13.5px] font-bold text-ink-950 shadow-amber transition hover:-translate-y-0.5 hover:bg-amber-400"
             >
@@ -104,12 +110,20 @@ export function Nav() {
             </a>
           </div>
 
-          <a
-            href="/signup"
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-[12.5px] font-bold text-ink-950 shadow-amber lg:hidden"
-          >
-            Start now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
+          <div className="flex items-center gap-1 lg:hidden">
+            <a
+              href="#start"
+              className="hidden min-h-[40px] items-center rounded-xl border border-white/[0.12] bg-white/[0.04] px-2 text-[11px] font-semibold text-silver-200 transition hover:border-white/20 hover:bg-white/[0.08] min-[360px]:inline-flex"
+            >
+              Book now
+            </a>
+            <a
+              href="/signup"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-xl bg-amber-500 px-2.5 text-[11.5px] font-bold text-ink-950 shadow-amber"
+            >
+              Start now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>
         </div>
       </div>
     </header>
