@@ -294,10 +294,10 @@ check(
     shareSrc.includes("data-link-actions")
 );
 check(
-  "admin base/purpose link + QR rows use shared copy/share",
+  "admin purpose link + QR rows use shared copy/share (no base page link)",
   adminSrc.includes('<LinkShareActions') &&
     adminSrc.includes("url={qrValue}") &&
-    adminSrc.includes("url={reviewBase}") &&
+    !adminSrc.includes("Base page") &&
     adminSrc.includes("url={shortLink(activeQr.code as string)}") &&
     /purposeQrs\.map[\s\S]{0,2600}<LinkShareActions/.test(adminSrc)
 );
@@ -318,12 +318,21 @@ check(
     !/id: "texts",[\s\S]{0,120}icon: MessageSquare/.test(ownerPageSrc)
 );
 check(
-  "owner keeps dead quick-links block removed and shows plan links box",
+  "owner keeps dead quick-links block and dashboard links box removed",
   !ownerPageSrc.includes('className="mt-2 hidden"') &&
-    ownerPageSrc.includes("function OwnerLinksBox") &&
-    ownerPageSrc.includes("data-owner-links") &&
-    ownerPageSrc.includes("url: rewardLink(storeRef)") &&
-    /activeTabAllowed && !hasOwnLinkCard/.test(ownerPageSrc)
+    !ownerPageSrc.includes("function OwnerLinksBox") &&
+    !ownerPageSrc.includes("data-owner-links") &&
+    !/activeTabAllowed && !hasOwnLinkCard/.test(ownerPageSrc) &&
+    ownerPageSrc.includes("rewardLink(storeRef)") &&
+    ownerPageSrc.includes("data-tab-link")
+);
+check(
+  "admin removes Base page link and keeps billing fields out of module tabs",
+  !adminSrc.includes("Base page") &&
+    !adminSrc.includes("Copy base") &&
+    adminSrc.includes("BUSINESS_ROW_GRID_SCOPED") &&
+    /\{!businessScope \? \(\s*<div className="mt-3 rounded-xl[\s\S]{0,500}Subscription/.test(adminSrc) &&
+    /\{!businessScope \? \(\s*<div className="min-w-0">[\s\S]{0,300}Owner not added/.test(adminSrc)
 );
 check(
   "setup checklist removed from owner insights UI",

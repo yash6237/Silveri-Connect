@@ -153,6 +153,8 @@ type ModuleScope = "review" | "menu" | "queue";
  *  header word on one row and to the action buttons on another. */
 const BUSINESS_ROW_GRID =
   "lg:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.9fr)_208px]";
+/** Module tabs show only the client + actions; owner/plan/expiry are billing data. */
+const BUSINESS_ROW_GRID_SCOPED = "lg:grid-cols-[minmax(0,1fr)_208px]";
 
 /** Page title + one-line description for every sidebar item. */
 const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
@@ -2455,18 +2457,20 @@ function AdminConsole() {
               </div>
 
               {/* Table header — hidden on phones where rows stack instead. */}
-              <div
-                className={clsx(
-                  "hidden gap-3 rounded-lg border border-white/10 bg-white/[0.03] px-3.5 py-2 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-silver-500 lg:grid",
-                  BUSINESS_ROW_GRID
-                )}
-              >
-                <span>Business</span>
-                <span>Owner</span>
-                <span>Plan</span>
-                <span>Expiry</span>
-                <span className="text-right">Actions</span>
-              </div>
+              {!businessScope ? (
+                <div
+                  className={clsx(
+                    "hidden gap-3 rounded-lg border border-white/10 bg-white/[0.03] px-3.5 py-2 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-silver-500 lg:grid",
+                    BUSINESS_ROW_GRID
+                  )}
+                >
+                  <span>Business</span>
+                  <span>Owner</span>
+                  <span>Plan</span>
+                  <span>Expiry</span>
+                  <span className="text-right">Actions</span>
+                </div>
+              ) : null}
             </div>
 
             {visibleBusinesses.length === 0 ? (
@@ -2485,7 +2489,6 @@ function AdminConsole() {
                 {pagedBusinesses.map((rest) => {
                   const isOpen = rest.id === selectedId;
                   const modules = rest.modules ?? { review: true, menu: false, queue: false };
-                  const reviewBase = reviewQrLink(rest.storeCode || rest.slug, rest.id, "");
                   // Module pages (QR Review / Digital Menu / Waiting Queue) show
                   // only their own QR, link and actions. All Business keeps the
                   // full three-way bundle.
@@ -2528,7 +2531,7 @@ function AdminConsole() {
                       <div
                         className={clsx(
                           "grid gap-3 p-3.5 lg:items-center",
-                          BUSINESS_ROW_GRID
+                          businessScope ? BUSINESS_ROW_GRID_SCOPED : BUSINESS_ROW_GRID
                         )}
                       >
                         <div className="flex min-w-0 items-center gap-3">
@@ -2567,62 +2570,68 @@ function AdminConsole() {
                           </div>
                         </div>
 
-                        <div className="min-w-0">
-                          <p className="truncate text-[12px] font-medium text-silver-200">
-                            {rest.ownerName || "Owner not added"}
-                          </p>
-                          <p className="truncate text-[10.5px] text-silver-500">
-                            {rest.phone || rest.owner?.email || "No contact"}
-                          </p>
-                          {linkedLabels[rest.id]?.length ? (
-                            <p className="mt-0.5 truncate text-[9.5px] font-semibold text-amber-300/80">
-                              Linked: {linkedLabels[rest.id].join(", ")}
+                        {!businessScope ? (
+                          <div className="min-w-0">
+                            <p className="truncate text-[12px] font-medium text-silver-200">
+                              {rest.ownerName || "Owner not added"}
                             </p>
-                          ) : null}
-                        </div>
+                            <p className="truncate text-[10.5px] text-silver-500">
+                              {rest.phone || rest.owner?.email || "No contact"}
+                            </p>
+                            {linkedLabels[rest.id]?.length ? (
+                              <p className="mt-0.5 truncate text-[9.5px] font-semibold text-amber-300/80">
+                                Linked: {linkedLabels[rest.id].join(", ")}
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
 
-                        <div className="min-w-0">
-                          <p className="truncate text-[12px] font-medium text-silver-200">
-                            {rest.subscription?.plan
-                              ? planLabelFor(rest.subscription.plan)
-                              : "No plan"}
-                          </p>
-                          <p className="truncate text-[10.5px] text-silver-500">
-                            {rest.subscription?.amount
-                              ? `₹${rest.subscription.amount.toLocaleString("en-IN")}`
-                              : "No amount"}
-                          </p>
-                          {view === "business-all" ? (
-                            <select
-                              aria-label={`Plan for ${rest.name}`}
-                              value={rest.subscription?.plan || ""}
-                              disabled={rowPlanBusy === rest.id}
-                              onChange={(event) => void changeRowPlan(rest, event.target.value)}
-                              className="mt-1 min-h-[28px] w-full max-w-[140px] rounded-md border border-white/10 bg-ink-950/70 px-1.5 text-[10px] text-silver-300 disabled:opacity-50"
+                        {!businessScope ? (
+                          <div className="min-w-0">
+                            <p className="truncate text-[12px] font-medium text-silver-200">
+                              {rest.subscription?.plan
+                                ? planLabelFor(rest.subscription.plan)
+                                : "No plan"}
+                            </p>
+                            <p className="truncate text-[10.5px] text-silver-500">
+                              {rest.subscription?.amount
+                                ? `₹${rest.subscription.amount.toLocaleString("en-IN")}`
+                                : "No amount"}
+                            </p>
+                            {view === "business-all" ? (
+                              <select
+                                aria-label={`Plan for ${rest.name}`}
+                                value={rest.subscription?.plan || ""}
+                                disabled={rowPlanBusy === rest.id}
+                                onChange={(event) => void changeRowPlan(rest, event.target.value)}
+                                className="mt-1 min-h-[28px] w-full max-w-[140px] rounded-md border border-white/10 bg-ink-950/70 px-1.5 text-[10px] text-silver-300 disabled:opacity-50"
+                              >
+                                <option value="">No plan</option>
+                                {plans.map((plan) => (
+                                  <option key={plan.id} value={plan.id}>
+                                    {plan.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : null}
+                          </div>
+                        ) : null}
+
+                        {!businessScope ? (
+                          <div className="min-w-0 space-y-1">
+                            <p className="truncate text-[12px] font-medium text-silver-200">
+                              {rest.subscription?.endDate || "No expiry"}
+                            </p>
+                            <span
+                              className={clsx(
+                                "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold",
+                                planState(rest).tone
+                              )}
                             >
-                              <option value="">No plan</option>
-                              {plans.map((plan) => (
-                                <option key={plan.id} value={plan.id}>
-                                  {plan.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : null}
-                        </div>
-
-                        <div className="min-w-0 space-y-1">
-                          <p className="truncate text-[12px] font-medium text-silver-200">
-                            {rest.subscription?.endDate || "No expiry"}
-                          </p>
-                          <span
-                            className={clsx(
-                              "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold",
-                              planState(rest).tone
-                            )}
-                          >
-                            {planState(rest).text}
-                          </span>
-                        </div>
+                              {planState(rest).text}
+                            </span>
+                          </div>
+                        ) : null}
 
                         <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
                           <button
@@ -2733,7 +2742,7 @@ function AdminConsole() {
                               <div>
                                 <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
                                   {purpose === "review" ? "Review link" : purpose === "menu" ? "Menu link" : "Queue link"}
-                                  {activeQr?.label ? ` · ${activeQr.label}` : purpose === "review" ? " · Base page" : ""}
+                                  {activeQr?.label ? ` · ${activeQr.label}` : ""}
                                 </p>
                                 <div className="mt-1 flex flex-wrap items-center gap-2">
                                   <p className="min-w-0 flex-1 break-all text-[11px] text-silver-300">
@@ -2758,20 +2767,6 @@ function AdminConsole() {
                                     copyLabel="Copy link"
                                   />
                                 </div>
-                                {purpose === "review" && activeUrl !== reviewBase ? (
-                                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                                    <p className="min-w-0 flex-1 break-all text-[10px] text-silver-600">
-                                      Base page: {reviewBase}
-                                    </p>
-                                    <LinkShareActions
-                                      url={reviewBase}
-                                      title={`${rest.name} review page`}
-                                      text={`Leave a review for ${rest.name}`}
-                                      copyLabel="Copy base"
-                                      showLabels={false}
-                                    />
-                                  </div>
-                                ) : null}
                               </div>
 
                               {activeQr?.code ? (
@@ -2950,6 +2945,7 @@ function AdminConsole() {
                             </div>
                           </div>
 
+                          {!businessScope ? (
                           <div className="mt-3 rounded-xl border border-white/10 bg-ink-950/40 p-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
@@ -3043,6 +3039,7 @@ function AdminConsole() {
                               )
                             ) : null}
                           </div>
+                          ) : null}
 
                           {!businessScope ? (
                             <div className="mt-3">

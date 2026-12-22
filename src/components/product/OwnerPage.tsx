@@ -115,7 +115,7 @@ function ratingTotals(stats: Restaurant["stats"] | undefined) {
   return { positive, negative, total, average: total ? weighted / total : 0 };
 }
 
-/** One link row, repeated identically on every module tab and in the plan links box. */
+/** One link row, repeated identically on every module tab. */
 function TabLinkCard({
   label,
   description,
@@ -151,55 +151,6 @@ function TabLinkCard({
         >
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> {openLabel}
         </a>
-      </div>
-    </section>
-  );
-}
-
-type PlanLink = {
-  key: string;
-  label: string;
-  description: string;
-  url: string;
-  title: string;
-  text: string;
-  openLabel: string;
-};
-
-/** Plan-based quick share box shown at the top of every non-module tab. */
-function OwnerLinksBox({ links }: { links: PlanLink[] }) {
-  if (links.length === 0) return null;
-  return (
-    <section
-      data-owner-links
-      className="rounded-2xl border border-white/10 bg-white/[0.02] p-3"
-      aria-label="Your links"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-            Your links
-          </h2>
-          <p className="mt-0.5 text-[10.5px] text-silver-500">
-            Links included in your current plan. Copy or share any of them.
-          </p>
-        </div>
-        <span className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-silver-400">
-          {links.length} active
-        </span>
-      </div>
-      <div className="mt-2.5 space-y-2">
-        {links.map((link) => (
-          <TabLinkCard
-            key={link.key}
-            label={link.label}
-            description={link.description}
-            url={link.url}
-            title={link.title}
-            text={link.text}
-            openLabel={link.openLabel}
-          />
-        ))}
       </div>
     </section>
   );
@@ -419,70 +370,6 @@ export function OwnerPage({ token }: { token: string }) {
   const clientScope = scopeFromFeatures(features, modules, pinScope);
   const featureAllowed = (key: "review" | "menu" | "queue" | "rewards") => clientScope[key];
   const storeRef = restaurant.storeCode || restaurant.slug || "";
-  // Plan-based links: every login sees only the modules its plan includes.
-  const planLinks: PlanLink[] = [
-    ...(featureAllowed("review")
-      ? [
-          {
-            key: "review",
-            label: "Review page",
-            description: "Public review page for this outlet",
-            url: publicLink(storeRef),
-            title: `${restaurant.name} review page`,
-            text: `Leave a review for ${restaurant.name}`,
-            openLabel: "Open review",
-          },
-        ]
-      : []),
-    ...(featureAllowed("menu")
-      ? [
-          {
-            key: "menu",
-            label: "Digital menu",
-            description: "Public menu page for this outlet",
-            url: menuLink(storeRef),
-            title: `${restaurant.name} menu`,
-            text: `View the menu for ${restaurant.name}`,
-            openLabel: "Open menu",
-          },
-        ]
-      : []),
-    ...(featureAllowed("queue")
-      ? [
-          {
-            key: "queue",
-            label: "Waiting queue",
-            description: "Public queue page for this outlet",
-            url: queueLink(storeRef),
-            title: `${restaurant.name} waiting queue`,
-            text: `Join the waiting queue at ${restaurant.name}`,
-            openLabel: "Open queue",
-          },
-        ]
-      : []),
-    ...(featureAllowed("rewards")
-      ? [
-          {
-            key: "rewards",
-            label: "Digital rewards",
-            description: "Public rewards page for this outlet",
-            url: rewardLink(storeRef),
-            title: `${restaurant.name} rewards`,
-            text: `Collect rewards at ${restaurant.name}`,
-            openLabel: "Open rewards",
-          },
-        ]
-      : []),
-  ];
-  // Tabs that carry their own module link card at the top; every other tab
-  // (dashboard, plan, history, profile, customers) shows the plan links box.
-  const hasOwnLinkCard =
-    tab === "texts" ||
-    tab === "texts-categories" ||
-    tab === "review-feedback" ||
-    tab === "menu" ||
-    tab === "queue" ||
-    tab === "rewards";
   const activeTabAllowed =
     tab === "overview" ||
     tab === "my-plan" ||
@@ -662,12 +549,6 @@ export function OwnerPage({ token }: { token: string }) {
               {renewNotice}
             </p>
           ) : null}
-        </div>
-      ) : null}
-
-      {activeTabAllowed && !hasOwnLinkCard ? (
-        <div className="mt-4">
-          <OwnerLinksBox links={planLinks} />
         </div>
       ) : null}
 
