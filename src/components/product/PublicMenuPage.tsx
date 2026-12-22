@@ -26,6 +26,13 @@ import { ShareButton } from "./ShareButton";
 
 type Step = "loading" | "error" | "ready";
 
+// Demo previews live under the preview store code, but events must keep the
+// demo slug so the server can recognise and discard them without a lookup.
+function eventSlugFor(restaurant: Pick<MenuPayload["restaurant"], "id" | "slug" | "storeCode">, fallback: string): string {
+  if (restaurant.id === "demo_business" || fallback === "silveri-demo") return fallback;
+  return restaurant.storeCode || restaurant.slug || fallback;
+}
+
 function priceNumber(value: string): number {
   const match = String(value || "").match(/(\d+(?:\.\d+)?)/);
   return match ? Number(match[1]) : 0;
@@ -76,7 +83,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
       if (menuViewLogged.current !== result.restaurant.id) {
         menuViewLogged.current = result.restaurant.id;
         void recordEvent({
-          slug: result.restaurant.storeCode || result.restaurant.slug || slug,
+          slug: eventSlugFor(result.restaurant, slug),
           restaurantId: result.restaurant.id,
           brandId: result.restaurant.brandId,
           type: "menu_view",
@@ -199,7 +206,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
       });
       setPlaced({ id: result.order.id, total: result.order.total });
       void recordEvent({
-        slug: data.restaurant.storeCode || data.restaurant.slug,
+        slug: eventSlugFor(data.restaurant, slug),
         restaurantId: data.restaurant.id,
         type: "order",
       });
@@ -505,7 +512,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                             onClick={() => {
                               setEaseChoice(option.key);
                               void recordEvent({
-                                slug: data.restaurant.storeCode || data.restaurant.slug || slug,
+                                slug: eventSlugFor(data.restaurant, slug),
                                 restaurantId: data.restaurant.id,
                                 brandId: data.restaurant.brandId,
                                 type: "ease",

@@ -103,6 +103,7 @@ check(
   "public flows send menu opens and one-tap ease answers",
   publicMenu.includes('type: "menu_view"') &&
     publicMenu.includes('type: "ease"') &&
+    publicMenu.includes("eventSlugFor") &&
     publicMenu.includes("Was ordering easy?") &&
     publicReview.includes('type: "ease"') &&
     publicReview.includes("Was this easy to use?")
