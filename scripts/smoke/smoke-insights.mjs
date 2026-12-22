@@ -69,6 +69,15 @@ check("insights endpoint returns real aggregation", before.status === 200 && typ
 check("every enabled product has a scan counter", JSON.stringify(Object.keys(before.json?.today?.scansByProduct || {}).sort()) === JSON.stringify(["menu", "queue", "review", "rewards"]), JSON.stringify(before.json?.today?.scansByProduct));
 check("checklist starts with staff pending", before.json?.checklist?.find((item) => item.id === "staff")?.state === "pending", JSON.stringify(before.json?.checklist));
 check("profile and products show green ticks", ["profile", "products", "links"].every((id) => before.json?.checklist?.find((item) => item.id === id)?.state === "complete"), JSON.stringify(before.json?.checklist));
+check(
+  "ux funnel starts empty for enabled products",
+  before.json?.ux?.rangeDays === 7 &&
+    before.json?.ux?.review?.scans === 0 &&
+    before.json?.ux?.queue?.joined === 0 &&
+    before.json?.ux?.menu?.opens === 0 &&
+    before.json?.ux?.ease?.total === 0,
+  JSON.stringify(before.json?.ux)
+);
 
 const pin = await call("/api/admin/pins", {
   method: "POST",
@@ -144,6 +153,86 @@ const narrowLogin = await call("/api/client/pin-login", { method: "POST", body: 
 const narrowInsights = await call("/api/owner/insights", { token: narrowLogin.json?.token });
 check("PIN scope narrows visible products only", narrowInsights.status === 200 && JSON.stringify(narrowInsights.json?.products) === JSON.stringify(["review"]), JSON.stringify(narrowInsights.json?.products));
 check("narrowed insights drop queue and reward counters", narrowInsights.json?.today?.visits === 0 && narrowInsights.json?.today?.pointsIssued === 0, JSON.stringify(narrowInsights.json?.today));
+check(
+  "narrowed insights hide disabled ux funnels",
+  narrowInsights.json?.ux?.queue === null &&
+    narrowInsights.json?.ux?.menu === null &&
+    narrowInsights.json?.ux?.review !== null,
+  JSON.stringify(narrowInsights.json?.ux)
+);
+
+const uxEvent = (body) =>
+  call("/api/events", {
+    method: "POST",
+    body: { slug, restaurantId: businessId, sessionId: `ux_${stamp}`, ...body },
+  });
+await uxEvent({ type: "rate", rating: 5 });
+await uxEvent({ type: "push", rating: 5, review: "Great service", clicked: true });
+await uxEvent({ type: "ease", rating: 5 });
+await uxEvent({ type: "ease", rating: 1 });
+await uxEvent({ type: "menu_view" });
+await uxEvent({ type: "order" });
+const served = await call(
+  `/api/owner/queue/${encodeURIComponent(joined.json?.entry?.id || "")}/visited?token=${encodeURIComponent(ownerToken || "")}`,
+  { method: "POST" }
+);
+check("queue guest marked visited for ux", served.status === 200, JSON.stringify(served.json).slice(0, 120));
+
+const uxAfter = await call(`/api/owner/insights?token=${encodeURIComponent(ownerToken || "")}`);
+check(
+  "review funnel counts scan, rating and completion",
+  uxAfter.json?.ux?.review?.scans >= 1 &&
+    uxAfter.json?.ux?.review?.rated >= 1 &&
+    uxAfter.json?.ux?.review?.completed >= 1 &&
+    uxAfter.json?.ux?.review?.completePct === 100,
+  JSON.stringify(uxAfter.json?.ux?.review)
+);
+check(
+  "queue funnel counts joined and served",
+  uxAfter.json?.ux?.queue?.joined >= 1 &&
+    uxAfter.json?.ux?.queue?.served >= 1 &&
+    uxAfter.json?.ux?.queue?.servedPct === 100,
+  JSON.stringify(uxAfter.json?.ux?.queue)
+);
+check(
+  "menu funnel counts opens and orders",
+  uxAfter.json?.ux?.menu?.opens >= 1 &&
+    uxAfter.json?.ux?.menu?.orders >= 1 &&
+    uxAfter.json?.ux?.menu?.orderPct === 100,
+  JSON.stringify(uxAfter.json?.ux?.menu)
+);
+check(
+  "one-tap ease score counts both answers",
+  uxAfter.json?.ux?.ease?.easy >= 1 &&
+    uxAfter.json?.ux?.ease?.hard >= 1 &&
+    uxAfter.json?.ux?.ease?.easyPct === 50,
+  JSON.stringify(uxAfter.json?.ux?.ease)
+);
+const entriesAfterUx = await call(
+  `/api/admin/entries?restaurantId=${encodeURIComponent(businessId || "")}`,
+  { token: adminToken }
+);
+check(
+  "telemetry-only events stay out of entry tables",
+  entriesAfterUx.status === 200 &&
+    !entriesAfterUx.json?.entries?.some((entry) => ["menu_view", "ease"].includes(entry.type)),
+  JSON.stringify(entriesAfterUx.json?.entries?.map((entry) => entry.type))
+);
+const adminUsersAfterUx = await call(
+  `/api/admin/users?restaurantId=${encodeURIComponent(businessId || "")}&limit=100`,
+  { token: adminToken }
+);
+const uxVisitor = (adminUsersAfterUx.json?.users || []).find(
+  (row) => row.ratings && ((row.ratings["5"] || 0) > 0 || (row.ratings["1"] || 0) > 0)
+);
+check(
+  "telemetry taps never become visitor ratings",
+  adminUsersAfterUx.status === 200 &&
+    Boolean(uxVisitor) &&
+    !(uxVisitor.ratings?.["1"]) &&
+    (uxVisitor.ratings?.["5"] || 0) >= 1,
+  JSON.stringify(uxVisitor?.ratings || adminUsersAfterUx.json).slice(0, 200)
+);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exitCode = 1;

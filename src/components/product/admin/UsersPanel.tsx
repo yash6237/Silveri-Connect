@@ -39,6 +39,9 @@ const EVENT_LABEL: Record<string, string> = {
   select: "Text picked",
   push: "Posted to Google",
   private: "Private feedback",
+  order: "Menu order",
+  menu_view: "Menu opened",
+  ease: "Ease answer",
 };
 
 const PAGE_SIZES = [10, 25, 50];

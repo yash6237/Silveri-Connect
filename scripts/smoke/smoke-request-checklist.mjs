@@ -31,6 +31,9 @@ const nav = read("src/components/Nav.tsx");
 const testimonials = read("src/components/Testimonials.tsx");
 const css = read("src/index.css");
 const menuManager = read("src/components/product/owner/MenuManager.tsx");
+const insightsPanel = read("src/components/product/owner/InsightsPanel.tsx");
+const publicReview = read("src/components/product/PublicReviewPage.tsx");
+const publicMenu = read("src/components/product/PublicMenuPage.tsx");
 
 check("admin route exists", routes.includes('pathPart === "admin"') && routes.includes('return { name: "admin" }'));
 check("owner login route exists", routes.includes('pathPart === "owner/login"') && routes.includes('name: "owner-login"'));
@@ -87,6 +90,22 @@ check(
   menuManager.includes("flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto") &&
     menuManager.includes("Tip — how to add a menu") &&
     !menuManager.includes("â€")
+);
+check(
+  "owner dashboard shows the user experience funnel",
+  insightsPanel.includes("User experience") &&
+    insightsPanel.includes("Was it easy?") &&
+    insightsPanel.includes("data.ux.review") &&
+    insightsPanel.includes("data.ux.queue") &&
+    insightsPanel.includes("data.ux.menu")
+);
+check(
+  "public flows send menu opens and one-tap ease answers",
+  publicMenu.includes('type: "menu_view"') &&
+    publicMenu.includes('type: "ease"') &&
+    publicMenu.includes("Was ordering easy?") &&
+    publicReview.includes('type: "ease"') &&
+    publicReview.includes("Was this easy to use?")
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

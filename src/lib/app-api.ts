@@ -1872,7 +1872,7 @@ export async function recordEvent(input: {
   restaurantId?: string;
   qrId?: string;
   brandId?: string;
-  type: "scan" | "select" | "push" | "private" | "rate" | "order";
+  type: "scan" | "select" | "push" | "private" | "rate" | "order" | "menu_view" | "ease";
   rating?: number;
   review?: string;
   clicked?: boolean;
@@ -2449,6 +2449,34 @@ export async function getOwnerEntitlements(credential: string): Promise<OwnerEnt
   });
 }
 
+export type OwnerUxSummary = {
+  rangeDays: number;
+  review: {
+    scans: number;
+    rated: number;
+    completed: number;
+    ratePct: number | null;
+    completePct: number | null;
+  } | null;
+  queue: {
+    joined: number;
+    served: number;
+    left: number;
+    servedPct: number | null;
+  } | null;
+  menu: {
+    opens: number;
+    orders: number;
+    orderPct: number | null;
+  } | null;
+  ease: {
+    easy: number;
+    hard: number;
+    total: number;
+    easyPct: number | null;
+  } | null;
+};
+
 export type OwnerInsights = {
   products: string[];
   checklist: { id: string; label: string; state: "complete" | "pending" | "attention" | "not_enabled" }[];
@@ -2461,6 +2489,7 @@ export type OwnerInsights = {
     scans: number;
     scansByProduct: Record<string, number>;
   };
+  ux: OwnerUxSummary;
   activity: {
     id: string;
     type: string;

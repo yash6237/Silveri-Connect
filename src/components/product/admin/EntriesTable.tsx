@@ -9,6 +9,9 @@ const EVENT_LABEL: Record<string, string> = {
   select: "Text picked",
   push: "Posted to Google",
   private: "Feedback submitted",
+  order: "Menu order",
+  menu_view: "Menu opened",
+  ease: "Ease answer",
 };
 
 const EVENT_TONE: Record<string, string> = {
@@ -17,6 +20,9 @@ const EVENT_TONE: Record<string, string> = {
   select: "bg-sky-400",
   push: "bg-emerald-400",
   private: "bg-red-400",
+  order: "bg-amber-400",
+  menu_view: "bg-sky-400",
+  ease: "bg-emerald-400",
 };
 
 function formatDate(iso: string): string {

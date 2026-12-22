@@ -692,7 +692,8 @@ function pinProductForPath(path) {
 function pinEventAllowed(event, scope) {
   const type = String(event?.type || "");
   if (/^(queue_|booking_|token_)/.test(type)) return scope.includes("queue");
-  if (type === "order" || type.startsWith("order_")) return scope.includes("menu");
+  if (type === "order" || type.startsWith("order_") || type === "menu_view") return scope.includes("menu");
+  if (type === "ease") return scope.includes("review") || scope.includes("menu");
   if (type === "scan" || type === "rate" || type === "select" || type === "push" || type === "private") {
     return scope.includes("review") || scope.includes("menu");
   }
@@ -3195,8 +3196,11 @@ app.get("/api/owner", async (req, res) => {
     : allEvents;
   const summary = summarize(events);
   const view = withAnalytics(business, summary);
-  const hydrated = await hydrateReviews(events.slice(0, 24), 16);
-  const entries = await readEventEntries(events, 300);
+  // Telemetry-only events (menu opens, one-tap ease taps) power the user
+  // experience funnel but should not crowd out real actions in the feed.
+  const feedEvents = events.filter((event) => !TELEMETRY_EVENT_TYPES.has(event.type));
+  const hydrated = await hydrateReviews(feedEvents.slice(0, 24), 16);
+  const entries = await readEventEntries(feedEvents, 300);
   const feedback =
     req.pinScope && !req.pinScope.includes("review")
       ? []
@@ -3859,12 +3863,15 @@ app.get("/api/public/customer/:id", async (req, res) => {
 /* Events / analytics                                                  */
 /* ------------------------------------------------------------------ */
 
+// Stored for dashboards only; omitted from activity tables and feeds.
+const TELEMETRY_EVENT_TYPES = new Set(["menu_view", "ease"]);
+
 const eventSchema = z.object({
   slug: z.string().trim().min(1).max(80),
   restaurantId: z.string().trim().max(60).optional().default(""),
   qrId: z.string().trim().max(80).optional().default(""),
   brandId: z.string().trim().max(64).optional().default(""),
-  type: z.enum(["scan", "select", "push", "private", "rate", "order"]),
+  type: z.enum(["scan", "select", "push", "private", "rate", "order", "menu_view", "ease"]),
   rating: z.number().int().min(1).max(5).optional(),
   review: z.string().trim().max(600).optional().default(""),
   sessionId: z.string().trim().max(80).optional().default(""),
@@ -3930,6 +3937,14 @@ app.post("/api/events", eventLimit, async (req, res) => {
     await recordScan(restId, {
       qrId,
       product: qr?.purpose || "review",
+      sessionId,
+      deviceId,
+      userAgent: clientUserAgent(req) || userAgent,
+    });
+  } else if (type === "menu_view") {
+    await recordScan(restId, {
+      qrId,
+      product: "menu",
       sessionId,
       deviceId,
       userAgent: clientUserAgent(req) || userAgent,
@@ -4020,7 +4035,9 @@ app.post("/api/feedback", eventLimit, async (req, res) => {
 
 app.get("/api/admin/entries", requireAdmin, async (req, res) => {
   const scope = eventScopeFromQuery(req);
-  const events = await scopedEvents(scope);
+  const events = (await scopedEvents(scope)).filter(
+    (event) => !TELEMETRY_EVENT_TYPES.has(event.type)
+  );
   const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
   const entries = await readEventEntries(events, limit);
   res.json({ entries: entries.map(toRecent) });
@@ -4143,7 +4160,9 @@ async function buildVisitorRows({
   const prefix = restaurantId ? restEventPrefix(restaurantId) : undefined;
   // Retention is the read window: older events stay on disk but are never shown.
   const since = from || daysAgoISO(retentionDays);
-  const events = filterEventsByDate(await readEvents(prefix), since, to);
+  const events = filterEventsByDate(await readEvents(prefix), since, to).filter(
+    (event) => !TELEMETRY_EVENT_TYPES.has(event.type)
+  );
   const hydrated = await readEventEntries(events, VISITOR_EVENT_CAP);
   const businesses = business
     ? [business]
@@ -5148,13 +5167,17 @@ app.patch("/api/owner/orders/:id", requireEntitlement("menu", "write"), async (r
 
 const QUEUE_TZ = process.env.QUEUE_TZ || "Asia/Kolkata";
 
-function queueToday() {
+function queueDayOf(value) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: QUEUE_TZ,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(new Date());
+  }).format(new Date(value));
+}
+
+function queueToday() {
+  return queueDayOf(Date.now());
 }
 
 function queueDayKey(businessId, day, entry) {
@@ -6682,16 +6705,31 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
   const products = entitlementVisibleProducts(view, role);
   const today = queueToday();
   const links = storeLinks(business);
+  const UX_RANGE_DAYS = 7;
+  const uxStartDay = queueDayBefore(today, UX_RANGE_DAYS - 1);
+  const uxQueueDays = Array.from({ length: UX_RANGE_DAYS - 1 }, (_, index) =>
+    queueDayBefore(today, index + 1)
+  );
+  const showsReview = products.includes("review");
+  const showsMenu = products.includes("menu");
+  const showsQueue = products.includes("queue");
 
-  const [entries, pins, scans, claimKeys, queueAudit, rewardAudit, creditKeys] = await Promise.all([
-    products.includes("queue") ? readQueueEntries(business.id, today) : Promise.resolve([]),
-    listPins(business.id),
-    readScans({ businessId: business.id, from: today, to: today, limit: 500 }),
-    products.includes("rewards") ? dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`) : Promise.resolve([]),
-    products.includes("queue") ? readRecentPrefixed(`queueaudit/${business.id}/`) : Promise.resolve([]),
-    products.includes("rewards") ? readRecentPrefixed(`${REWARD_AUDIT_PREFIX}${business.id}/`) : Promise.resolve([]),
-    products.includes("rewards") ? dbList(`${REWARD_CREDIT_PREFIX}`) : Promise.resolve([]),
-  ]);
+  const [entries, pins, scans, claimKeys, queueAudit, rewardAudit, creditKeys, uxQueueDaysRows, uxRawEvents] =
+    await Promise.all([
+      showsQueue ? readQueueEntries(business.id, today) : Promise.resolve([]),
+      listPins(business.id),
+      readScans({ businessId: business.id, from: today, to: today, limit: 500 }),
+      products.includes("rewards") ? dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`) : Promise.resolve([]),
+      showsQueue ? readRecentPrefixed(`queueaudit/${business.id}/`) : Promise.resolve([]),
+      products.includes("rewards") ? readRecentPrefixed(`${REWARD_AUDIT_PREFIX}${business.id}/`) : Promise.resolve([]),
+      products.includes("rewards") ? dbList(`${REWARD_CREDIT_PREFIX}`) : Promise.resolve([]),
+      showsQueue
+        ? Promise.all(uxQueueDays.map((day) => readQueueEntries(business.id, day)))
+        : Promise.resolve([]),
+      showsReview || showsMenu
+        ? readEvents(restEventPrefix(business.id))
+        : Promise.resolve([]),
+    ]);
 
   const claims = [];
   for (const key of claimKeys) {
@@ -6713,6 +6751,75 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
     const product = normaliseEntitlementProduct(scan.product || scan.type);
     if (product && product in scansByProduct) scansByProduct[product] += 1;
   }
+
+  // User experience funnel: what guests did after opening a public link over
+  // the last 7 days. Pure counts from existing events + queue entries, no PII.
+  const uxQueueEntries = new Map();
+  for (const entry of [...entries, ...uxQueueDaysRows.flat()]) {
+    if (entry?.id) uxQueueEntries.set(entry.id, entry);
+  }
+  const uxQueue = [...uxQueueEntries.values()];
+  const uxEvents = uxRawEvents.filter((event) => {
+    const day = queueDayOf(event.ts);
+    return day >= uxStartDay && day <= today;
+  });
+  const countEvents = (...types) =>
+    uxEvents.reduce((sum, event) => sum + (types.includes(event.type) ? 1 : 0), 0);
+  const reviewScans = countEvents("scan");
+  const reviewRated = countEvents("rate");
+  const reviewCompleted = countEvents("push", "private");
+  const menuOpens = countEvents("menu_view");
+  const menuOrders = countEvents("order");
+  const queueJoined = uxQueue.length;
+  const queueServed = uxQueue.filter((entry) => ["visited", "done"].includes(entry.status)).length;
+  const queueLeft = uxQueue.filter((entry) =>
+    ["cancelled", "no_show", "skipped"].includes(entry.status)
+  ).length;
+  const easeEasy = uxEvents.filter(
+    (event) => event.type === "ease" && Number(event.rating) >= 4
+  ).length;
+  const easeHard = uxEvents.filter(
+    (event) => event.type === "ease" && Number(event.rating) <= 2
+  ).length;
+  const percent = (part, base) =>
+    base > 0 ? Math.min(100, Math.round((part / base) * 100)) : null;
+  const easeTotal = easeEasy + easeHard;
+  const ux = {
+    rangeDays: UX_RANGE_DAYS,
+    review: showsReview
+      ? {
+          scans: reviewScans,
+          rated: reviewRated,
+          completed: reviewCompleted,
+          ratePct: percent(reviewRated, reviewScans),
+          completePct: percent(reviewCompleted, reviewScans),
+        }
+      : null,
+    queue: showsQueue
+      ? {
+          joined: queueJoined,
+          served: queueServed,
+          left: queueLeft,
+          servedPct: percent(queueServed, queueJoined),
+        }
+      : null,
+    menu: showsMenu
+      ? {
+          opens: menuOpens,
+          orders: menuOrders,
+          orderPct: percent(menuOrders, menuOpens),
+        }
+      : null,
+    ease:
+      showsReview || showsMenu
+        ? {
+            easy: easeEasy,
+            hard: easeHard,
+            total: easeTotal,
+            easyPct: percent(easeEasy, easeTotal),
+          }
+        : null,
+  };
 
   const checklist = [
     {
@@ -6785,6 +6892,7 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
       scans: scans.length,
       scansByProduct,
     },
+    ux,
     activity,
   });
 });

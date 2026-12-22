@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  ThumbsDown,
+  ThumbsUp,
   X,
 } from "lucide-react";
 import {
@@ -39,10 +41,13 @@ type CopyState = "idle" | "copied";
 function ThankYou({
   business,
   onClose,
+  onEase,
 }: {
   business: string;
   onClose: () => void;
+  onEase: (easy: boolean) => void;
 }) {
+  const [answered, setAnswered] = useState<boolean | null>(null);
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm">
       <div
@@ -60,10 +65,43 @@ function ThankYou({
         <p className="mt-1.5 text-[12px] leading-relaxed text-silver-400">
           Your note went privately to {business}. It helps the team fix things for next time.
         </p>
+        <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-left">
+          {answered === null ? (
+            <>
+              <p className="text-[11px] font-medium text-silver-300">Was this easy to use?</p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnswered(true);
+                    onEase(true);
+                  }}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-emerald-400/25 bg-emerald-400/[0.08] px-3 text-[11.5px] font-semibold text-emerald-200 transition hover:bg-emerald-400/15"
+                >
+                  <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" /> Easy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnswered(false);
+                    onEase(false);
+                  }}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-[11.5px] font-semibold text-silver-300 transition hover:border-amber-400/30 hover:text-amber-200"
+                >
+                  <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" /> Not easy
+                </button>
+              </div>
+            </>
+          ) : (
+            <p role="status" className="text-center text-[11px] text-silver-400">
+              Thanks, noted.
+            </p>
+          )}
+        </div>
         <button
           type="button"
           onClick={onClose}
-          className="mt-4 inline-flex min-h-[42px] w-full items-center justify-center rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 transition hover:bg-amber-400"
+          className="mt-3 inline-flex min-h-[42px] w-full items-center justify-center rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 transition hover:bg-amber-400"
         >
           Done
         </button>
@@ -903,7 +941,22 @@ export function PublicReviewPage({
         </div>
       ) : null}
 
-      {thankYou ? <ThankYou business={businessWithPlace} onClose={() => setThankYou(false)} /> : null}
+      {thankYou ? (
+        <ThankYou
+          business={businessWithPlace}
+          onClose={() => setThankYou(false)}
+          onEase={(easy) =>
+            void recordEvent({
+              slug,
+              restaurantId: restaurantId || data?.restaurant.id || "",
+              brandId: data?.restaurant.brandId || "",
+              qrId,
+              type: "ease",
+              rating: easy ? 5 : 1,
+            })
+          }
+        />
+      ) : null}
 
       <button
         type="button"

@@ -60,6 +60,8 @@ const EVENT_LABEL: Record<string, string> = {
   push: "Pushed to Google",
   private: "Feedback submitted",
   order: "Menu order",
+  menu_view: "Menu opened",
+  ease: "Ease answer",
 };
 
 type Tab =

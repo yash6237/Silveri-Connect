@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -10,6 +10,8 @@ import {
   Search,
   Send,
   ShoppingBag,
+  ThumbsDown,
+  ThumbsUp,
   UtensilsCrossed,
   X,
 } from "lucide-react";
@@ -57,9 +59,11 @@ export function PublicMenuPage({ slug }: { slug: string }) {
   const [placing, setPlacing] = useState(false);
   const [orderError, setOrderError] = useState("");
   const [placed, setPlaced] = useState<{ id: string; total: number } | null>(null);
+  const [easeChoice, setEaseChoice] = useState<"" | "easy" | "hard">("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [note, setNote] = useState("");
+  const menuViewLogged = useRef("");
 
   const load = async () => {
     setStep("loading");
@@ -69,6 +73,15 @@ export function PublicMenuPage({ slug }: { slug: string }) {
       setData(result);
       rememberStore(result.restaurant);
       setStep("ready");
+      if (menuViewLogged.current !== result.restaurant.id) {
+        menuViewLogged.current = result.restaurant.id;
+        void recordEvent({
+          slug: result.restaurant.storeCode || result.restaurant.slug || slug,
+          restaurantId: result.restaurant.id,
+          brandId: result.restaurant.brandId,
+          type: "menu_view",
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "This menu is unavailable.");
       setStep("error");
@@ -174,6 +187,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
     if (!data || cartLines.length === 0 || placing) return;
     setPlacing(true);
     setOrderError("");
+    setEaseChoice("");
     try {
       const result = await placeOrder({
         slug: data.restaurant.storeCode || data.restaurant.slug,
@@ -472,13 +486,53 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                 <p className="mt-2 text-[10.5px] leading-relaxed text-silver-500">
                   The staff will call your name or phone. Pay at the counter when you collect.
                 </p>
+                <div className="mt-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 text-left">
+                  {easeChoice === "" ? (
+                    <>
+                      <p className="text-[10.5px] font-medium text-silver-300">
+                        Was ordering easy?
+                      </p>
+                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            { key: "easy", label: "Easy", icon: ThumbsUp, tone: "text-emerald-200 border-emerald-400/25 bg-emerald-400/[0.08]" },
+                            { key: "hard", label: "Not easy", icon: ThumbsDown, tone: "text-silver-300 border-white/10 bg-white/[0.03]" },
+                          ] as const
+                        ).map((option) => (
+                          <button
+                            key={option.key}
+                            type="button"
+                            onClick={() => {
+                              setEaseChoice(option.key);
+                              void recordEvent({
+                                slug: data.restaurant.storeCode || data.restaurant.slug || slug,
+                                restaurantId: data.restaurant.id,
+                                brandId: data.restaurant.brandId,
+                                type: "ease",
+                                rating: option.key === "easy" ? 5 : 1,
+                              });
+                            }}
+                            className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition hover:brightness-110 ${option.tone}`}
+                          >
+                            <option.icon className="h-3.5 w-3.5" aria-hidden="true" />
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p role="status" className="text-center text-[10.5px] text-silver-400">
+                      Thanks, noted.
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     setPlaced(null);
                     setCartOpen(false);
                   }}
-                  className="mt-4 inline-flex min-h-[38px] w-full items-center justify-center rounded-xl bg-amber-500 px-3 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400"
+                  className="mt-3 inline-flex min-h-[38px] w-full items-center justify-center rounded-xl bg-amber-500 px-3 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400"
                 >
                   Back to the menu
                 </button>
