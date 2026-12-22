@@ -54,6 +54,7 @@ check(
   "no visible Demo copy in the built-in preview store",
   !/["'][^"'\n]*\bDemo\b[^"'\n]*["']/.test(serverApp)
 );
+check("built-in preview store code is not 'demo'", !/storeCode:\s*["']demo["']/.test(serverApp));
 
 const routes = fs.readFileSync(path.join(ROOT, "src", "lib", "routes.ts"), "utf8");
 check("no /demo route", !/["']\/demo["']/.test(routes) && !/name:\s*["']demo["']/.test(routes));

@@ -188,7 +188,7 @@ const DEMO_BUSINESS = {
   type: "restaurant",
   brandId: "silveri-demo",
   brandName: "Silveri",
-  storeCode: "demo",
+  storeCode: "preview",
   storeNumber: "1",
   city: "Pune",
   area: "Preview counter",
