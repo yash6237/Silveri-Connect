@@ -397,10 +397,16 @@ app.use(
   })
 );
 const smallJson = express.json({ limit: "32kb" });
-// Menu photo uploads carry a compressed data URL, so that one route parses a
-// larger body itself instead of raising the limit for every endpoint.
+// Image uploads carry a compressed data URL, so those routes parse a larger
+// body themselves instead of raising the limit for every endpoint. This must
+// include every upload route or the 32kb parser rejects the body before the
+// route-level 3mb parser gets a chance to run.
+const LARGE_JSON_PATHS = new Set(["/api/owner/menu/image", "/api/owner/profile/logo"]);
+function usesLargeJsonBody(pathname) {
+  return LARGE_JSON_PATHS.has(pathname) || /^\/api\/admin\/restaurants\/[^/]+\/logo$/.test(pathname);
+}
 app.use((req, res, next) => {
-  if (req.path === "/api/owner/menu/image") {
+  if (usesLargeJsonBody(req.path)) {
     next();
     return;
   }
@@ -3110,6 +3116,9 @@ app.post("/api/owner/switch", rateLimit, async (req, res) => {
 
 const ownerProfileSchema = z.object({
   name: z.string().trim().min(2, "Business name is too short.").max(120).optional(),
+  brandName: z.string().trim().max(120).optional(),
+  storeCode: z.string().trim().max(48).optional(),
+  storeNumber: z.string().trim().max(24).optional(),
   address: z.string().trim().max(200).optional(),
   phone: z.string().trim().max(20).optional(),
   whatsapp: z.string().trim().max(20).optional(),
@@ -3117,6 +3126,13 @@ const ownerProfileSchema = z.object({
   area: z.string().trim().max(100).optional(),
   city: z.string().trim().max(80).optional(),
   logo: z.string().trim().max(500).optional(),
+  avgServiceMin: z.number().int().min(0).max(120).optional(),
+  geo: z
+    .object({
+      lat: z.number().min(-90).max(90).nullable(),
+      lng: z.number().min(-180).max(180).nullable(),
+    })
+    .optional(),
 });
 
 app.patch("/api/owner/profile", async (req, res) => {
@@ -3130,12 +3146,17 @@ app.patch("/api/owner/profile", async (req, res) => {
     res.status(400).json({ error: parsed.error.issues[0]?.message || "Please check the details." });
     return;
   }
-  const next = { ...business };
-  for (const key of ["name", "address", "phone", "whatsapp", "hours", "area", "city", "logo"]) {
-    if (typeof parsed.data[key] === "string") next[key] = parsed.data[key];
+  try {
+    // Same stores/brand/geo rules as the admin editor so both sides stay identical.
+    const { saved } = await applyRestaurantPatch(business, parsed.data);
+    res.json({ restaurant: publicBusinessView(saved) });
+  } catch (err) {
+    if (err instanceof HttpError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    throw err;
   }
-  const updated = await saveBusiness(next);
-  res.json({ restaurant: publicBusinessView(updated) });
 });
 
 async function saveLogoUpload(req, res, business) {
@@ -6704,6 +6725,10 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
   const view = entitlementView(business, req);
   const products = entitlementVisibleProducts(view, role);
   const today = queueToday();
+  // Scans are bucketed by the UTC date of their stored timestamp, so query
+  // that same calendar day for the "today" counter. Queue, claims and credits
+  // use the IST business day (queueToday) like the rest of the owner console.
+  const scanDay = new Date().toISOString().slice(0, 10);
   const links = storeLinks(business);
   const UX_RANGE_DAYS = 7;
   const uxStartDay = queueDayBefore(today, UX_RANGE_DAYS - 1);
@@ -6718,7 +6743,7 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
     await Promise.all([
       showsQueue ? readQueueEntries(business.id, today) : Promise.resolve([]),
       listPins(business.id),
-      readScans({ businessId: business.id, from: today, to: today, limit: 500 }),
+      readScans({ businessId: business.id, from: scanDay, to: scanDay, limit: 500 }),
       products.includes("rewards") ? dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`) : Promise.resolve([]),
       showsQueue ? readRecentPrefixed(`queueaudit/${business.id}/`) : Promise.resolve([]),
       products.includes("rewards") ? readRecentPrefixed(`${REWARD_AUDIT_PREFIX}${business.id}/`) : Promise.resolve([]),
@@ -6743,8 +6768,9 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
     const credit = await dbGet(key);
     if (credit?.businessId === business.id) credits.push(credit);
   }
-  const todayCredits = credits.filter((credit) => String(credit.createdAt || "").slice(0, 10) === today);
-  const todayClaims = claims.filter((claim) => String(claim.requestedAt || "").slice(0, 10) === today);
+  const isToday = (value) => Boolean(value) && queueDayOf(value) === today;
+  const todayCredits = credits.filter((credit) => isToday(credit.createdAt));
+  const todayClaims = claims.filter((claim) => isToday(claim.requestedAt));
   const scansByProduct = {};
   for (const product of products) scansByProduct[product] = 0;
   for (const scan of scans) {

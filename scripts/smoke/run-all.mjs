@@ -148,6 +148,7 @@ try {
   results.push(run("smoke-console-subtabs.mjs"));
   results.push(run("smoke-admin-roles.mjs"));
   results.push(run("smoke-request-checklist.mjs"));
+  results.push(run("smoke-business-fixes.mjs"));
   results.push(run("smoke-mirror.mjs"));
 } catch (error) {
   console.error(String(error.message || error));

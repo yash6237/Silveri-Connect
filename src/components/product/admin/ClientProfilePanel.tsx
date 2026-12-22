@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import {
   Check,
@@ -63,6 +63,10 @@ const BUSINESS_TYPES = [
 type ProfileForm = {
   name: string;
   ownerName: string;
+  brandName: string;
+  storeCode: string;
+  storeNumber: string;
+  avgServiceMin: string;
   phone: string;
   whatsapp: string;
   address: string;
@@ -71,12 +75,25 @@ type ProfileForm = {
   hours: string;
   category: string;
   logo: string;
+  lat: string;
+  lng: string;
 };
+
+function numberOrNull(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
 function toForm(business: Restaurant): ProfileForm {
   return {
     name: business.name || "",
     ownerName: business.ownerName || "",
+    brandName: business.brandName || "",
+    storeCode: business.storeCode || business.slug || "",
+    storeNumber: business.storeNumber || "",
+    avgServiceMin: String(business.avgServiceMin ?? ""),
     phone: business.phone || "",
     whatsapp: business.whatsapp || "",
     address: business.address || "",
@@ -85,6 +102,8 @@ function toForm(business: Restaurant): ProfileForm {
     hours: business.hours || "",
     category: business.category || business.type || "restaurant",
     logo: business.logo || "",
+    lat: business.geo?.lat != null ? String(business.geo.lat) : "",
+    lng: business.geo?.lng != null ? String(business.geo.lng) : "",
   };
 }
 
@@ -116,8 +135,10 @@ export function ClientProfilePanel({
   );
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
   const [activity, setActivity] = useState<{
     users: VisitorList | null;
     reviews: AdminReviewList | null;
@@ -169,6 +190,17 @@ export function ClientProfilePanel({
       setError("Business name is too short.");
       return;
     }
+    const lat = numberOrNull(form.lat);
+    const lng = numberOrNull(form.lng);
+    if (
+      (form.lat.trim() && lat === null) ||
+      (form.lng.trim() && lng === null) ||
+      (lat !== null && Math.abs(lat) > 90) ||
+      (lng !== null && Math.abs(lng) > 180)
+    ) {
+      setError("Latitude must be between -90 and 90, and longitude between -180 and 180.");
+      return;
+    }
     setSaving(true);
     setError("");
     setNotice("");
@@ -176,6 +208,10 @@ export function ClientProfilePanel({
       const updated = await updateRestaurant(token, business.id, {
         name: form.name.trim(),
         ownerName: form.ownerName.trim(),
+        brandName: form.brandName.trim(),
+        storeCode: form.storeCode.trim(),
+        storeNumber: form.storeNumber.trim(),
+        avgServiceMin: Math.max(0, Math.min(120, Number(form.avgServiceMin) || 0)),
         phone: form.phone.trim(),
         whatsapp: form.whatsapp.trim(),
         address: form.address.trim(),
@@ -184,6 +220,7 @@ export function ClientProfilePanel({
         hours: form.hours.trim(),
         category: form.category.trim(),
         logo: form.logo.trim(),
+        geo: { lat, lng },
       });
       onUpdated({ ...business, ...updated });
       setNotice("Client profile saved.");
@@ -197,7 +234,7 @@ export function ClientProfilePanel({
   const uploadLogo = async (file: File | undefined) => {
     if (!file || !business) return;
     setUploading(true);
-    setError("");
+    setUploadError("");
     setNotice("");
     try {
       const dataUrl = await compressImage(file, 500, 0.8);
@@ -207,9 +244,10 @@ export function ClientProfilePanel({
       setForm((current) => ({ ...current, logo: url }));
       setNotice("Logo updated.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not upload that logo.");
+      setUploadError(err instanceof Error ? err.message : "Could not upload that logo.");
     } finally {
       setUploading(false);
+      if (logoInputRef.current) logoInputRef.current.value = "";
     }
   };
 
@@ -263,7 +301,7 @@ export function ClientProfilePanel({
                 )}
                 <button
                   type="button"
-                  onClick={() => document.getElementById("admin-logo-input")?.click()}
+                  onClick={() => logoInputRef.current?.click()}
                   disabled={uploading}
                   className="absolute -bottom-1 -right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-ink-900 text-silver-300 shadow transition hover:text-white disabled:opacity-50"
                   aria-label="Upload client logo"
@@ -275,7 +313,7 @@ export function ClientProfilePanel({
                   )}
                 </button>
                 <input
-                  id="admin-logo-input"
+                  ref={logoInputRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   className="hidden"
@@ -304,7 +342,7 @@ export function ClientProfilePanel({
                   </div>
                 ) : null}
                 <p className="mt-1 text-[10.5px] text-silver-500">
-                  Owner {business.ownerName || "—"} · {business.owner?.email || "No login email"}
+                  Owner {business.ownerName || "not added"} · {business.owner?.email || "No login email"}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {[
@@ -337,6 +375,15 @@ export function ClientProfilePanel({
                 </div>
               </div>
             </div>
+
+            {uploadError ? (
+              <p
+                role="alert"
+                className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300"
+              >
+                {uploadError}
+              </p>
+            ) : null}
 
             <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
@@ -732,6 +779,44 @@ export function ClientProfilePanel({
                     )}
                   </select>
                 </Field>
+                <Field label="Brand">
+                  <input
+                    value={form.brandName}
+                    onChange={(event) => patch("brandName", event.target.value)}
+                    maxLength={120}
+                    className={inputClass}
+                    placeholder="Chai Point"
+                  />
+                </Field>
+                <Field label="Store code">
+                  <input
+                    value={form.storeCode}
+                    onChange={(event) => patch("storeCode", event.target.value)}
+                    maxLength={48}
+                    className={inputClass}
+                    placeholder="chai-point-koramangala"
+                  />
+                </Field>
+                <Field label="Store no.">
+                  <input
+                    value={form.storeNumber}
+                    onChange={(event) => patch("storeNumber", event.target.value)}
+                    maxLength={24}
+                    className={inputClass}
+                    placeholder="412"
+                  />
+                </Field>
+                <Field label="Avg min / guest">
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={form.avgServiceMin}
+                    onChange={(event) => patch("avgServiceMin", event.target.value)}
+                    className={inputClass}
+                    placeholder="5"
+                  />
+                </Field>
                 <Field label="Phone">
                   <input
                     value={form.phone}
@@ -773,6 +858,30 @@ export function ClientProfilePanel({
                     onChange={(event) => patch("city", event.target.value)}
                     maxLength={80}
                     className={inputClass}
+                  />
+                </Field>
+                <Field label="Latitude">
+                  <input
+                    type="number"
+                    step="any"
+                    min={-90}
+                    max={90}
+                    value={form.lat}
+                    onChange={(event) => patch("lat", event.target.value)}
+                    className={inputClass}
+                    placeholder="12.9352"
+                  />
+                </Field>
+                <Field label="Longitude">
+                  <input
+                    type="number"
+                    step="any"
+                    min={-180}
+                    max={180}
+                    value={form.lng}
+                    onChange={(event) => patch("lng", event.target.value)}
+                    className={inputClass}
+                    placeholder="77.6245"
                   />
                 </Field>
                 <Field label="Logo URL">
@@ -820,7 +929,7 @@ export function ClientProfilePanel({
           <section className="panel p-4">
             <h2 className="font-display text-[15px] font-semibold text-white">All QR cards</h2>
             <p className="text-[10.5px] text-silver-500">
-              Every review, menu and queue code for this client. Download PNG or copy the link.
+              Every review, menu and queue code for this client. Download PNG, copy or share the link.
             </p>
             <div className="mt-3">
               <QrBundle business={business} />

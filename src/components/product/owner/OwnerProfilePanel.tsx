@@ -18,6 +18,30 @@ const PLAN_LABEL: Record<string, string> = {
   "12m": "1 year",
 };
 
+type OwnerProfileForm = {
+  name: string;
+  brandName: string;
+  storeCode: string;
+  storeNumber: string;
+  avgServiceMin: string;
+  address: string;
+  phone: string;
+  whatsapp: string;
+  hours: string;
+  area: string;
+  city: string;
+  logo: string;
+  lat: string;
+  lng: string;
+};
+
+function numberOrNull(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /**
  * Owner profile: their own business information, plan state and every QR card.
  * Plan, modules and status stay read-only here; only the admin can change them.
@@ -31,9 +55,10 @@ export function OwnerProfilePanel({
   restaurant: Restaurant;
   onSaved: (next: Restaurant) => void;
 }) {
-  const [form, setForm] = useState<OwnerProfileInput>(() => toForm(restaurant));
+  const [form, setForm] = useState<OwnerProfileForm>(() => toForm(restaurant));
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -61,7 +86,7 @@ export function OwnerProfilePanel({
     [form, restaurant]
   );
 
-  const patch = (key: keyof OwnerProfileInput, value: string) => {
+  const patch = (key: keyof OwnerProfileForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
     setNotice("");
   };
@@ -69,11 +94,37 @@ export function OwnerProfilePanel({
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (saving) return;
+    const lat = numberOrNull(form.lat);
+    const lng = numberOrNull(form.lng);
+    if (
+      (form.lat.trim() && lat === null) ||
+      (form.lng.trim() && lng === null) ||
+      (lat !== null && Math.abs(lat) > 90) ||
+      (lng !== null && Math.abs(lng) > 180)
+    ) {
+      setError("Latitude must be between -90 and 90, and longitude between -180 and 180.");
+      return;
+    }
     setSaving(true);
     setError("");
     setNotice("");
     try {
-      const next = await updateOwnerProfile(credential, form);
+      const input: OwnerProfileInput = {
+        name: form.name.trim(),
+        brandName: form.brandName.trim(),
+        storeCode: form.storeCode.trim(),
+        storeNumber: form.storeNumber.trim(),
+        avgServiceMin: Math.max(0, Math.min(120, Number(form.avgServiceMin) || 0)),
+        address: form.address.trim(),
+        phone: form.phone.trim(),
+        whatsapp: form.whatsapp.trim(),
+        hours: form.hours.trim(),
+        area: form.area.trim(),
+        city: form.city.trim(),
+        logo: form.logo.trim(),
+        geo: { lat, lng },
+      };
+      const next = await updateOwnerProfile(credential, input);
       onSaved({ ...restaurant, ...next });
       setNotice("Profile saved.");
     } catch (err) {
@@ -86,17 +137,17 @@ export function OwnerProfilePanel({
   const uploadLogo = async (file: File | undefined) => {
     if (!file) return;
     setUploading(true);
-    setError("");
+    setUploadError("");
     setNotice("");
     try {
       const dataUrl = await compressImage(file, 500, 0.8);
       const { url } = await uploadOwnerLogo(credential, dataUrl);
       const next = await updateOwnerProfile(credential, { logo: url });
       onSaved({ ...restaurant, ...next });
-      setForm(toForm(next));
+      setForm((current) => ({ ...current, logo: url }));
       setNotice("Logo updated.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not upload that image.");
+      setUploadError(err instanceof Error ? err.message : "Could not upload that image.");
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -261,6 +312,14 @@ export function OwnerProfilePanel({
             ) : null}
           </div>
         </div>
+        {uploadError ? (
+          <p
+            role="alert"
+            className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300"
+          >
+            {uploadError}
+          </p>
+        ) : null}
       </section>
 
       <section className="panel p-4">
@@ -297,6 +356,44 @@ export function OwnerProfilePanel({
                 className={`${inputClass} text-silver-400`}
               />
             </Field>
+            <Field label="Brand">
+              <input
+                value={form.brandName}
+                onChange={(event) => patch("brandName", event.target.value)}
+                maxLength={120}
+                className={inputClass}
+                placeholder="Chai Point"
+              />
+            </Field>
+            <Field label="Store code">
+              <input
+                value={form.storeCode}
+                onChange={(event) => patch("storeCode", event.target.value)}
+                maxLength={48}
+                className={inputClass}
+                placeholder="chai-point-koramangala"
+              />
+            </Field>
+            <Field label="Store no.">
+              <input
+                value={form.storeNumber}
+                onChange={(event) => patch("storeNumber", event.target.value)}
+                maxLength={24}
+                className={inputClass}
+                placeholder="412"
+              />
+            </Field>
+            <Field label="Avg min / guest">
+              <input
+                type="number"
+                min={0}
+                max={120}
+                value={form.avgServiceMin}
+                onChange={(event) => patch("avgServiceMin", event.target.value)}
+                className={inputClass}
+                placeholder="5"
+              />
+            </Field>
             <Field label="Phone">
               <input
                 value={form.phone ?? ""}
@@ -325,10 +422,34 @@ export function OwnerProfilePanel({
             </Field>
             <Field label="City">
               <input
-                value={form.city ?? ""}
+                value={form.city}
                 onChange={(event) => patch("city", event.target.value)}
                 maxLength={80}
                 className={inputClass}
+              />
+            </Field>
+            <Field label="Latitude">
+              <input
+                type="number"
+                step="any"
+                min={-90}
+                max={90}
+                value={form.lat}
+                onChange={(event) => patch("lat", event.target.value)}
+                className={inputClass}
+                placeholder="12.9352"
+              />
+            </Field>
+            <Field label="Longitude">
+              <input
+                type="number"
+                step="any"
+                min={-180}
+                max={180}
+                value={form.lng}
+                onChange={(event) => patch("lng", event.target.value)}
+                className={inputClass}
+                placeholder="77.6245"
               />
             </Field>
             <Field label="Hours">
@@ -441,7 +562,7 @@ export function OwnerProfilePanel({
       <section className="panel p-4">
         <h2 className="font-display text-[15px] font-semibold text-white">QR cards</h2>
         <p className="text-[10.5px] text-silver-500">
-          Download or copy any code. Every scan is tracked against your business.
+          Download PNG, copy or share any code. Every scan is tracked against your business.
         </p>
         <div className="mt-3">
           <QrBundle business={restaurant} />
@@ -465,9 +586,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function toForm(restaurant: Restaurant): OwnerProfileInput {
+function toForm(restaurant: Restaurant): OwnerProfileForm {
   return {
     name: restaurant.name || "",
+    brandName: restaurant.brandName || "",
+    storeCode: restaurant.storeCode || restaurant.slug || "",
+    storeNumber: restaurant.storeNumber || "",
+    avgServiceMin: String(restaurant.avgServiceMin ?? ""),
     address: restaurant.address || "",
     phone: restaurant.phone || "",
     whatsapp: restaurant.whatsapp || "",
@@ -475,5 +600,7 @@ function toForm(restaurant: Restaurant): OwnerProfileInput {
     area: restaurant.area || "",
     city: restaurant.city || "",
     logo: restaurant.logo || "",
+    lat: restaurant.geo?.lat != null ? String(restaurant.geo.lat) : "",
+    lng: restaurant.geo?.lng != null ? String(restaurant.geo.lng) : "",
   };
 }

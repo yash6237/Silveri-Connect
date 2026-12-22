@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
 import {
   Check,
-  Clipboard,
   Loader2,
   QrCode,
   RefreshCw,
@@ -12,7 +11,6 @@ import {
 } from "lucide-react";
 import {
   approveRewardClaim,
-  copyText,
   createRewardQr,
   getOwnerRewardAudit,
   getOwnerRewardClaims,
@@ -24,6 +22,7 @@ import {
   type RewardQr,
 } from "../../../lib/app-api";
 import { useConfirm } from "../../ui/ConfirmDialog";
+import { LinkShareActions } from "../LinkShareActions";
 
 function time(iso?: string | null): string {
   if (!iso) return "—";
@@ -214,17 +213,15 @@ export function RewardConsole({ credential }: { credential: string }) {
           <div className="mt-3 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] p-3">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-300">Guest link</p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              <code className="min-w-0 flex-1 break-all text-[10.5px] text-silver-200">{qr.url}</code>
-              <button
-                type="button"
-                onClick={() => {
-                  const full = `${window.location.origin}${qr.url}`;
-                  void copyText(full).then((ok) => setNotice(ok ? "Reward link copied." : "Could not copy the link."));
-                }}
-                className="inline-flex min-h-[28px] items-center gap-1.5 rounded-lg border border-white/10 px-2 text-[10px] font-semibold text-silver-300 hover:text-amber-300"
-              >
-                <Clipboard className="h-3 w-3" aria-hidden="true" /> Copy
-              </button>
+              <code className="min-w-0 flex-1 break-all text-[10.5px] text-silver-200">
+                {typeof window === "undefined" ? qr.url : `${window.location.origin}${qr.url}`}
+              </code>
+              <LinkShareActions
+                url={typeof window === "undefined" ? qr.url : `${window.location.origin}${qr.url}`}
+                title="Reward claim link"
+                text="Collect your reward"
+                copyLabel="Copy"
+              />
             </div>
           </div>
         ) : null}

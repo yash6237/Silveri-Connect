@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
 import {
-  ChevronDown,
+  ArrowLeft,
+  ChevronRight,
   ImagePlus,
   Loader2,
   Plus,
@@ -23,7 +24,7 @@ function newId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
-/** Ready-made sections: pick one to add it, or type a custom name and press Add. */
+/** Ready-made categories: pick one to create it, or type a custom name. */
 const MENU_PRESETS = [
   "Indian",
   "South Indian",
@@ -45,6 +46,12 @@ const MENU_PRESETS = [
   "Bakery",
 ];
 
+/**
+ * Category-first menu manager:
+ * 1) pick an existing category (or Add category at the end),
+ * 2) add/edit items inside that category with "Add item",
+ * 3) Save menu.
+ */
 export function MenuManager({ credential }: { credential: string }) {
   const { confirm } = useConfirm();
   const [sections, setSections] = useState<MenuSection[]>([]);
@@ -52,19 +59,22 @@ export function MenuManager({ credential }: { credential: string }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [openSection, setOpenSection] = useState("");
+  const [activeSectionId, setActiveSectionId] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [customName, setCustomName] = useState("");
   const [uploading, setUploading] = useState("");
   const [search, setSearch] = useState("");
-  const [preset, setPreset] = useState(MENU_PRESETS[0]);
-  const [customName, setCustomName] = useState("");
 
   const load = useCallback(async () => {
     setBusy(true);
     setError("");
     try {
       const data = await getOwnerMenu(credential);
-      setSections(data.sections ?? []);
-      setOpenSection(data.sections?.[0]?.id ?? "");
+      const next = data.sections ?? [];
+      setSections(next);
+      setActiveSectionId((current) => (next.some((section) => section.id === current) ? current : ""));
+      setAddingCategory(false);
+      setSearch("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the menu.");
     } finally {
@@ -76,31 +86,70 @@ export function MenuManager({ credential }: { credential: string }) {
     void load();
   }, [load]);
 
-  const addSection = (name = "New section") => {
-    const section: MenuSection = { id: newId("sec"), name: name.trim().slice(0, 60) || "New section", items: [] };
-    setSections((prev) => [...prev, section]);
-    setOpenSection(section.id);
+  const activeSection = sections.find((section) => section.id === activeSectionId) ?? null;
+
+  const openCategory = (id: string) => {
+    setActiveSectionId(id);
+    setSearch("");
+    setAddingCategory(false);
+    setError("");
     setMessage("");
   };
 
-  const addPreset = () => {
-    if (!preset) return;
-    addSection(preset);
+  const backToCategories = () => {
+    setActiveSectionId("");
+    setSearch("");
+    setAddingCategory(false);
+    setError("");
   };
 
-  const addCustom = () => {
-    if (!customName.trim()) {
-      setError("Type a category name first, then press Add.");
+  const createOrOpenCategory = (rawName: string) => {
+    const name = rawName.trim().slice(0, 60);
+    if (!name) {
+      setError("Type a category name first, then press Add category.");
       return;
     }
-    addSection(customName);
+    const existing = sections.find(
+      (section) => section.name.trim().toLowerCase() === name.toLowerCase()
+    );
+    if (existing) {
+      setActiveSectionId(existing.id);
+      setAddingCategory(false);
+      setCustomName("");
+      setSearch("");
+      setError("");
+      setMessage(`“${existing.name}” already exists — opened it.`);
+      return;
+    }
+    const section: MenuSection = { id: newId("sec"), name, items: [] };
+    setSections((prev) => [...prev, section]);
+    setActiveSectionId(section.id);
+    setAddingCategory(false);
     setCustomName("");
+    setSearch("");
+    setError("");
+    setMessage("");
+  };
+
+  const addCustomCategory = () => {
+    if (!customName.trim()) {
+      setError("Type a category name first, then press Add category.");
+      return;
+    }
+    createOrOpenCategory(customName);
   };
 
   const removeSection = async (id: string) => {
-    const ok = await confirm({ title: "Remove this section?", message: "This section and all its items will be removed. Save menu to apply.", confirmLabel: "Remove section", danger: true });
+    const target = sections.find((section) => section.id === id);
+    const ok = await confirm({
+      title: "Remove this category?",
+      message: `“${target?.name || "This category"}” and all its items will be removed. Save menu to apply.`,
+      confirmLabel: "Remove category",
+      danger: true,
+    });
     if (!ok) return;
     setSections((prev) => prev.filter((section) => section.id !== id));
+    if (activeSectionId === id) setActiveSectionId("");
     setMessage("");
   };
 
@@ -125,6 +174,7 @@ export function MenuManager({ credential }: { credential: string }) {
           : section
       )
     );
+    setSearch("");
     setMessage("");
   };
 
@@ -196,33 +246,38 @@ export function MenuManager({ credential }: { credential: string }) {
 
   const query = search.trim().toLowerCase();
   const visibleSections = query
-    ? sections
-        .map((section) => {
-          const sectionMatch = section.name.toLowerCase().includes(query);
-          const items = sectionMatch
-            ? section.items
-            : section.items.filter((item) =>
-                [item.name, item.price, item.description]
-                  .filter(Boolean)
-                  .join(" ")
-                  .toLowerCase()
-                  .includes(query)
-              );
-          return { ...section, items };
-        })
-        .filter((section) => section.items.length > 0)
+    ? sections.filter((section) => section.name.toLowerCase().includes(query))
     : sections;
+  const visibleItems = activeSection
+    ? query
+      ? activeSection.items.filter((item) =>
+          [item.name, item.price, item.description]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(query)
+        )
+      : activeSection.items
+    : [];
 
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3">
-        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Tip — how to add a menu</p>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">1) Pick a category below (for example, Indian) or type your own and press Add. 2) Open the category and use “Add item” to enter a name, price and photo. 3) Press “Save menu”. The same menu appears on the customer's phone. (Saves in sample accounts are not permanent.)</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">
+          {activeSection ? `Step 2 — ${activeSection.name || "Category"}` : "Step 1 — Choose a category"}
+        </p>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-silver-300">
+          {activeSection
+            ? "Add your dishes under this category with “Add item”. Use “All categories” to switch, then press “Save menu” when done."
+            : "Pick a category below (for example Indian or Italian), or press “Add category” at the end to create your own. You will add items after choosing a category."}
+        </p>
       </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11.5px] text-silver-500">
-          Sections and items appear on the public menu page. Toggle an item off to hide it without
-          deleting it.
+          {activeSection
+            ? "Toggle an item off to hide it from the public menu without deleting it."
+            : "Sections and items appear on the public menu page."}
         </p>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto">
           <label className="relative min-w-0 flex-1 sm:flex-none">
@@ -233,8 +288,8 @@ export function MenuManager({ credential }: { credential: string }) {
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Find an item"
-              aria-label="Search menu items"
+              placeholder={activeSection ? "Find an item" : "Find a category"}
+              aria-label={activeSection ? "Search menu items" : "Search menu categories"}
               className="min-h-[34px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-7 pr-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/40 focus:outline-none sm:w-[180px]"
             />
           </label>
@@ -245,256 +300,311 @@ export function MenuManager({ credential }: { credential: string }) {
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" /> Reload
           </button>
-          <label className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-ink-950/70 pl-2 pr-1 text-[10.5px] font-semibold text-silver-300">
-            <span className="sr-only">Choose a category</span>
-            <select
-              value={preset}
-              onChange={(event) => setPreset(event.target.value)}
-              className="max-w-[130px] truncate bg-transparent py-1 text-[10.5px] font-semibold text-silver-200 focus:outline-none"
-              aria-label="Choose a category"
-            >
-              {MENU_PRESETS.map((name) => (
-                <option key={name} value={name} className="bg-ink-900 text-white">
-                  {name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={addPreset}
-              className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15"
-            >
-              <Plus className="h-3 w-3" aria-hidden="true" /> Add
-            </button>
-          </label>
-          <label className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[10.5px] font-semibold text-silver-300">
-            <span className="sr-only">Custom category name</span>
-            <input
-              value={customName}
-              onChange={(event) => setCustomName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") addCustom();
-              }}
-              placeholder="Custom name"
-              maxLength={60}
-              className="w-[110px] bg-transparent py-1 text-[10.5px] text-white placeholder:text-silver-600 focus:outline-none"
-              aria-label="Custom category name"
-            />
-            <button
-              type="button"
-              onClick={addCustom}
-              className="inline-flex min-h-[26px] items-center gap-1 rounded-md border border-white/15 px-2 text-[10.5px] font-semibold text-silver-200 transition hover:border-white/25 hover:text-white"
-            >
-              <Plus className="h-3 w-3" aria-hidden="true" /> Add
-            </button>
-          </label>
         </div>
       </div>
 
-      {sections.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[12px] text-silver-500">
-          No sections yet. Add one, then add items with a photo, name and price.
-        </p>
-      ) : null}
-
-      {search.trim() && visibleSections.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[12px] text-silver-500">
-          No menu items match “{search.trim()}”.
-        </p>
-      ) : null}
-
-      {visibleSections.map((section) => {
-        const open = search.trim() ? true : openSection === section.id;
-        return (
-          <section key={section.id} className="rounded-2xl border border-white/10 bg-ink-900/60">
-            <div className="flex items-center gap-2 p-2.5">
-              <button
-                type="button"
-                onClick={() => setOpenSection(open ? "" : section.id)}
-                aria-expanded={open}
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 text-silver-400 hover:text-amber-300"
-              >
-                <ChevronDown
-                  className={clsx("h-4 w-4 transition", open && "rotate-180")}
-                  aria-hidden="true"
-                />
-              </button>
-              <input
-                value={section.name}
-                onChange={(event) => patchSection(section.id, { name: event.target.value })}
-                maxLength={60}
-                aria-label="Section name"
-                className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] font-semibold text-white focus:border-amber-500/50 focus:outline-none"
-              />
-              <span className="shrink-0 text-[10.5px] text-silver-500">{section.items.length} items</span>
-              <button
-                type="button"
-                onClick={() => removeSection(section.id)}
-                aria-label="Remove section"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-red-500/20 text-red-300/80 hover:border-red-500/40 hover:bg-red-500/10"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-
-            {open ? (
-              <div className="border-t border-white/[0.08] p-2.5">
-                <ul className="space-y-2">
-                  {section.items.map((item) => (
-                    <li
-                      key={item.id}
-                      className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-2"
+      {!activeSection ? (
+        <>
+          {sections.length === 0 && !addingCategory ? (
+            <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[12px] text-silver-500">
+              No categories yet. Press “Add category” below to create your first one.
+            </p>
+          ) : null}
+          {query && visibleSections.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[12px] text-silver-500">
+              No categories match “{search.trim()}”.
+            </p>
+          ) : null}
+          <ul className="grid gap-2 sm:grid-cols-2" aria-label="Menu categories" data-menu-categories>
+            {visibleSections.map((section) => {
+              const live = section.items.filter((item) => item.active !== false).length;
+              return (
+                <li key={section.id}>
+                  <button
+                    type="button"
+                    onClick={() => openCategory(section.id)}
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/10 bg-ink-900/60 p-3.5 text-left transition hover:border-amber-500/35 hover:bg-amber-500/[0.05]"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13px] font-semibold text-white">
+                        {section.name || "Untitled category"}
+                      </span>
+                      <span className="mt-0.5 block text-[10.5px] text-silver-500">
+                        {section.items.length} item{section.items.length === 1 ? "" : "s"} · {live} live
+                      </span>
+                    </span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-silver-500" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+            <li>
+              {addingCategory ? (
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.05] p-3.5">
+                  <p className="text-[11.5px] font-semibold text-white">Add a category</p>
+                  <p className="mt-0.5 text-[10.5px] text-silver-500">
+                    Pick a ready-made category or type your own.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {MENU_PRESETS.map((name) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => createOrOpenCategory(name)}
+                        className="inline-flex min-h-[28px] items-center rounded-full border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-medium text-silver-300 transition hover:border-amber-500/40 hover:text-amber-200"
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <input
+                      value={customName}
+                      onChange={(event) => setCustomName(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") addCustomCategory();
+                      }}
+                      placeholder="Custom category name"
+                      maxLength={60}
+                      aria-label="Custom category name"
+                      className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[11.5px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={addCustomCategory}
+                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
                     >
-                      <div className="flex items-start gap-2">
-                        <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.03]">
-                          {item.image ? (
-                            <img
-                              src={item.image}
-                              alt={item.name || "Item photo"}
-                              loading="lazy"
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <span className="grid h-full w-full place-items-center text-silver-600">
-                              <ImagePlus className="h-5 w-5" aria-hidden="true" />
-                            </span>
-                          )}
-                          {uploading === item.id ? (
-                            <span className="absolute inset-0 grid place-items-center bg-black/60">
-                              <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
-                            </span>
-                          ) : null}
-                          <label className="absolute inset-x-0 bottom-0 cursor-pointer bg-black/60 py-0.5 text-center text-[8.5px] font-semibold uppercase tracking-wide text-silver-200">
-                            Photo
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="sr-only"
-                              onChange={(event) => {
-                                void uploadPhoto(section.id, item.id, event.target.files?.[0] ?? null);
-                                event.target.value = "";
-                              }}
-                            />
-                          </label>
-                        </div>
-
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex gap-1.5">
-                            <input
-                              value={item.name}
-                              onChange={(event) =>
-                                patchItem(section.id, item.id, { name: event.target.value })
-                              }
-                              placeholder="Item name"
-                              maxLength={90}
-                              className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                            />
-                            <input
-                              value={item.price}
-                              onChange={(event) =>
-                                patchItem(section.id, item.id, { price: event.target.value })
-                              }
-                              placeholder="₹199"
-                              maxLength={24}
-                              className="min-h-[34px] w-20 shrink-0 rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                            />
-                          </div>
-                          <input
-                            value={item.description ?? ""}
-                            onChange={(event) =>
-                              patchItem(section.id, item.id, { description: event.target.value })
-                            }
-                            placeholder="Short description (optional)"
-                            maxLength={280}
-                            className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                          />
-                          <input
-                            value={typeof item.image === "string" ? item.image : ""}
-                            onChange={(event) =>
-                              patchItem(section.id, item.id, { image: event.target.value.trim() || null })
-                            }
-                            placeholder="Image link (https://…) — loads instantly"
-                            maxLength={500}
-                            inputMode="url"
-                            className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                            aria-label="Image link"
-                          />
-                          <div className="flex items-center gap-1.5">
-                            {(
-                              [
-                                { id: "", label: "No tag" },
-                                { id: "veg", label: "Veg" },
-                                { id: "nonveg", label: "Non-veg" },
-                              ] as const
-                            ).map((option) => (
-                              <button
-                                key={option.id || "none"}
-                                type="button"
-                                onClick={() => patchItem(section.id, item.id, { diet: option.id })}
-                                className={clsx(
-                                  "inline-flex min-h-[28px] items-center gap-1 rounded-md border px-2 text-[9.5px] font-semibold transition",
-                                  (item.diet || "") === option.id
-                                    ? option.id === "nonveg"
-                                      ? "border-red-500/40 bg-red-500/10 text-red-300"
-                                      : option.id === "veg"
-                                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                                        : "border-white/25 bg-white/[0.06] text-silver-200"
-                                    : "border-white/10 text-silver-500 hover:border-white/25 hover:text-silver-300"
-                                )}
-                              >
-                                {option.id ? (
-                                  <span
-                                    className={clsx(
-                                      "h-2 w-2 rounded-full",
-                                      option.id === "nonveg" ? "bg-red-400" : "bg-emerald-400"
-                                    )}
-                                    aria-hidden="true"
-                                  />
-                                ) : null}
-                                {option.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 flex-col items-center gap-1.5">
-                          <label className="flex cursor-pointer items-center gap-1 text-[9.5px] font-semibold text-silver-400">
-                            <input
-                              type="checkbox"
-                              checked={item.active !== false}
-                              onChange={(event) =>
-                                patchItem(section.id, item.id, { active: event.target.checked })
-                              }
-                              className="h-3 w-3 accent-amber-500"
-                            />
-                            On
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => removeItem(section.id, item.id)}
-                            aria-label="Remove item"
-                            className="grid h-7 w-7 place-items-center rounded-md border border-red-500/20 text-red-300/80 hover:border-red-500/40 hover:bg-red-500/10"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-
+                      <Plus className="h-3 w-3" aria-hidden="true" /> Add category
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingCategory(false);
+                        setCustomName("");
+                        setError("");
+                      }}
+                      className="inline-flex min-h-[36px] shrink-0 items-center rounded-lg border border-white/10 px-2.5 text-[11px] font-semibold text-silver-400 transition hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => addItem(section.id)}
-                  className="mt-2 inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
+                  data-add-category
+                  onClick={() => {
+                    setAddingCategory(true);
+                    setError("");
+                    setMessage("");
+                  }}
+                  className="flex min-h-[68px] w-full items-center justify-center gap-1.5 rounded-2xl border border-dashed border-amber-500/35 bg-amber-500/[0.03] px-3 text-[12px] font-semibold text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/[0.08]"
                 >
-                  <Plus className="h-3 w-3" aria-hidden="true" /> Add item
+                  <Plus className="h-4 w-4" aria-hidden="true" /> Add category
                 </button>
-              </div>
-            ) : null}
-          </section>
-        );
-      })}
+              )}
+            </li>
+          </ul>
+        </>
+      ) : (
+        <section
+          className="rounded-2xl border border-white/10 bg-ink-900/60"
+          data-menu-category-editor
+        >
+          <div className="flex flex-wrap items-center gap-2 p-2.5">
+            <button
+              type="button"
+              onClick={backToCategories}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> All categories
+            </button>
+            <input
+              value={activeSection.name}
+              onChange={(event) => patchSection(activeSection.id, { name: event.target.value })}
+              maxLength={60}
+              aria-label="Category name"
+              className="min-h-[36px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] font-semibold text-white focus:border-amber-500/50 focus:outline-none"
+            />
+            <span className="shrink-0 text-[10.5px] text-silver-500">
+              {activeSection.items.length} item{activeSection.items.length === 1 ? "" : "s"}
+            </span>
+            <button
+              type="button"
+              onClick={() => void removeSection(activeSection.id)}
+              aria-label="Remove category"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-red-500/20 text-red-300/80 hover:border-red-500/40 hover:bg-red-500/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="border-t border-white/[0.08] p-2.5">
+            {activeSection.items.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[11.5px] text-silver-500">
+                No items in “{activeSection.name || "this category"}” yet. Press “Add item” to add the
+                first dish.
+              </p>
+            ) : query && visibleItems.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[11.5px] text-silver-500">
+                No items match “{search.trim()}” in this category.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {visibleItems.map((item) => (
+                  <li key={item.id} className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-2">
+                    <div className="flex items-start gap-2">
+                      <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.03]">
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.name || "Item photo"}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span className="grid h-full w-full place-items-center text-silver-600">
+                            <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                          </span>
+                        )}
+                        {uploading === item.id ? (
+                          <span className="absolute inset-0 grid place-items-center bg-black/60">
+                            <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
+                          </span>
+                        ) : null}
+                        <label className="absolute inset-x-0 bottom-0 cursor-pointer bg-black/60 py-0.5 text-center text-[8.5px] font-semibold uppercase tracking-wide text-silver-200">
+                          Photo
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={(event) => {
+                              void uploadPhoto(activeSection.id, item.id, event.target.files?.[0] ?? null);
+                              event.target.value = "";
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex gap-1.5">
+                          <input
+                            value={item.name}
+                            onChange={(event) =>
+                              patchItem(activeSection.id, item.id, { name: event.target.value })
+                            }
+                            placeholder="Item name"
+                            maxLength={90}
+                            className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                          />
+                          <input
+                            value={item.price}
+                            onChange={(event) =>
+                              patchItem(activeSection.id, item.id, { price: event.target.value })
+                            }
+                            placeholder="₹199"
+                            maxLength={24}
+                            className="min-h-[34px] w-20 shrink-0 rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                          />
+                        </div>
+                        <input
+                          value={item.description ?? ""}
+                          onChange={(event) =>
+                            patchItem(activeSection.id, item.id, { description: event.target.value })
+                          }
+                          placeholder="Short description (optional)"
+                          maxLength={280}
+                          className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                        />
+                        <input
+                          value={typeof item.image === "string" ? item.image : ""}
+                          onChange={(event) =>
+                            patchItem(activeSection.id, item.id, {
+                              image: event.target.value.trim() || null,
+                            })
+                          }
+                          placeholder="Image link (https://…) — loads instantly"
+                          maxLength={500}
+                          inputMode="url"
+                          className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                          aria-label="Image link"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          {(
+                            [
+                              { id: "", label: "No tag" },
+                              { id: "veg", label: "Veg" },
+                              { id: "nonveg", label: "Non-veg" },
+                            ] as const
+                          ).map((option) => (
+                            <button
+                              key={option.id || "none"}
+                              type="button"
+                              onClick={() => patchItem(activeSection.id, item.id, { diet: option.id })}
+                              className={clsx(
+                                "inline-flex min-h-[28px] items-center gap-1 rounded-md border px-2 text-[9.5px] font-semibold transition",
+                                (item.diet || "") === option.id
+                                  ? option.id === "nonveg"
+                                    ? "border-red-500/40 bg-red-500/10 text-red-300"
+                                    : option.id === "veg"
+                                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                      : "border-white/25 bg-white/[0.06] text-silver-200"
+                                  : "border-white/10 text-silver-500 hover:border-white/25 hover:text-silver-300"
+                              )}
+                            >
+                              {option.id ? (
+                                <span
+                                  className={clsx(
+                                    "h-2 w-2 rounded-full",
+                                    option.id === "nonveg" ? "bg-red-400" : "bg-emerald-400"
+                                  )}
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                              {option.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-col items-center gap-1.5">
+                        <label className="flex cursor-pointer items-center gap-1 text-[9.5px] font-semibold text-silver-400">
+                          <input
+                            type="checkbox"
+                            checked={item.active !== false}
+                            onChange={(event) =>
+                              patchItem(activeSection.id, item.id, { active: event.target.checked })
+                            }
+                            className="h-3 w-3 accent-amber-500"
+                          />
+                          On
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(activeSection.id, item.id)}
+                          aria-label="Remove item"
+                          className="grid h-7 w-7 place-items-center rounded-md border border-red-500/20 text-red-300/80 hover:border-red-500/40 hover:bg-red-500/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <button
+              type="button"
+              data-add-item
+              onClick={() => addItem(activeSection.id)}
+              className="mt-2 inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/[0.08] px-3 text-[11.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15 sm:w-auto"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add item
+            </button>
+          </div>
+        </section>
+      )}
 
       {error ? (
         <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">

@@ -1,17 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   BarChart3,
   Building2,
   Check,
-  Copy,
   ExternalLink,
   History,
+  ListOrdered,
   Loader2,
   LogOut,
-  MessageSquare,
   QrCode,
   RefreshCw,
-  Scissors,
   Sparkles,
   Star,
   UtensilsCrossed,
@@ -19,15 +17,13 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import {
-  copyText,
   getOwnerRestaurant,
   getOwnerStores,
   menuLink,
-  ownerLink,
   publicLink,
   queueLink,
   requestRenewal,
-  reviewQrLink,
+  rewardLink,
   switchOwnerStore,
   type OwnerStore,
   type Restaurant,
@@ -35,6 +31,7 @@ import {
 import { pinScopeFromToken, scopeFromFeatures } from "../../lib/entitlements";
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
+import { LinkShareActions } from "./LinkShareActions";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { MenuManager } from "./owner/MenuManager";
 import { CustomersPanel } from "./owner/CustomersPanel";
@@ -118,52 +115,91 @@ function ratingTotals(stats: Restaurant["stats"] | undefined) {
   return { positive, negative, total, average: total ? weighted / total : 0 };
 }
 
-/** One copy/share row, repeated identically on every module tab. */
+/** One link row, repeated identically on every module tab and in the plan links box. */
 function TabLinkCard({
   label,
   description,
   url,
-  copyKey,
-  copiedKey,
-  onCopy,
+  title,
+  text,
   openLabel,
 }: {
   label: string;
   description: string;
   url: string;
-  copyKey: string;
-  copiedKey: string;
-  onCopy: (value: string, key: string) => void;
+  title: string;
+  text?: string;
   openLabel: string;
 }) {
   return (
-    <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+    <section
+      data-tab-link
+      className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+    >
       <div className="min-w-0">
         <p className="text-[11px] font-semibold text-white">{label}</p>
         <p className="mt-0.5 text-[10.5px] text-silver-500">{description}</p>
+        <p className="mt-0.5 break-all text-[10px] text-silver-600">{url}</p>
       </div>
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => void onCopy(url, copyKey)}
-          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300"
-          aria-label={`Copy ${label.toLowerCase()}`}
-        >
-          {copiedKey === copyKey ? (
-            <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-          ) : (
-            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          {copiedKey === copyKey ? "Copied" : "Copy link"}
-        </button>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 self-end sm:self-auto">
+        <LinkShareActions url={url} title={title} text={text} copyLabel="Copy link" />
         <a
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
+          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
         >
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> {openLabel}
         </a>
+      </div>
+    </section>
+  );
+}
+
+type PlanLink = {
+  key: string;
+  label: string;
+  description: string;
+  url: string;
+  title: string;
+  text: string;
+  openLabel: string;
+};
+
+/** Plan-based quick share box shown at the top of every non-module tab. */
+function OwnerLinksBox({ links }: { links: PlanLink[] }) {
+  if (links.length === 0) return null;
+  return (
+    <section
+      data-owner-links
+      className="rounded-2xl border border-white/10 bg-white/[0.02] p-3"
+      aria-label="Your links"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+            Your links
+          </h2>
+          <p className="mt-0.5 text-[10.5px] text-silver-500">
+            Links included in your current plan. Copy or share any of them.
+          </p>
+        </div>
+        <span className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-silver-400">
+          {links.length} active
+        </span>
+      </div>
+      <div className="mt-2.5 space-y-2">
+        {links.map((link) => (
+          <TabLinkCard
+            key={link.key}
+            label={link.label}
+            description={link.description}
+            url={link.url}
+            title={link.title}
+            text={link.text}
+            openLabel={link.openLabel}
+          />
+        ))}
       </div>
     </section>
   );
@@ -183,7 +219,6 @@ export function OwnerPage({ token }: { token: string }) {
   const [switching, setSwitching] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
-  const [copiedKey, setCopiedKey] = useState<string>("");
   const [tab, setTab] = useState<Tab>(() => {
     // A single-product access code lands directly on its console.
     const scope = pinScopeFromToken(credential);
@@ -284,28 +319,6 @@ export function OwnerPage({ token }: { token: string }) {
   const stats = restaurant?.stats;
   const summary = ratingTotals(stats);
 
-  const ownerDashboardLink = useMemo(() => {
-    if (credential) return ownerLink(credential);
-    if (typeof window !== "undefined") return window.location.href;
-    return "/owner/login";
-  }, [credential]);
-  const loginPageLink = typeof window === "undefined" ? "/owner/login" : `${window.location.origin}/owner/login`;
-  // The QR link keeps its QR id so scans are attributed to the right card; the
-  // separate review link is the plain public page without QR tracking.
-  const qrReviewLink = useMemo(() => {
-    const ref = restaurant?.storeCode || restaurant?.slug || "";
-    const qr = (restaurant?.qrs ?? []).find((item) => item.purpose !== "menu" && item.purpose !== "queue");
-    return reviewQrLink(ref, restaurant?.id ?? "", qr?.id ?? "");
-  }, [restaurant]);
-
-  const handleCopy = async (value: string, key: string) => {
-    const ok = await copyText(value);
-    if (ok) {
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey((current) => (current === key ? "" : current)), 2000);
-    }
-  };
-
   const signOut = () => {
     try {
       localStorage.removeItem("silveri_owner_session");
@@ -405,6 +418,71 @@ export function OwnerPage({ token }: { token: string }) {
   const pinScope = pinScopeFromToken(credential);
   const clientScope = scopeFromFeatures(features, modules, pinScope);
   const featureAllowed = (key: "review" | "menu" | "queue" | "rewards") => clientScope[key];
+  const storeRef = restaurant.storeCode || restaurant.slug || "";
+  // Plan-based links: every login sees only the modules its plan includes.
+  const planLinks: PlanLink[] = [
+    ...(featureAllowed("review")
+      ? [
+          {
+            key: "review",
+            label: "Review page",
+            description: "Public review page for this outlet",
+            url: publicLink(storeRef),
+            title: `${restaurant.name} review page`,
+            text: `Leave a review for ${restaurant.name}`,
+            openLabel: "Open review",
+          },
+        ]
+      : []),
+    ...(featureAllowed("menu")
+      ? [
+          {
+            key: "menu",
+            label: "Digital menu",
+            description: "Public menu page for this outlet",
+            url: menuLink(storeRef),
+            title: `${restaurant.name} menu`,
+            text: `View the menu for ${restaurant.name}`,
+            openLabel: "Open menu",
+          },
+        ]
+      : []),
+    ...(featureAllowed("queue")
+      ? [
+          {
+            key: "queue",
+            label: "Waiting queue",
+            description: "Public queue page for this outlet",
+            url: queueLink(storeRef),
+            title: `${restaurant.name} waiting queue`,
+            text: `Join the waiting queue at ${restaurant.name}`,
+            openLabel: "Open queue",
+          },
+        ]
+      : []),
+    ...(featureAllowed("rewards")
+      ? [
+          {
+            key: "rewards",
+            label: "Digital rewards",
+            description: "Public rewards page for this outlet",
+            url: rewardLink(storeRef),
+            title: `${restaurant.name} rewards`,
+            text: `Collect rewards at ${restaurant.name}`,
+            openLabel: "Open rewards",
+          },
+        ]
+      : []),
+  ];
+  // Tabs that carry their own module link card at the top; every other tab
+  // (dashboard, plan, history, profile, customers) shows the plan links box.
+  const hasOwnLinkCard =
+    tab === "texts" ||
+    tab === "texts-categories" ||
+    tab === "review-feedback" ||
+    tab === "menu" ||
+    tab === "queue" ||
+    tab === "rewards";
   const activeTabAllowed =
     tab === "overview" ||
     tab === "my-plan" ||
@@ -446,7 +524,7 @@ export function OwnerPage({ token }: { token: string }) {
               {
                 id: "texts",
                 label: "Custom review",
-                icon: MessageSquare,
+                icon: QrCode,
                 children: [
                   { id: "texts", label: "Review texts" },
                   { id: "texts-categories", label: "Categories" },
@@ -469,7 +547,7 @@ export function OwnerPage({ token }: { token: string }) {
               {
                 id: "queue",
                 label: "Waiting Queue",
-                icon: Scissors,
+                icon: ListOrdered,
               },
             ]
           : []),
@@ -527,134 +605,30 @@ export function OwnerPage({ token }: { token: string }) {
       }
     >
       {stores.length > 1 ? (
-      <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {stores.length > 1 ? (
-            <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] pl-2.5 pr-1.5 text-[11px] font-semibold text-silver-300">
-              {switching ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" />
-              ) : (
-                <Building2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-              )}
-              <span className="sr-only">Switch store</span>
-              <select
-                value={restaurant.id}
-                disabled={switching}
-                onChange={(event) => void switchStore(event.target.value)}
-                className="max-w-[190px] truncate bg-transparent py-1.5 text-[11px] font-semibold text-silver-200 focus:outline-none disabled:opacity-60"
-                aria-label="Switch store"
-              >
-                {stores.map((store) => (
-                  <option key={store.id} value={store.id} className="bg-ink-900 text-white">
-                    {store.name}
-                    {store.area || store.city ? ` - ${[store.area, store.city].filter(Boolean).join(", ")}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
+        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-2.5">
+          <label className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] pl-2.5 pr-1.5 text-[11px] font-semibold text-silver-300">
+            {switching ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" />
+            ) : (
+              <Building2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            )}
+            <span className="sr-only">Switch store</span>
+            <select
+              value={restaurant.id}
+              disabled={switching}
+              onChange={(event) => void switchStore(event.target.value)}
+              className="max-w-[190px] truncate bg-transparent py-1.5 text-[11px] font-semibold text-silver-200 focus:outline-none disabled:opacity-60"
+              aria-label="Switch store"
+            >
+              {stores.map((store) => (
+                <option key={store.id} value={store.id} className="bg-ink-900 text-white">
+                  {store.name}
+                  {store.area || store.city ? ` - ${[store.area, store.city].filter(Boolean).join(", ")}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-        <div className="mt-2 hidden">
-          {featureAllowed("review") ? (
-            <div className="hidden">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-white">QR review link</p>
-                <p className="truncate text-[10px] text-silver-500">Customer review page</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button type="button" onClick={() => void handleCopy(qrReviewLink, "review")} className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Copy QR review link">
-                  {copiedKey === "review" ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-                  {copiedKey === "review" ? "Copied" : "Copy"}
-                </button>
-                <a href={qrReviewLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-amber-500 px-2.5 text-[10.5px] font-bold text-ink-950 transition hover:bg-amber-400" aria-label="Open QR review link">
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open
-                </a>
-              </div>
-            </div>
-          ) : null}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-ink-950/40 px-2.5 py-2">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold text-white">Dashboard link</p>
-              <p className="truncate text-[10px] text-silver-500">Owner dashboard (this page)</p>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button type="button" onClick={() => void handleCopy(ownerDashboardLink, "dashboard")} className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Copy dashboard link">
-                {copiedKey === "dashboard" ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-                {copiedKey === "dashboard" ? "Copied" : "Copy"}
-              </button>
-              <a href={ownerDashboardLink} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Open dashboard link">
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open
-              </a>
-            </div>
-          </div>
-          {featureAllowed("review") ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-ink-950/40 px-2.5 py-2">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-white">Review page link</p>
-                <p className="truncate text-[10px] text-silver-500">Public review page</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button type="button" onClick={() => void handleCopy(publicLink(restaurant.storeCode || restaurant.slug), "review-page")} className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Copy review page link">
-                  {copiedKey === "review-page" ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-                  {copiedKey === "review-page" ? "Copied" : "Copy"}
-                </button>
-                <a href={publicLink(restaurant.storeCode || restaurant.slug)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Open review page link">
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open
-                </a>
-              </div>
-            </div>
-          ) : null}
-          {featureAllowed("menu") ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-ink-950/40 px-2.5 py-2">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-white">Menu link</p>
-                <p className="truncate text-[10px] text-silver-500">Digital menu page</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button type="button" onClick={() => void handleCopy(menuLink(restaurant.storeCode || restaurant.slug), "menu")} className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Copy menu link">
-                  {copiedKey === "menu" ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-                  {copiedKey === "menu" ? "Copied" : "Copy"}
-                </button>
-                <a href={menuLink(restaurant.storeCode || restaurant.slug)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Open menu link">
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open
-                </a>
-              </div>
-            </div>
-          ) : null}
-          {featureAllowed("queue") ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-ink-950/40 px-2.5 py-2">
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-white">Queue link</p>
-                <p className="truncate text-[10px] text-silver-500">Waiting queue page</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button type="button" onClick={() => void handleCopy(queueLink(restaurant.storeCode || restaurant.slug), "queue")} className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Copy queue link">
-                  {copiedKey === "queue" ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-                  {copiedKey === "queue" ? "Copied" : "Copy"}
-                </button>
-                <a href={queueLink(restaurant.storeCode || restaurant.slug)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Open queue link">
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open
-                </a>
-              </div>
-            </div>
-          ) : null}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-ink-950/40 px-2.5 py-2">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold text-white">Login page link</p>
-              <p className="truncate text-[10px] text-silver-500">Owner login page</p>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button type="button" onClick={() => void handleCopy(loginPageLink, "login")} className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Copy login page link">
-                {copiedKey === "login" ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-                {copiedKey === "login" ? "Copied" : "Copy"}
-              </button>
-              <a href={loginPageLink} className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300" aria-label="Open login page link">
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open
-              </a>
-            </div>
-          </div>
-        </div>
-      </div>
       ) : null}
 
       {restaurant.subscription?.inGrace ? (
@@ -688,6 +662,12 @@ export function OwnerPage({ token }: { token: string }) {
               {renewNotice}
             </p>
           ) : null}
+        </div>
+      ) : null}
+
+      {activeTabAllowed && !hasOwnLinkCard ? (
+        <div className="mt-4">
+          <OwnerLinksBox links={planLinks} />
         </div>
       ) : null}
 
@@ -921,10 +901,9 @@ export function OwnerPage({ token }: { token: string }) {
           <TabLinkCard
             label="Review page link"
             description="Public review page for this outlet"
-            url={publicLink(restaurant.storeCode || restaurant.slug)}
-            copyKey="review-tab"
-            copiedKey={copiedKey}
-            onCopy={handleCopy}
+            url={publicLink(storeRef)}
+            title={`${restaurant.name} review page`}
+            text={`Leave a review for ${restaurant.name}`}
             openLabel="Open review"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -968,13 +947,12 @@ export function OwnerPage({ token }: { token: string }) {
       ) : tab === "rewards" ? (
         <div className="mt-4 space-y-3">
           <TabLinkCard
-            label="Dashboard link"
-            description="Your owner console for this outlet"
-            url={ownerDashboardLink}
-            copyKey="rewards-dashboard"
-            copiedKey={copiedKey}
-            onCopy={handleCopy}
-            openLabel="Open dashboard"
+            label="Rewards page link"
+            description="Public rewards page for this outlet"
+            url={rewardLink(storeRef)}
+            title={`${restaurant.name} rewards`}
+            text={`Collect rewards at ${restaurant.name}`}
+            openLabel="Open rewards"
           />
           <RewardConsole credential={credential} />
         </div>
@@ -985,10 +963,9 @@ export function OwnerPage({ token }: { token: string }) {
           <TabLinkCard
             label="Menu link"
             description="Digital menu page for this outlet"
-            url={menuLink(restaurant.storeCode || restaurant.slug)}
-            copyKey="menu-tab"
-            copiedKey={copiedKey}
-            onCopy={handleCopy}
+            url={menuLink(storeRef)}
+            title={`${restaurant.name} menu`}
+            text={`View the menu for ${restaurant.name}`}
             openLabel="Open menu"
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1011,10 +988,9 @@ export function OwnerPage({ token }: { token: string }) {
           <TabLinkCard
             label="Queue link"
             description="Waiting queue page for this outlet"
-            url={queueLink(restaurant.storeCode || restaurant.slug)}
-            copyKey="queue-tab"
-            copiedKey={copiedKey}
-            onCopy={handleCopy}
+            url={queueLink(storeRef)}
+            title={`${restaurant.name} waiting queue`}
+            text={`Join the waiting queue at ${restaurant.name}`}
             openLabel="Open queue"
           />
           <div className="flex flex-wrap items-center justify-end gap-2">

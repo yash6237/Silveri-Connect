@@ -2000,6 +2000,9 @@ export async function uploadMenuImage(
 
 export type OwnerProfileInput = {
   name?: string;
+  brandName?: string;
+  storeCode?: string;
+  storeNumber?: string;
   address?: string;
   phone?: string;
   whatsapp?: string;
@@ -2007,6 +2010,8 @@ export type OwnerProfileInput = {
   area?: string;
   city?: string;
   logo?: string;
+  avgServiceMin?: number;
+  geo?: { lat: number | null; lng: number | null };
 };
 
 /** Owners may edit their own business profile; plans/modules stay admin-only. */
@@ -2179,6 +2184,10 @@ export function menuLink(slug: string): string {
 
 export function queueLink(slug: string): string {
   return `${origin()}/queue/${encodeURIComponent(slug)}`;
+}
+
+export function rewardLink(slug: string): string {
+  return `${origin()}/reward/${encodeURIComponent(slug)}`;
 }
 
 /** One helper for all three customer pages of a store. */

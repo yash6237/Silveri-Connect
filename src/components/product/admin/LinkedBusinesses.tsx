@@ -48,7 +48,7 @@ export function LinkedBusinesses({
             const ids = group.businesses.map((rest) => rest.id);
             const allSelected = ids.every((id) => chosen.has(id));
             return (
-              <fieldset key={group.key} className="rounded-xl border border-white/10 bg-ink-950/50 p-3">
+              <fieldset key={group.key} className="min-w-0 rounded-xl border border-white/10 bg-ink-950/50 p-3">
                 <legend className="px-1 text-[10.5px] font-semibold text-silver-400">
                   {group.kind === "email" ? "Email" : "Phone"}: {group.value} · {ids.length} businesses
                 </legend>

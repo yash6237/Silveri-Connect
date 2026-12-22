@@ -1,0 +1,347 @@
+// Admin Business tab fixes (Dec 22-23, 2026):
+// - >32kb logo uploads for admin + owner (global 32kb parser used to win)
+// - owner profile accepts the same brand/store fields as the admin editor
+// - module-scoped QR/link/action view + store details only in All Business
+// - client/owner profile store fields + logo upload hardening
+import fs from "node:fs";
+import path from "node:path";
+
+const BASE = process.env.SMOKE_BASE || "http://127.0.0.1:4199";
+const PASSWORD = process.env.ADMIN_PASSWORD || "smoke-test-password";
+const ROOT = path.resolve(import.meta.dirname, "..", "..");
+
+let pass = 0;
+let fail = 0;
+function check(name, ok, extra = "") {
+  if (ok) {
+    pass += 1;
+    console.log(`PASS  ${name}`);
+  } else {
+    fail += 1;
+    console.log(`FAIL  ${name}${extra ? ` - ${String(extra).slice(0, 220)}` : ""}`);
+  }
+}
+
+async function call(pathname, { method = "GET", token, body } = {}) {
+  const res = await fetch(`${BASE}${pathname}`, {
+    method,
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = { raw: text };
+  }
+  return { status: res.status, json };
+}
+
+const admin = await call("/api/admin/login", { method: "POST", body: { password: PASSWORD } });
+const adminToken = admin.json?.token;
+check("admin login", Boolean(adminToken), JSON.stringify(admin.json).slice(0, 160));
+
+const stamp = Date.now().toString(36);
+const storeCode = `fix${stamp.slice(-6)}`;
+const created = await call("/api/admin/restaurants", {
+  method: "POST",
+  token: adminToken,
+  body: {
+    name: `Fixes ${stamp}`,
+    brandName: "Fixes Brand",
+    storeCode,
+    type: "restaurant",
+    googleUrl: "https://maps.google.com/?q=fixes",
+    modules: { review: true, menu: true, queue: true, rewards: false },
+    ownerName: "Fix Owner",
+    ownerEmail: `fix${stamp}@example.com`,
+    ownerPassword: "smoke-pass-123",
+    city: "Pune",
+    area: "Kothrud",
+    phone: "9876543210",
+    hours: "9am - 9pm",
+    avgServiceMin: 8,
+    geo: { lat: 18.5, lng: 73.8 },
+  },
+});
+const store = created.json?.restaurant;
+const businessId = store?.id;
+const ownerToken = store?.owner?.token;
+check(
+  "business created for fix checks",
+  created.status === 201 && Boolean(businessId && ownerToken),
+  JSON.stringify(created.json).slice(0, 200)
+);
+
+if (businessId && ownerToken) {
+  // ~53kb of base64 JSON: well over the 32kb global parser limit, under the
+  // 900k media ceiling. The upload routes must parse this with their own 3mb
+  // parser instead of failing with 413 before the handler runs.
+  const dataUrl = `data:image/png;base64,${Buffer.alloc(40_000, 7).toString("base64")}`;
+  check("test image payload is over 32kb", JSON.stringify({ dataUrl }).length > 32 * 1024);
+
+  const adminLogo = await call(`/api/admin/restaurants/${encodeURIComponent(businessId)}/logo`, {
+    method: "POST",
+    token: adminToken,
+    body: { dataUrl },
+  });
+  const adminLogoUrl = adminLogo.json?.url;
+  check(
+    "admin logo upload over 32kb succeeds",
+    adminLogo.status === 201 && /^\/api\/media\/img_[a-z0-9]+$/.test(adminLogoUrl || ""),
+    JSON.stringify(adminLogo.json)
+  );
+
+  const ownerLogo = await call(`/api/owner/profile/logo?token=${encodeURIComponent(ownerToken)}`, {
+    method: "POST",
+    body: { dataUrl },
+  });
+  const ownerLogoUrl = ownerLogo.json?.url;
+  check(
+    "owner logo upload over 32kb succeeds",
+    ownerLogo.status === 201 && /^\/api\/media\/img_[a-z0-9]+$/.test(ownerLogoUrl || ""),
+    JSON.stringify(ownerLogo.json)
+  );
+
+  if (adminLogoUrl) {
+    const media = await fetch(`${BASE}${adminLogoUrl}`);
+    const bytes = Buffer.from(await media.arrayBuffer());
+    check(
+      "uploaded logo is served as an image",
+      media.status === 200 &&
+        (media.headers.get("content-type") || "").startsWith("image/png") &&
+        bytes.length === 40_000,
+      `status=${media.status} type=${media.headers.get("content-type")} bytes=${bytes.length}`
+    );
+  }
+
+  const ownerStoreCode = `own${stamp.slice(-6)}`;
+  const ownerPatch = await call(`/api/owner/profile?token=${encodeURIComponent(ownerToken)}`, {
+    method: "PATCH",
+    body: {
+      name: store.name,
+      brandName: "Owner Brand",
+      storeCode: ownerStoreCode,
+      storeNumber: "42",
+      avgServiceMin: 7,
+      city: "Mumbai",
+      area: "Bandra",
+      phone: "9123456780",
+      hours: "10am - 11pm",
+      geo: { lat: 19.06, lng: 72.83 },
+    },
+  });
+  const ownerSaved = ownerPatch.json?.restaurant;
+  check(
+    "owner profile accepts store details",
+    ownerPatch.status === 200 &&
+      ownerSaved?.brandName === "Owner Brand" &&
+      ownerSaved?.storeCode === ownerStoreCode &&
+      ownerSaved?.storeNumber === "42" &&
+      ownerSaved?.avgServiceMin === 7 &&
+      ownerSaved?.city === "Mumbai" &&
+      ownerSaved?.area === "Bandra" &&
+      ownerSaved?.geo?.lat === 19.06 &&
+      ownerSaved?.geo?.lng === 72.83,
+    JSON.stringify(ownerPatch.json).slice(0, 240)
+  );
+
+  // A changed store code must resolve for public links.
+  const ownerGet = await call(`/api/owner?token=${encodeURIComponent(ownerToken)}`);
+  check(
+    "owner save persists and is returned",
+    ownerGet.status === 200 &&
+      ownerGet.json?.restaurant?.storeCode === ownerStoreCode &&
+      ownerGet.json?.restaurant?.storeNumber === "42" &&
+      ownerGet.json?.restaurant?.avgServiceMin === 7,
+    JSON.stringify(ownerGet.json?.restaurant || {}).slice(0, 200)
+  );
+
+  const adminPatch = await call(`/api/admin/restaurants/${encodeURIComponent(businessId)}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: {
+      brandName: "Admin Brand",
+      storeNumber: "77",
+      avgServiceMin: 6,
+      geo: { lat: 12.97, lng: 77.59 },
+      logo: adminLogoUrl || "",
+    },
+  });
+  const adminSaved = adminPatch.json?.restaurant;
+  check(
+    "admin store details + logo patch work",
+    adminPatch.status === 200 &&
+      adminSaved?.brandName === "Admin Brand" &&
+      adminSaved?.storeNumber === "77" &&
+      adminSaved?.avgServiceMin === 6 &&
+      adminSaved?.geo?.lat === 12.97 &&
+      adminSaved?.logo === adminLogoUrl,
+    JSON.stringify(adminPatch.json).slice(0, 240)
+  );
+
+  const list = await call("/api/admin/restaurants", { token: adminToken });
+  const listed = (list.json?.restaurants || []).find((item) => item.id === businessId);
+  check(
+    "admin list reflects saved store details",
+    list.status === 200 &&
+      listed?.brandName === "Admin Brand" &&
+      listed?.storeNumber === "77" &&
+      listed?.logo === adminLogoUrl,
+    JSON.stringify(listed || {}).slice(0, 200)
+  );
+
+  // Other endpoints must keep the small JSON parser (no accidental global lift).
+  const bigOther = await call(`/api/owner/profile?token=${encodeURIComponent(ownerToken)}`, {
+    method: "PATCH",
+    body: { name: "x".repeat(40_000) },
+  });
+  check("ordinary routes keep the 32kb JSON limit", bigOther.status === 413, `status=${bigOther.status}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Source guards for the UI fixes                                      */
+/* ------------------------------------------------------------------ */
+const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+const adminSrc = read("src/components/product/AdminPage.tsx");
+const clientSrc = read("src/components/product/admin/ClientProfilePanel.tsx");
+const ownerSrc = read("src/components/product/owner/OwnerProfilePanel.tsx");
+const serverSrc = read("server/app.js");
+
+check(
+  "business header + row share one grid constant",
+  (adminSrc.match(/BUSINESS_ROW_GRID/g) || []).length >= 3 &&
+    !adminSrc.includes("lg:grid-cols-[2fr_1.1fr_1fr_0.9fr_auto]")
+);
+check(
+  "business rows replace ambiguous dashes",
+  adminSrc.includes('"Owner not added"') &&
+    adminSrc.includes('"No expiry"') &&
+    adminSrc.includes('"No amount"')
+);
+check(
+  "module pages scope QR tabs, links and review actions",
+  adminSrc.includes("const inScope = (module: ModuleScope)") &&
+    adminSrc.includes('modules.review && inScope("review")') &&
+    adminSrc.includes('modules.menu && inScope("menu")') &&
+    adminSrc.includes('modules.queue && inScope("queue")') &&
+    adminSrc.includes("purposeQrs.map") &&
+    adminSrc.includes("textsFor === rest.id && (!businessScope || businessScope === \"review\")")
+);
+check(
+  "store details form lives in All Business only (not module tabs)",
+  /\{!businessScope \? \([\s\S]{0,220}<StoreDetailsForm/.test(adminSrc) &&
+    (adminSrc.match(/<StoreDetailsForm/g) || []).length === 1 &&
+    !/businessScope[^\n]*<StoreDetailsForm/.test(adminSrc)
+);
+check(
+  "client profile has full store fields and upload hardening",
+  clientSrc.includes('label="Brand"') &&
+    clientSrc.includes('label="Store code"') &&
+    clientSrc.includes('label="Store no."') &&
+    clientSrc.includes('label="Avg min / guest"') &&
+    clientSrc.includes('label="Latitude"') &&
+    clientSrc.includes('label="Longitude"') &&
+    clientSrc.includes("brandName: form.brandName.trim()") &&
+    clientSrc.includes("geo: { lat, lng }") &&
+    clientSrc.includes('role="alert"') &&
+    clientSrc.includes("logoInputRef.current.value = \"\"")
+);
+check(
+  "owner profile has matching store fields and upload error",
+  ownerSrc.includes('label="Brand"') &&
+    ownerSrc.includes('label="Store code"') &&
+    ownerSrc.includes('label="Store no."') &&
+    ownerSrc.includes('label="Avg min / guest"') &&
+    ownerSrc.includes('label="Latitude"') &&
+    ownerSrc.includes('label="Longitude"') &&
+    ownerSrc.includes("brandName: form.brandName.trim()") &&
+    ownerSrc.includes("geo: { lat, lng }") &&
+    ownerSrc.includes('role="alert"') &&
+    ownerSrc.includes("fileRef.current.value = \"\"")
+);
+check(
+  "server parses both logo routes with the larger limit",
+  serverSrc.includes('"/api/owner/profile/logo"') &&
+    serverSrc.includes("usesLargeJsonBody(req.path)") &&
+    /\\\/api\\\/admin\\\/restaurants\\\/\[\^\/\]\+\\\/logo/.test(serverSrc) &&
+    /LARGE_JSON_PATHS\.has\(pathname\)/.test(serverSrc)
+);
+check(
+  "owner profile schema accepts store fields",
+  /const ownerProfileSchema = z\.object\(\{[\s\S]{0,700}brandName:[\s\S]{0,900}geo:/.test(serverSrc) &&
+    serverSrc.includes("applyRestaurantPatch(business, parsed.data)")
+);
+
+const shareSrc = read("src/components/product/LinkShareActions.tsx");
+const ownerPageSrc = read("src/components/product/OwnerPage.tsx");
+const qrBundleSrc = read("src/components/product/QrBundle.tsx");
+const rewardSrc = read("src/components/product/owner/RewardConsole.tsx");
+const insightsSrc = read("src/components/product/owner/InsightsPanel.tsx");
+const menuSrc = read("src/components/product/owner/MenuManager.tsx");
+
+check(
+  "shared LinkShareActions provides copy + WhatsApp/Email/native share",
+  shareSrc.includes("export function LinkShareActions") &&
+    shareSrc.includes("copyText(url)") &&
+    shareSrc.includes("https://wa.me/?text=") &&
+    shareSrc.includes("mailto:?subject=") &&
+    shareSrc.includes("navigator.share") &&
+    shareSrc.includes("data-link-actions")
+);
+check(
+  "admin base/purpose link + QR rows use shared copy/share",
+  adminSrc.includes('<LinkShareActions') &&
+    adminSrc.includes("url={qrValue}") &&
+    adminSrc.includes("url={reviewBase}") &&
+    adminSrc.includes("url={shortLink(activeQr.code as string)}") &&
+    /purposeQrs\.map[\s\S]{0,2600}<LinkShareActions/.test(adminSrc)
+);
+check(
+  "owner module tabs + QrBundle + reward link use shared copy/share",
+  ownerPageSrc.includes('<LinkShareActions url={url}') &&
+    qrBundleSrc.includes("<LinkShareActions") &&
+    qrBundleSrc.includes('copyLabel="Copy link"') &&
+    qrBundleSrc.includes("downloadQr(") &&
+    rewardSrc.includes("<LinkShareActions")
+);
+check(
+  "owner sidebar icons match admin (QR Review / Menu / Queue)",
+  /id: "texts",[\s\S]{0,120}icon: QrCode/.test(ownerPageSrc) &&
+    /id: "menu",[\s\S]{0,120}icon: UtensilsCrossed/.test(ownerPageSrc) &&
+    /id: "queue",[\s\S]{0,120}icon: ListOrdered/.test(ownerPageSrc) &&
+    !/id: "queue",[\s\S]{0,120}icon: Scissors/.test(ownerPageSrc) &&
+    !/id: "texts",[\s\S]{0,120}icon: MessageSquare/.test(ownerPageSrc)
+);
+check(
+  "owner keeps dead quick-links block removed and shows plan links box",
+  !ownerPageSrc.includes('className="mt-2 hidden"') &&
+    ownerPageSrc.includes("function OwnerLinksBox") &&
+    ownerPageSrc.includes("data-owner-links") &&
+    ownerPageSrc.includes("url: rewardLink(storeRef)") &&
+    /activeTabAllowed && !hasOwnLinkCard/.test(ownerPageSrc)
+);
+check(
+  "setup checklist removed from owner insights UI",
+  !insightsSrc.includes("Setup checklist") &&
+    !insightsSrc.includes("data.checklist.map") &&
+    !insightsSrc.includes("stateTone")
+);
+check(
+  "digital menu is category-first with add item inside category",
+  menuSrc.includes("MENU_PRESETS") &&
+    menuSrc.includes("data-menu-categories") &&
+    menuSrc.includes("data-add-category") &&
+    menuSrc.includes("data-menu-category-editor") &&
+    menuSrc.includes("data-add-item") &&
+    menuSrc.includes("All categories") &&
+    /Step 1[\s\S]{0,120}Choose a category/.test(menuSrc) &&
+    menuSrc.indexOf("data-menu-categories") < menuSrc.indexOf("data-add-item")
+);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail > 0) process.exitCode = 1;

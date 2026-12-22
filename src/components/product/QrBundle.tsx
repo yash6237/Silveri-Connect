@@ -1,14 +1,13 @@
-import { useState } from "react";
 import clsx from "clsx";
 import { QRCodeCanvas } from "qrcode.react";
-import { Check, Copy, Download, QrCode } from "lucide-react";
+import { Download, QrCode } from "lucide-react";
 import {
-  copyText,
   menuLink,
   queueLink,
   reviewQrLink,
   type Restaurant,
 } from "../../lib/app-api";
+import { LinkShareActions } from "./LinkShareActions";
 
 type Purpose = "review" | "menu" | "queue";
 
@@ -84,7 +83,6 @@ function bundleItems(business: Restaurant): QrItem[] {
  * Client Profile and the owner Profile tab so both roles see the same bundle.
  */
 export function QrBundle({ business }: { business: Restaurant }) {
-  const [copied, setCopied] = useState("");
   const items = bundleItems(business);
 
   if (items.length === 0) {
@@ -135,29 +133,18 @@ export function QrBundle({ business }: { business: Restaurant }) {
 
             <p className="mt-2 break-all text-[10px] leading-relaxed text-silver-500">{item.url}</p>
 
-            <div className="mt-2.5 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  void copyText(item.url).then((ok) => {
-                    if (!ok) return;
-                    setCopied(item.key);
-                    window.setTimeout(() => setCopied(""), 1800);
-                  });
-                }}
-                className="inline-flex min-h-[32px] flex-1 items-center justify-center gap-1 rounded-lg border border-white/12 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/30 hover:text-white"
-              >
-                {copied === item.key ? (
-                  <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-3 w-3" aria-hidden="true" />
-                )}
-                {copied === item.key ? "Copied" : "Copy link"}
-              </button>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <LinkShareActions
+                url={item.url}
+                title={`${business.name} · ${item.label}`}
+                text={`${item.label} for ${business.name}`}
+                copyLabel="Copy link"
+                className="flex-1"
+              />
               <button
                 type="button"
                 onClick={() => downloadQr(id, `${business.name} ${item.label}`)}
-                className="inline-flex min-h-[32px] flex-1 items-center justify-center gap-1 rounded-lg bg-white px-2 text-[10.5px] font-bold text-ink-950 transition hover:bg-neutral-200"
+                className="inline-flex min-h-[32px] shrink-0 items-center justify-center gap-1 rounded-lg bg-white px-2.5 text-[10.5px] font-bold text-ink-950 transition hover:bg-neutral-200"
               >
                 <Download className="h-3 w-3" aria-hidden="true" /> PNG
               </button>

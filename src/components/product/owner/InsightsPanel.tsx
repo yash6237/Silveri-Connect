@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
 import {
-  AlertTriangle,
   ArrowRight,
   Check,
   Clock,
   Gift,
   Loader2,
   MessageSquare,
-  Minus,
   RefreshCw,
   ThumbsDown,
   ThumbsUp,
@@ -18,20 +16,6 @@ import {
 import { getOwnerInsights, type OwnerInsights } from "../../../lib/app-api";
 import { PRODUCT_LABEL, normaliseProduct, type ProductKey } from "../../../lib/entitlements";
 import { StatCard } from "../../ui/StatCard";
-
-function stateIcon(state: string) {
-  if (state === "complete") return <Check className="h-3 w-3" aria-hidden="true" />;
-  if (state === "pending") return <Clock className="h-3 w-3" aria-hidden="true" />;
-  if (state === "attention") return <AlertTriangle className="h-3 w-3" aria-hidden="true" />;
-  return <Minus className="h-3 w-3" aria-hidden="true" />;
-}
-
-function stateTone(state: string): string {
-  if (state === "complete") return "border-emerald-400/30 bg-emerald-400/[0.08] text-emerald-300";
-  if (state === "pending") return "border-amber-400/30 bg-amber-400/[0.08] text-amber-300";
-  if (state === "attention") return "border-rose-400/30 bg-rose-400/[0.08] text-rose-300";
-  return "border-white/10 bg-white/[0.03] text-silver-500";
-}
 
 function when(iso: string): string {
   const date = new Date(iso);
@@ -276,23 +260,6 @@ export function InsightsPanel({ credential }: { credential: string }) {
               ) : null}
             </div>
           ) : null}
-
-          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-            <h3 className="text-[12px] font-semibold text-white">Setup checklist</h3>
-            <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
-              {data.checklist.map((item) => (
-                <li
-                  key={item.id}
-                  className={clsx(
-                    "flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[10.5px]",
-                    stateTone(item.state)
-                  )}
-                >
-                  {stateIcon(item.state)} {item.label}
-                </li>
-              ))}
-            </ul>
-          </div>
 
           <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
             <h3 className="text-[12px] font-semibold text-white">Recent activity</h3>

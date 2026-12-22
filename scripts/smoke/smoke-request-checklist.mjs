@@ -88,7 +88,7 @@ check("dashboard panels can shrink inside grids", /\.panel\s*\{[^}]*min-width:\s
 check(
   "owner menu toolbar wraps on small screens",
   menuManager.includes("flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto") &&
-    menuManager.includes("Tip — how to add a menu") &&
+    menuManager.includes("Step 1 — Choose a category") &&
     !menuManager.includes("â€")
 );
 check(
