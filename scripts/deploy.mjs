@@ -48,7 +48,7 @@ if (result.status !== 0) {
    */
   console.warn("\nProduction deploy failed. Trying draft deploy + restore fallback…\n");
 
-  result = run(["deploy", "--build", `--site=${siteId}`, "--message", "fallback deploy"]);
+  result = run(["deploy", "--build", `--site=${siteId}`, "--message=fallback"]);
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
