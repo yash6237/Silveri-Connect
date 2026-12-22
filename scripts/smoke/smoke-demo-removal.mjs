@@ -46,6 +46,11 @@ if (VISIBLE_DEMO.test(indexHtml)) offenders.push("index.html");
 
 check("no user-visible demo strings", offenders.length === 0, offenders.join(", "));
 
+// The API builds public rating labels that land in page meta and JSON-LD, so
+// the server side of that copy is checked too (source-only scan skipped it).
+const serverApp = fs.readFileSync(path.join(ROOT, "server", "app.js"), "utf8");
+check("no Demo label in public API copy", !/`Demo\s*·/.test(serverApp));
+
 const routes = fs.readFileSync(path.join(ROOT, "src", "lib", "routes.ts"), "utf8");
 check("no /demo route", !/["']\/demo["']/.test(routes) && !/name:\s*["']demo["']/.test(routes));
 

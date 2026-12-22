@@ -3494,7 +3494,7 @@ function publicRating(rating) {
     label: !rating.count
       ? "No ratings yet"
       : rating.demo
-        ? `Demo · ${rating.avg} (${rating.count})`
+        ? `Sample · ${rating.avg} (${rating.count})`
         : `${rating.avg} · ${rating.count} rating${rating.count === 1 ? "" : "s"}`,
   };
 }

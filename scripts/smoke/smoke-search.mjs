@@ -172,8 +172,8 @@ check(
   JSON.stringify(demoHit?.rating)
 );
 check(
-  "sample score says demo in its label",
-  String(demoHit?.rating?.label).startsWith("Demo"),
+  "sample score is labelled Sample and never Demo",
+  String(demoHit?.rating?.label).startsWith("Sample") && !/\bDemo\b/.test(String(demoHit?.rating?.label)),
   demoHit?.rating?.label
 );
 
