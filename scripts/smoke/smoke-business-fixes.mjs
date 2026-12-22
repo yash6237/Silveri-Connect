@@ -338,9 +338,11 @@ check(
     menuSrc.includes("data-add-category") &&
     menuSrc.includes("data-menu-category-editor") &&
     menuSrc.includes("data-add-item") &&
+    menuSrc.includes("data-menu-layout") &&
     menuSrc.includes("All categories") &&
-    /Step 1[\s\S]{0,120}Choose a category/.test(menuSrc) &&
-    menuSrc.indexOf("data-menu-categories") < menuSrc.indexOf("data-add-item")
+    menuSrc.includes("Choose a category to see its items") &&
+    menuSrc.indexOf("data-menu-categories") < menuSrc.indexOf("data-menu-category-editor") &&
+    menuSrc.indexOf("data-menu-category-editor") < menuSrc.indexOf("data-add-item")
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);
