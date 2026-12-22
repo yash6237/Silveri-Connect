@@ -92,7 +92,7 @@ if (businessId && ownerToken) {
   const adminLogoUrl = adminLogo.json?.url;
   check(
     "admin logo upload over 32kb succeeds",
-    adminLogo.status === 201 && /^\/api\/media\/img_[a-z0-9]+$/.test(adminLogoUrl || ""),
+    adminLogo.status === 201 && /^\/api\/media2\/img_[a-z0-9]+$/.test(adminLogoUrl || ""),
     JSON.stringify(adminLogo.json)
   );
 
@@ -103,7 +103,7 @@ if (businessId && ownerToken) {
   const ownerLogoUrl = ownerLogo.json?.url;
   check(
     "owner logo upload over 32kb succeeds",
-    ownerLogo.status === 201 && /^\/api\/media\/img_[a-z0-9]+$/.test(ownerLogoUrl || ""),
+    ownerLogo.status === 201 && /^\/api\/media2\/img_[a-z0-9]+$/.test(ownerLogoUrl || ""),
     JSON.stringify(ownerLogo.json)
   );
 
@@ -169,7 +169,8 @@ if (businessId && ownerToken) {
       storeNumber: "77",
       avgServiceMin: 6,
       geo: { lat: 12.97, lng: 77.59 },
-      logo: adminLogoUrl || "",
+      // Old stored path must be accepted and emitted via the binary-safe v2 path.
+      logo: (adminLogoUrl || "").replace("/api/media2/", "/api/media/"),
     },
   });
   const adminSaved = adminPatch.json?.restaurant;
@@ -201,6 +202,33 @@ if (businessId && ownerToken) {
     body: { name: "x".repeat(40_000) },
   });
   check("ordinary routes keep the 32kb JSON limit", bigOther.status === 413, `status=${bigOther.status}`);
+
+  // Menu photo upload must return and persist the binary-safe URL too.
+  const menuDataUrl = `data:image/jpeg;base64,${Buffer.alloc(35_000, 9).toString("base64")}`;
+  const menuUpload = await call(`/api/owner/menu/image?token=${encodeURIComponent(ownerToken)}`, {
+    method: "POST",
+    body: { dataUrl: menuDataUrl },
+  });
+  const menuUrl = menuUpload.json?.url;
+  check(
+    "owner menu photo upload returns media2 URL",
+    menuUpload.status === 201 && /^\/api\/media2\/img_[a-z0-9]+$/.test(menuUrl || ""),
+    JSON.stringify(menuUpload.json).slice(0, 160)
+  );
+  if (menuUrl) {
+    const menuSave = await call(`/api/owner/menu?token=${encodeURIComponent(ownerToken)}`, {
+      method: "PUT",
+      body: { sections: [{ name: "Chai", items: [{ name: "Cutting", price: "20", image: menuUrl }] }] },
+    });
+    const savedImage = menuSave.json?.sections?.[0]?.items?.[0]?.image;
+    const publicMenu = await call(`/api/public/menu/${encodeURIComponent(ownerStoreCode)}`);
+    const publicImage = publicMenu.json?.sections?.[0]?.items?.[0]?.image;
+    check(
+      "menu save and public menu keep the canonical media2 image URL",
+      menuSave.status === 200 && savedImage === menuUrl && publicImage === menuUrl,
+      JSON.stringify({ savedImage, publicImage }).slice(0, 200)
+    );
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -249,7 +277,8 @@ check(
     clientSrc.includes("brandName: form.brandName.trim()") &&
     clientSrc.includes("geo: { lat, lng }") &&
     clientSrc.includes('role="alert"') &&
-    clientSrc.includes("logoInputRef.current.value = \"\"")
+    clientSrc.includes("logoInputRef.current.value = \"\"") &&
+    clientSrc.includes("data-logo-upload=\"client\"")
 );
 check(
   "owner profile has matching store fields and upload error",
@@ -262,7 +291,8 @@ check(
     ownerSrc.includes("brandName: form.brandName.trim()") &&
     ownerSrc.includes("geo: { lat, lng }") &&
     ownerSrc.includes('role="alert"') &&
-    ownerSrc.includes("fileRef.current.value = \"\"")
+    ownerSrc.includes("fileRef.current.value = \"\"") &&
+    ownerSrc.includes("data-logo-upload=\"owner\"")
 );
 check(
   "server parses both logo routes with the larger limit",

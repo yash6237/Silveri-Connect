@@ -4,7 +4,12 @@ import { app } from "../../server/app.js";
 
 const base = "/.netlify/functions/api";
 const storeName = "silveri-leads";
-const request = serverless(app);
+const request = serverless(app, {
+  // Express sends uploaded logos and menu photos as raw image Buffers. Without
+  // this, serverless-http decodes them as UTF-8 strings, replacing every byte
+  // with 0xEF 0xBF 0xBD so the browser receives a broken image.
+  binary: ["image/*"],
+});
 
 app.locals.onLead = async (lead) => {
   const store = getStore(storeName);

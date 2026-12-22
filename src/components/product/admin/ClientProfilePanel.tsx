@@ -136,6 +136,7 @@ export function ClientProfilePanel({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [uploadNotice, setUploadNotice] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -149,6 +150,8 @@ export function ClientProfilePanel({
     if (business) setForm(toForm(business));
     setError("");
     setNotice("");
+    setUploadError("");
+    setUploadNotice("");
   }, [business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The detail page is the single place an operator checks a client: recent
@@ -186,6 +189,7 @@ export function ClientProfilePanel({
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!business || saving) return;
+    setUploadNotice("");
     if (form.name.trim().length < 2) {
       setError("Business name is too short.");
       return;
@@ -235,14 +239,15 @@ export function ClientProfilePanel({
     if (!file || !business) return;
     setUploading(true);
     setUploadError("");
+    setUploadNotice("");
     setNotice("");
     try {
-      const dataUrl = await compressImage(file, 500, 0.8);
+      const dataUrl = await compressImage(file, 500, 0.82);
       const { url } = await uploadBusinessLogo(token, business.id, dataUrl);
       const updated = await updateRestaurant(token, business.id, { logo: url });
       onUpdated({ ...business, ...updated });
-      setForm((current) => ({ ...current, logo: url }));
-      setNotice("Logo updated.");
+      setForm((current) => ({ ...current, logo: updated.logo || url }));
+      setUploadNotice("Logo updated.");
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Could not upload that logo.");
     } finally {
@@ -287,36 +292,43 @@ export function ClientProfilePanel({
         {business ? (
           <>
             <div className="mt-4 flex flex-wrap items-start gap-4">
-              <div className="relative">
-                {business.logo ? (
-                  <img
-                    src={business.logo}
-                    alt={`${business.name} logo`}
-                    className="h-16 w-16 rounded-2xl border border-white/10 object-cover"
-                  />
-                ) : (
-                  <span className="grid h-16 w-16 place-items-center rounded-2xl border border-white/10 bg-white/[0.04] text-[15px] font-bold uppercase text-silver-200">
-                    {business.name.slice(0, 2)}
-                  </span>
-                )}
+              <div className="flex flex-col items-center gap-1.5">
                 <button
                   type="button"
+                  data-logo-upload="client"
                   onClick={() => logoInputRef.current?.click()}
                   disabled={uploading}
-                  className="absolute -bottom-1 -right-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-ink-900 text-silver-300 shadow transition hover:text-white disabled:opacity-50"
-                  aria-label="Upload client logo"
+                  className="group relative block h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition hover:border-amber-400/50 focus-visible:border-amber-400 focus-visible:outline-none disabled:cursor-wait"
+                  aria-label={business.logo ? "Change client logo" : "Upload client logo"}
+                  title={business.logo ? "Change client logo" : "Upload client logo"}
                 >
-                  {uploading ? (
-                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  {business.logo ? (
+                    <img
+                      src={business.logo}
+                      alt={`${business.name} logo`}
+                      className="h-full w-full object-cover"
+                    />
                   ) : (
-                    <ImagePlus className="h-3 w-3" aria-hidden="true" />
+                    <span className="grid h-full w-full place-items-center text-[15px] font-bold uppercase text-silver-200">
+                      {business.name.slice(0, 2)}
+                    </span>
+                  )}
+                  {uploading ? (
+                    <span className="absolute inset-0 grid place-items-center bg-ink-950/70">
+                      <Loader2 className="h-4 w-4 animate-spin text-amber-300" aria-hidden="true" />
+                    </span>
+                  ) : (
+                    <span className="absolute inset-0 grid place-items-center bg-ink-950/65 text-silver-100 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+                      <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                    </span>
                   )}
                 </button>
                 <input
                   ref={logoInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/*"
                   className="hidden"
+                  data-logo-input="client"
                   onChange={(event) => void uploadLogo(event.target.files?.[0])}
                 />
               </div>
@@ -344,6 +356,30 @@ export function ClientProfilePanel({
                 <p className="mt-1 text-[10.5px] text-silver-500">
                   Owner {business.ownerName || "not added"} · {business.owner?.email || "No login email"}
                 </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => logoInputRef.current?.click()}
+                    disabled={uploading}
+                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 text-[11px] font-semibold text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/15 disabled:opacity-50"
+                  >
+                    {uploading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {uploading ? "Uploading..." : business.logo ? "Change logo" : "Upload logo"}
+                  </button>
+                  <span className="text-[10px] text-silver-500">PNG, JPG or WebP · auto-resized</span>
+                  {uploadNotice ? (
+                    <span
+                      role="status"
+                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300"
+                    >
+                      <Check className="h-3 w-3" aria-hidden="true" /> {uploadNotice}
+                    </span>
+                  ) : null}
+                </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {[
                     { label: "Review", on: business.modules?.review },

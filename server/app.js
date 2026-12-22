@@ -122,6 +122,7 @@ import {
   updateReviewTexts,
   verifyPassword,
 } from "./business.js";
+import { cleanLogoUrl } from "./media-url.js";
 import {
   ALL_CATEGORY,
   CATEGORY_TYPES,
@@ -3173,7 +3174,7 @@ async function saveLogoUpload(req, res, business) {
   }
   const id = `img_${randomBytes(6).toString("hex")}`;
   await dbSet(`media/${id}`, { type, data, businessId: business.id, usage: "logo", ts: Date.now() });
-  res.status(201).json({ url: `/api/media/${id}` });
+  res.status(201).json({ url: `/api/media2/${id}` });
 }
 
 app.post("/api/owner/profile/logo", express.json({ limit: "3mb" }), async (req, res) => {
@@ -4848,7 +4849,7 @@ app.get("/api/public/menu/:slug", async (req, res) => {
 
 const MEDIA_DATA_RE = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/;
 
-app.get("/api/media/:id", async (req, res) => {
+app.get(["/api/media/:id", "/api/media2/:id"], async (req, res) => {
   const id = String(req.params.id || "");
   if (!/^img_[a-z0-9]{6,40}$/.test(id)) {
     res.status(404).json({ error: "Not found." });
@@ -4889,12 +4890,7 @@ function sanitizeMenuSections(input) {
         name: cleanStr(item?.name, 90),
         price: cleanStr(item?.price, 24),
         description: cleanStr(item?.description, 280),
-        image:
-          typeof item?.image === "string" &&
-          (/^\/api\/media\/[A-Za-z0-9_]+$/.test(item.image) ||
-            /^https:\/\//i.test(item.image))
-            ? item.image.slice(0, 500)
-            : null,
+        image: cleanLogoUrl(item?.image) || null,
         diet: item?.diet === "nonveg" ? "nonveg" : item?.diet === "veg" ? "veg" : "",
         active: item?.active !== false,
       }))
@@ -4972,7 +4968,7 @@ app.post(
       message: "Menu image uploaded",
       meta: { type },
     });
-    res.status(201).json({ url: `/api/media/${id}` });
+    res.status(201).json({ url: `/api/media2/${id}` });
   }
 );
 

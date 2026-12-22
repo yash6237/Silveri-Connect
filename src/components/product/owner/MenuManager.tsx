@@ -215,6 +215,7 @@ export function MenuManager({ credential }: { credential: string }) {
       const dataUrl = await compressImage(file);
       const { url } = await uploadMenuImage(credential, dataUrl);
       patchItem(sectionId, itemId, { image: url });
+      setMessage("Photo uploaded. Press Save menu to publish it.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not upload that photo.");
     } finally {

@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { dbGet, dbList, dbSet } from "./store.js";
+import { cleanLogoUrl } from "./media-url.js";
 
 /**
  * Business documents and their schema migration.
@@ -167,11 +168,7 @@ export function normalizeBusiness(raw, pool = null) {
     phone: cleanText(doc.phone, 20),
     whatsapp: cleanText(doc.whatsapp, 20),
     hours: cleanText(doc.hours, 120),
-    logo:
-      typeof doc.logo === "string" &&
-      (/^\/api\/media\/[A-Za-z0-9_]+$/.test(doc.logo) || /^https:\/\//i.test(doc.logo))
-        ? doc.logo.slice(0, 500)
-        : "",
+    logo: cleanLogoUrl(doc.logo),
     avgServiceMin: cleanNumber(doc.avgServiceMin, 120),
     ownerName: cleanText(doc.ownerName, 120),
     category: cleanText(doc.category, 40) || type,
@@ -231,7 +228,21 @@ export function normalizeBusiness(raw, pool = null) {
         doc.review?.textsUpdatedAt || pool?.generatedAt || doc.createdAt || null,
     },
     menu: {
-      sections: Array.isArray(doc.menu?.sections) ? doc.menu.sections : [],
+      // Old blobs stored `/api/media/...`; emit the binary-safe v2 path on every
+      // read so existing logos, menu photos and thumbnails stop using the
+      // corrupted immutable cache entries.
+      sections: Array.isArray(doc.menu?.sections)
+        ? doc.menu.sections.map((section) => ({
+            ...section,
+            items: Array.isArray(section?.items)
+              ? section.items.map((item) =>
+                  item && typeof item === "object"
+                    ? { ...item, image: cleanLogoUrl(item.image) || null }
+                    : item
+                )
+              : [],
+          }))
+        : [],
       updatedAt: doc.menu?.updatedAt || null,
     },
     queue: {

@@ -116,6 +116,7 @@ try {
 
   // The store driver test needs no server, so it runs on its own temp files.
   results.push(run("smoke-sqlite.mjs"));
+  results.push(run("smoke-netlify-binary.mjs"));
   results.push(run("smoke-resolve.mjs"));
   results.push(run("smoke-search.mjs"));
   results.push(run("smoke-queue.mjs"));

@@ -59,6 +59,7 @@ export function OwnerProfilePanel({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [uploadNotice, setUploadNotice] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -96,6 +97,9 @@ export function OwnerProfilePanel({
     if (saving) return;
     const lat = numberOrNull(form.lat);
     const lng = numberOrNull(form.lng);
+    // Profile edits are a separate action from logo upload; keep its notice visible
+    // only on the upload row and let a profile save show its own message.
+    setUploadNotice("");
     if (
       (form.lat.trim() && lat === null) ||
       (form.lng.trim() && lng === null) ||
@@ -138,14 +142,15 @@ export function OwnerProfilePanel({
     if (!file) return;
     setUploading(true);
     setUploadError("");
+    setUploadNotice("");
     setNotice("");
     try {
-      const dataUrl = await compressImage(file, 500, 0.8);
+      const dataUrl = await compressImage(file, 500, 0.82);
       const { url } = await uploadOwnerLogo(credential, dataUrl);
       const next = await updateOwnerProfile(credential, { logo: url });
       onSaved({ ...restaurant, ...next });
-      setForm((current) => ({ ...current, logo: url }));
-      setNotice("Logo updated.");
+      setForm((current) => ({ ...current, logo: next.logo || url }));
+      setUploadNotice("Logo updated.");
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : "Could not upload that image.");
     } finally {
@@ -189,36 +194,43 @@ export function OwnerProfilePanel({
     <div className="mt-4 space-y-4">
       <section className="panel p-4">
         <div className="flex flex-wrap items-start gap-4">
-          <div className="relative">
-            {restaurant.logo ? (
-              <img
-                src={restaurant.logo}
-                alt={`${restaurant.name} logo`}
-                className="h-20 w-20 rounded-2xl border border-white/10 object-cover"
-              />
-            ) : (
-              <span className="grid h-20 w-20 place-items-center rounded-2xl border border-white/10 bg-white/[0.04] text-[18px] font-bold uppercase text-silver-300">
-                {restaurant.name.slice(0, 2)}
-              </span>
-            )}
+          <div className="flex flex-col items-center gap-2">
             <button
               type="button"
+              data-logo-upload="owner"
               onClick={() => fileRef.current?.click()}
               disabled={uploading}
-              className="absolute -bottom-1 -right-1 inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-ink-900 text-silver-300 shadow transition hover:text-white disabled:opacity-50"
-              aria-label="Upload logo"
+              className="group relative block h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition hover:border-amber-400/50 focus-visible:border-amber-400 focus-visible:outline-none disabled:cursor-wait"
+              aria-label={restaurant.logo ? "Change logo" : "Upload logo"}
+              title={restaurant.logo ? "Change logo" : "Upload logo"}
             >
-              {uploading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              {restaurant.logo ? (
+                <img
+                  src={restaurant.logo}
+                  alt={`${restaurant.name} logo`}
+                  className="h-full w-full object-cover"
+                />
               ) : (
-                <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="grid h-full w-full place-items-center text-[18px] font-bold uppercase text-silver-300">
+                  {restaurant.name.slice(0, 2)}
+                </span>
+              )}
+              {uploading ? (
+                <span className="absolute inset-0 grid place-items-center bg-ink-950/70">
+                  <Loader2 className="h-5 w-5 animate-spin text-amber-300" aria-hidden="true" />
+                </span>
+              ) : (
+                <span className="absolute inset-0 grid place-items-center bg-ink-950/65 text-silver-100 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+                  <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                </span>
               )}
             </button>
             <input
               ref={fileRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp"
+              accept="image/*"
               className="hidden"
+              data-logo-input="owner"
               onChange={(event) => void uploadLogo(event.target.files?.[0])}
             />
           </div>
@@ -238,6 +250,31 @@ export function OwnerProfilePanel({
                 <Store className="h-3 w-3" aria-hidden="true" /> {restaurant.category || restaurant.type}
               </span>
             </p>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={uploading}
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 text-[11px] font-semibold text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/15 disabled:opacity-50"
+              >
+                {uploading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {uploading ? "Uploading..." : restaurant.logo ? "Change logo" : "Upload logo"}
+              </button>
+              <span className="text-[10px] text-silver-500">PNG, JPG or WebP · auto-resized</span>
+              {uploadNotice ? (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300"
+                >
+                  <Check className="h-3 w-3" aria-hidden="true" /> {uploadNotice}
+                </span>
+              ) : null}
+            </div>
 
             <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded-lg border border-white/10 bg-ink-950/50 p-2">
