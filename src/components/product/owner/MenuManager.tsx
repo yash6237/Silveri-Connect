@@ -116,6 +116,7 @@ export function MenuManager({ credential }: { credential: string }) {
       setActiveSectionId(existing.id);
       setAddingCategory(false);
       setCustomName("");
+      setCategorySearch("");
       setItemSearch("");
       setError("");
       setMessage(`“${existing.name}” already exists — opened it.`);
@@ -249,6 +250,14 @@ export function MenuManager({ credential }: { credential: string }) {
   const visibleSections = categoryQuery
     ? sections.filter((section) => section.name.toLowerCase().includes(categoryQuery))
     : sections;
+  const savedNames = new Set(sections.map((section) => section.name.trim().toLowerCase()));
+  const suggestedPresets = MENU_PRESETS.filter(
+    (name) =>
+      !savedNames.has(name.toLowerCase()) &&
+      (!categoryQuery || name.toLowerCase().includes(categoryQuery))
+  );
+  const noCategoryMatches =
+    categoryQuery.length > 0 && visibleSections.length === 0 && suggestedPresets.length === 0;
 
   const itemQuery = itemSearch.trim().toLowerCase();
   const visibleItems = activeSection
@@ -267,8 +276,10 @@ export function MenuManager({ credential }: { credential: string }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11.5px] leading-relaxed text-silver-500">
-          All categories are on the left with <span className="font-semibold text-silver-300">Add category</span>.
-          {" "}Click a category to open its items and use <span className="font-semibold text-silver-300">Add item</span>.
+          Saved categories are on the left, with ready-made suggestions below and{" "}
+          <span className="font-semibold text-silver-300">Add category</span> at the end. Search works on all
+          of them. Click a category to open its items and use{" "}
+          <span className="font-semibold text-silver-300">Add item</span>.
         </p>
         <button
           type="button"
@@ -353,18 +364,39 @@ export function MenuManager({ credential }: { credential: string }) {
               );
             })}
 
-            {sections.length === 0 && !addingCategory ? (
+            {sections.length === 0 && !categoryQuery && !addingCategory ? (
               <li>
-                <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] px-2.5 py-3 text-center text-[10.5px] text-silver-500">
-                  No categories yet. Press “Add category” below to create your first one.
+                <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] px-2.5 py-2.5 text-center text-[10.5px] text-silver-500">
+                  No saved categories yet. Pick a suggested category below or press “Add category”.
                 </p>
               </li>
             ) : null}
-            {categoryQuery && visibleSections.length === 0 ? (
+            {noCategoryMatches ? (
               <li>
                 <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] px-2.5 py-3 text-center text-[10.5px] text-silver-500">
                   No categories match “{categorySearch.trim()}”.
                 </p>
+              </li>
+            ) : null}
+
+            {suggestedPresets.length > 0 ? (
+              <li data-menu-suggestions>
+                <p className="px-1 pb-1 pt-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-silver-600">
+                  Suggested categories
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {suggestedPresets.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      data-preset-category={name}
+                      onClick={() => createOrOpenCategory(name)}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-white/10 bg-white/[0.03] px-2 text-[10px] font-medium text-silver-300 transition hover:border-amber-500/40 hover:text-amber-200"
+                    >
+                      <Plus className="h-2.5 w-2.5" aria-hidden="true" /> {name}
+                    </button>
+                  ))}
+                </div>
               </li>
             ) : null}
 

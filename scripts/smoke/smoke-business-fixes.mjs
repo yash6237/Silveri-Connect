@@ -344,11 +344,12 @@ check(
   "digital menu is category-first with add item inside category",
   menuSrc.includes("MENU_PRESETS") &&
     menuSrc.includes("data-menu-categories") &&
+    menuSrc.includes("data-menu-suggestions") &&
+    menuSrc.includes("data-preset-category") &&
     menuSrc.includes("data-add-category") &&
     menuSrc.includes("data-menu-category-editor") &&
     menuSrc.includes("data-add-item") &&
-    menuSrc.includes("data-menu-layout") &&
-    menuSrc.includes("All categories") &&
+    menuSrc.includes("Suggested categories") &&
     menuSrc.includes("Choose a category to see its items") &&
     menuSrc.indexOf("data-menu-categories") < menuSrc.indexOf("data-menu-category-editor") &&
     menuSrc.indexOf("data-menu-category-editor") < menuSrc.indexOf("data-add-item")
