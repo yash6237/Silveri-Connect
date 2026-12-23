@@ -31,6 +31,7 @@ const ownerReviews = read("src/components/product/owner/OwnerReviewsPanel.tsx");
 check("sidebar supports nested children", shell.includes("children?: ConsoleNavChild[]"));
 check("sidebar renders a child list", shell.includes("aria-label={`${item.label} sections`}"));
 
+check("sidebar children open on click, not hover", shell.includes("setOpenParent(item.id)") && !shell.includes("onMouseEnter"));
 check("owner Dashboard → My plan", owner.includes('id: "my-plan"') && owner.includes("<OwnerPlanPanel"));
 check("owner Reviews → Categories", owner.includes('id: "texts-categories"'));
 check("owner Digital Menu has preset categories", owner.includes("<MenuManager") && menuManager.includes("MENU_PRESETS"));

@@ -38,7 +38,23 @@ import {
   signupApprovedMail,
   signupRejectedMail,
 } from "./mail.js";
-import { logActivity, listActivity, listBusinessActivity } from "./activity.js";
+import {
+  ACTIVITY_MODULES,
+  ACTIVITY_ROLES,
+  logActivity,
+  listActivity,
+  listBusinessActivity,
+  queryActivity,
+  runAsActor,
+} from "./activity.js";
+import {
+  businessDetailChanges,
+  businessPlanChanges,
+  categoryChanges,
+  menuChanges,
+  planCatalogueChanges,
+  reviewTextChanges,
+} from "./activity-changes.js";
 import { createLead, listLeads, markAllLeadsSeen, updateLead } from "./leads.js";
 import { expireSubscriptions } from "./expiry.js";
 import {
@@ -574,7 +590,14 @@ function requireAdmin(req, res, next) {
     return;
   }
   req.adminPayload = payload;
-  next();
+  runAsActor(adminActor(payload), next);
+}
+
+/** Name used in the activity log for whoever holds this admin session. */
+function adminActor(payload) {
+  return isSuperAdmin(payload)
+    ? { role: "super_admin", id: payload.email || "super_admin" }
+    : { role: "admin", id: payload.email || payload.sub || "admin" };
 }
 
 function requireSuperAdmin(req, res, next) {
@@ -584,7 +607,7 @@ function requireSuperAdmin(req, res, next) {
     return;
   }
   req.adminPayload = payload;
-  next();
+  runAsActor(adminActor(payload), next);
 }
 
 function clientIp(req) {
@@ -775,7 +798,12 @@ app.use("/api/owner", async (req, res, next) => {
     req.pinScope = pinScope;
   }
   req.ownerBusiness = business;
-  next();
+  runAsActor(
+    pinScope
+      ? { role: "assistant", id: `assistant:${payload.pinId || ""}` }
+      : { role: "owner", id: business.owner?.email || "owner" },
+    next
+  );
 });
 
 function safeEqual(a, b) {
@@ -1174,7 +1202,15 @@ app.post("/api/admin/approvals/:id/approve", requireSuperAdmin, async (req, res)
     return;
   }
   try {
-    const result = await dispatchInternal(approval, req.headers.authorization || "");
+    // The log keeps the admin who asked for the change, marked as approved.
+    const result = await runAsActor(
+      {
+        role: "admin",
+        id: approval.requestedBy?.email || approval.requestedBy?.id || "admin",
+        approved: true,
+      },
+      () => dispatchInternal(approval, req.headers.authorization || "")
+    );
     const status = result.status >= 400 ? "failed" : "approved";
     await resolveApprovalRequest(approval.id, status, "super_admin");
     await scrubApprovalBody(approval.id);
@@ -1224,8 +1260,29 @@ async function scopedEvents(scope) {
 }
 
 app.get("/api/admin/activity", requireAdmin, async (req, res) => {
-  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 60));
-  res.json({ activity: await listActivity(limit) });
+  const oneOf = (value, allowed) => (allowed.includes(String(value || "")) ? String(value) : "");
+  const validDay = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : "");
+  const pageSize = Math.min(200, Math.max(1, Number(req.query.pageSize || req.query.limit) || 60));
+  const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+  const { rows, total } = await queryActivity({
+    module: oneOf(req.query.module, ACTIVITY_MODULES),
+    role: oneOf(req.query.role, ACTIVITY_ROLES),
+    businessIds: String(req.query.businessIds || "").split(",").map((id) => id.trim()).filter(Boolean).slice(0, 100),
+    from: validDay(req.query.from),
+    to: validDay(req.query.to),
+    page,
+    pageSize,
+  });
+  const ids = [...new Set(rows.map((row) => row.businessId).filter(Boolean))];
+  const names = new Map(
+    await Promise.all(ids.map(async (id) => [id, (await getBusiness(id))?.name || ""]))
+  );
+  res.json({
+    activity: rows.map((row) => ({ ...row, businessName: names.get(row.businessId) || "" })),
+    total,
+    page,
+    pageSize,
+  });
 });
 
 /* Aggregated counters for one StatCard-driven dashboard. Every number comes
@@ -1992,10 +2049,29 @@ async function applyRestaurantPatch(business, patch) {
       actorId: "admin",
       actorRole: "admin",
       message: `Business disabled: ${saved.name}`,
+      meta: { changes: [{ field: "Status", before: String(business.status || ""), after: "disabled" }] },
+    });
+  }
+  const detailChanges = businessDetailChanges(business, saved);
+  if (detailChanges.length) {
+    await logActivity({
+      type: "business_updated",
+      businessId: saved.id,
+      message: `Business details updated: ${saved.name}`,
+      meta: { changes: detailChanges },
+    });
+  }
+  const planChanges = businessPlanChanges(business, saved);
+  if (patch.status && patch.status !== "disabled" && patch.status !== business.status) {
+    await logActivity({
+      type: "business_status",
+      businessId: saved.id,
+      message: `Business status changed: ${saved.name}`,
+      meta: { changes: planChanges.filter((change) => change.field === "Status") },
     });
   }
   if (touchesPlan || patch.modules) {
-    await logActivity({ type: "plan_changed", businessId: saved.id, actorId: "admin", actorRole: "admin", message: `Plan updated: ${saved.name} (${saved.subscription?.planLabel || saved.subscription?.plan || "no plan"})`, meta:{plan:saved.subscription?.plan,endDate:saved.subscription?.endDate,status:saved.subscription?.status} });
+    await logActivity({ type: "plan_changed", businessId: saved.id, actorId: "admin", actorRole: "admin", message: `Plan updated: ${saved.name} (${saved.subscription?.planLabel || saved.subscription?.plan || "no plan"})`, meta:{plan:saved.subscription?.plan,endDate:saved.subscription?.endDate,status:saved.subscription?.status,changes:planChanges} });
   }
   if (patch.modules || patch.features) {
     await logActivity({
@@ -2165,7 +2241,7 @@ app.put("/api/admin/plans", requireAdmin, async (req, res) => {
     id: item.id || `plan-${index + 1}`,
     order: item.order ?? index,
   }));
-  const previousItems = (await readPlanDoc())?.items || [];
+  const previousItems = (await ensurePlans()).items || [];
   const previousById = new Map(previousItems.map((item) => [item.id, item]));
   const doc = await savePlans(items);
   const changed = doc.items.filter((item) => {
@@ -2182,7 +2258,11 @@ app.put("/api/admin/plans", requireAdmin, async (req, res) => {
     actorId: "admin",
     actorRole: "admin",
     message: `Plan catalogue updated (${doc.items.length} plans)`,
-    meta: { changedPlans: changed.length, planIds: changed.map((item) => item.id) },
+    meta: {
+      changedPlans: changed.length,
+      planIds: changed.map((item) => item.id),
+      changes: planCatalogueChanges(previousItems, doc.items),
+    },
   });
   res.json({ plans: doc.items, updatedAt: doc.updatedAt });
 });
@@ -2353,6 +2433,7 @@ app.post("/api/admin/restaurants/:id/pool/refresh", requireAdmin, async (req, re
     actorId: req.adminPayload?.email || "admin",
     actorRole: "admin",
     message: `Review pool refreshed: ${business.name}`,
+    meta: { changes: reviewTextChanges(business.review?.texts, updated?.review?.texts) },
   });
 
   res.json({
@@ -2392,6 +2473,7 @@ app.put("/api/admin/restaurants/:id/review-texts", requireAdmin, async (req, res
     actorId: req.adminPayload?.email || "admin",
     actorRole: "admin",
     message: `Review texts saved: ${business.name}`,
+    meta: { changes: reviewTextChanges(business.review?.texts, updated?.review?.texts) },
   });
   res.json({ texts: updated.review.texts, poolSource: updated.review.poolSource });
 });
@@ -2412,6 +2494,7 @@ app.post("/api/admin/restaurants/:id/review-texts/reset", requireAdmin, async (r
     actorId: req.adminPayload?.email || "admin",
     actorRole: "admin",
     message: `Review texts reset: ${business.name}`,
+    meta: { changes: reviewTextChanges(business.review?.texts, updated?.review?.texts) },
   });
   res.json({ texts: updated.review.texts, poolSource: next.source });
 });
@@ -2729,7 +2812,7 @@ async function ownerSignIn(email, password) {
 app.post("/api/admin/pins", requireAdmin, async (req, res) => {
   try {
     const result = await createPin(req.body || {});
-    await logActivity({ type: "pin_created", actorId: "admin", actorRole: "admin", businessId: result.entry.businessId, scope: result.entry.scope });
+    await logActivity({ type: "pin_created", actorId: "admin", actorRole: "admin", businessId: result.entry.businessId, message: "Staff login code created", meta: { pinId: result.entry.id, scope: result.entry.scope } });
     res.status(201).json(result);
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message || "Could not create access code." });
@@ -3358,6 +3441,13 @@ app.put("/api/owner/review-texts", requireEntitlement("review", "manage"), async
   }
   const texts = sanitizeReviewTexts(req.body?.texts ?? req.body ?? {});
   const updated = await updateReviewTexts(business.id, texts, "owner");
+  await logActivity({
+    type: "review_texts",
+    businessId: business.id,
+    actorRole: "owner",
+    message: `Review texts saved: ${business.name}`,
+    meta: { changes: reviewTextChanges(business.review?.texts, updated?.review?.texts) },
+  });
   res.json({ texts: updated.review.texts, poolSource: updated.review.poolSource });
 });
 
@@ -3371,6 +3461,13 @@ app.post("/api/owner/review-texts/reset", requireEntitlement("review", "manage")
   const next = { ...built, generatedAt: new Date().toISOString() };
   await dbSet(`pool/${business.id}`, next);
   const updated = await seedReviewTexts(business.id, next);
+  await logActivity({
+    type: "review_texts_reset",
+    businessId: business.id,
+    actorRole: "owner",
+    message: `Review texts reset: ${business.name}`,
+    meta: { changes: reviewTextChanges(business.review?.texts, updated?.review?.texts) },
+  });
   res.json({ texts: updated.review.texts, poolSource: next.source });
 });
 
@@ -4650,12 +4747,14 @@ app.post("/api/admin/review-categories", requireAdmin, async (req, res) => {
     return;
   }
   try {
+    const before = await listCategories(parsed.data.type);
     const doc = await addCategory(parsed.data.type, parsed.data.label);
     await logActivity({
       type: "review_category_add",
       actorId: req.adminPayload?.email || "admin",
       actorRole: "admin",
       message: `Review category added: ${parsed.data.label} (${parsed.data.type})`,
+      meta: { changes: categoryChanges(before, doc.items) },
     });
     res.status(201).json({ type: doc.type, categories: doc.items });
   } catch (err) {
@@ -4670,12 +4769,14 @@ app.patch("/api/admin/review-categories/:id", requireAdmin, async (req, res) => 
     return;
   }
   try {
+    const before = await listCategories(parsed.data.type);
     const doc = await updateCategory(parsed.data.type, req.params.id, parsed.data);
     await logActivity({
       type: "review_category_update",
       actorId: req.adminPayload?.email || "admin",
       actorRole: "admin",
       message: `Review category updated (${parsed.data.type})`,
+      meta: { changes: categoryChanges(before, doc.items) },
     });
     res.json({ type: doc.type, categories: doc.items });
   } catch (err) {
@@ -4685,12 +4786,14 @@ app.patch("/api/admin/review-categories/:id", requireAdmin, async (req, res) => 
 
 app.delete("/api/admin/review-categories/:id", requireAdmin, async (req, res) => {
   try {
+    const before = await listCategories(req.query.type);
     const doc = await deleteCategory(req.query.type, req.params.id);
     await logActivity({
       type: "review_category_delete",
       actorId: req.adminPayload?.email || "admin",
       actorRole: "admin",
       message: `Review category deleted (${String(req.query.type || "")})`,
+      meta: { changes: categoryChanges(before, doc.items) },
     });
     res.json({ type: doc.type, categories: doc.items });
   } catch (err) {
@@ -5043,7 +5146,7 @@ app.put("/api/owner/menu", requireEntitlement("menu", "manage"), async (req, res
     actorId: business.owner?.email || "owner",
     actorRole: "owner",
     message: `Menu published: ${sections.length} section${sections.length === 1 ? "" : "s"}`,
-    meta: { sections: sections.length },
+    meta: { sections: sections.length, changes: menuChanges(business.menu?.sections, updated.menu.sections) },
   });
   res.json({
     restaurant: publicBusinessView(updated),
@@ -5290,6 +5393,15 @@ app.patch("/api/owner/orders/:id", requireEntitlement("menu", "write"), async (r
   }
   const updated = { ...order, status, updatedAt: new Date().toISOString() };
   await dbSet(key, updated);
+  if (order.status !== status) {
+    await logActivity({
+      type: "order_status",
+      businessId: business.id,
+      actorRole: "owner",
+      message: "Order status changed",
+      meta: { changes: [{ field: "Status", before: String(order.status || "new"), after: status }] },
+    });
+  }
   res.json({ order: ownerOrderView(updated) });
 });
 
@@ -5485,7 +5597,7 @@ async function auditQueueChange(businessId, entry, from, to, actor, reason, extr
     type: activityType || `queue_${to}`,
     businessId,
     actorId: row.actorId,
-    actorRole: "owner",
+    actorRole: row.actorId === "public" ? "customer" : "owner",
     message: activityMessage || `Token ${entry.token}: ${from} → ${to}`,
     meta: { entryId: entry.id, token: entry.token, from, to, reason: row.reason },
   });
@@ -6546,7 +6658,13 @@ app.post("/api/owner/queue/open", requireEntitlement("queue", "manage"), async (
     actorId: business.owner?.email || "owner",
     actorRole: "owner",
     message: `Queue ${open ? "opened" : "paused"}`,
-    meta: { open },
+    meta: {
+      open,
+      changes:
+        (business.queue?.open !== false) === open
+          ? []
+          : [{ field: "Queue", before: open ? "Paused" : "Open", after: open ? "Open" : "Paused" }],
+    },
   });
   res.json({ ok: true, open: updated.queue.open });
 });

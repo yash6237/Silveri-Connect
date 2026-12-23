@@ -2296,6 +2296,48 @@ export async function updateLeadStatus(token: string, id: string, patch: { statu
   return api(`/admin/leads/${encodeURIComponent(id)}`, { method: "PATCH", headers: adminHeaders(token), body: JSON.stringify(patch) });
 }
 
+export type ActivityChange = { field: string; before: string; after: string };
+
+export type AdminActivityModule = "review" | "menu" | "queue" | "reward" | "plan";
+
+export type AdminActivityRow = {
+  id: string;
+  type: string;
+  businessId: string;
+  businessName: string;
+  actorId: string;
+  actorRole: string;
+  message: string;
+  changes: ActivityChange[];
+  meta?: { approvedBy?: string };
+  createdAt: string;
+};
+
+/** One filtered page of the activity log. Filters run on the server. */
+export async function queryAdminActivity(
+  token: string,
+  filters: {
+    module: AdminActivityModule;
+    businessId?: string;
+    role?: string;
+    from?: string;
+    to?: string;
+    page: number;
+    pageSize: number;
+  }
+): Promise<{ activity: AdminActivityRow[]; total: number }> {
+  const query = new URLSearchParams({
+    module: filters.module,
+    page: String(filters.page),
+    pageSize: String(filters.pageSize),
+  });
+  if (filters.businessId) query.set("businessIds", filters.businessId);
+  if (filters.role) query.set("role", filters.role);
+  if (filters.from) query.set("from", filters.from);
+  if (filters.to) query.set("to", filters.to);
+  return api(`/admin/activity?${query.toString()}`, { headers: adminHeaders(token) });
+}
+
 export async function listActivity(token: string, limit = 60): Promise<{ activity: Array<any> }> {
   return api(`/admin/activity?limit=${limit}`, { headers: adminHeaders(token) });
 }
@@ -2375,6 +2417,8 @@ export type OwnerActivityRow = {
   type: string;
   message: string;
   createdAt: string;
+  actorRole?: string;
+  changes?: ActivityChange[];
 };
 
 export async function listOwnerActivity(

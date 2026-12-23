@@ -8,20 +8,19 @@ import {
 } from "lucide-react";
 import { HoverTabs } from "../../ui/HoverTabs";
 import { QuickRangePicker } from "../../ui/QuickRangePicker";
-import { listOwnerActivity, listOwnerScans } from "../../../lib/app-api";
+import {
+  listOwnerActivity,
+  listOwnerScans,
+  type ActivityChange,
+  type OwnerActivityRow,
+} from "../../../lib/app-api";
+import { ActivityChanges, activityRoleLabel } from "../ActivityChanges";
 
 type Props = {
   credential: string;
   modules: { review?: boolean; menu?: boolean; queue?: boolean };
   /** Locks the panel to one product for a child tab (e.g. Menu → Activity). */
   kindFilter?: Kind;
-};
-
-type ActivityRow = {
-  id: string;
-  type: string;
-  message: string;
-  createdAt: string;
 };
 
 type Kind = "scan" | "queue" | "menu" | "other";
@@ -32,6 +31,8 @@ type HistoryRow = {
   when: string;
   label: string;
   detail: string;
+  who: string;
+  changes?: ActivityChange[];
 };
 
 const KIND_LABEL: Record<Kind, string> = {
@@ -56,6 +57,10 @@ const ACTIVITY_LABEL: Record<string, string> = {
   order_created: "Order received",
   order_done: "Order completed",
   order_cancelled: "Order cancelled",
+  order_status: "Order status changed",
+  review_texts: "Review texts saved",
+  review_texts_reset: "Review texts reset",
+  business_updated: "Business details updated",
 };
 
 const PRODUCT_LABEL: Record<string, string> = {
@@ -102,13 +107,16 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
         when: scan.createdAt || String(scan.ts),
         label: PRODUCT_LABEL[scan.product] || "QR scan",
         detail: `Scanned via ${PRODUCT_LABEL[scan.product] || "QR"}`,
+        who: "Customer",
       }));
-      const activityRows: HistoryRow[] = (activity.activity || []).map((row: ActivityRow) => ({
+      const activityRows: HistoryRow[] = (activity.activity || []).map((row: OwnerActivityRow) => ({
         id: `activity-${row.id}`,
         kind: kindFrom(row.type),
         when: row.createdAt,
         label: ACTIVITY_LABEL[row.type] || row.type.replace(/_/g, " "),
         detail: row.message || "—",
+        who: activityRoleLabel(row.actorRole),
+        changes: row.changes,
       }));
       setRows(
         [...scanRows, ...activityRows].sort(
@@ -224,18 +232,20 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
         ) : null}
 
         <div className="mt-3 overflow-x-auto rounded-xl border border-white/10 bg-ink-950/40">
-          <table className="w-full min-w-[620px] text-left text-[11.5px]">
+          <table className="w-full min-w-[820px] text-left text-[11.5px]">
             <thead className="text-[9.5px] uppercase tracking-[0.12em] text-silver-500">
               <tr>
                 <th className="px-3 py-2">When</th>
                 <th className="px-3 py-2">Activity</th>
                 <th className="px-3 py-2">Details</th>
+                <th className="px-3 py-2">Who</th>
+                <th className="px-3 py-2">Before → After</th>
               </tr>
             </thead>
             <tbody>
               {visible.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="px-3 py-8 text-center text-silver-500">
+                  <td colSpan={5} className="px-3 py-8 text-center text-silver-500">
                     {busy ? "Loading history…" : "No history for this selection yet."}
                   </td>
                 </tr>
@@ -256,6 +266,8 @@ export function HistoryPanel({ credential, modules, kindFilter }: Props) {
                       </span>
                     </td>
                     <td className="px-3 py-2 text-silver-400">{row.detail}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-silver-400">{row.who}</td>
+                    <td className="px-3 py-2"><ActivityChanges changes={row.changes} /></td>
                   </tr>
                 ))
               )}

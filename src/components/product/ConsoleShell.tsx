@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { ArrowLeft, Menu, Moon, Sun, X } from "lucide-react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { ArrowLeft, ChevronDown, Menu, Moon, Sun, X } from "lucide-react";
 import clsx from "clsx";
 import { BusinessLogo } from "./BusinessLogo";
 
@@ -73,23 +73,20 @@ export function ConsoleShell({
 }) {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(readTheme);
-  // Child links are hover-only. A short close delay plus a fade-slide
-  // animation keeps the submenu from vanishing the instant the pointer
-  // slips off the parent row, on every console.
-  const [openChildren, setOpenChildren] = useState<string | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const openKids = (id: string | null) => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-    if (id) {
-      setOpenChildren(id);
-      return;
-    }
-    closeTimer.current = setTimeout(() => setOpenChildren(null), 160);
-  };
+  // Child links open on click and stay open. One parent is open at a time, and
+  // the parent of the current page opens by itself however the page was reached.
+  const activeParent =
+    nav
+      .flatMap((group) => group.items)
+      .find(
+        (item) =>
+          item.children?.length &&
+          (item.id === active || item.children.some((child) => child.id === active))
+      )?.id ?? null;
+  const [openParent, setOpenParent] = useState<string | null>(activeParent);
+  useEffect(() => {
+    setOpenParent(activeParent);
+  }, [activeParent]);
 
   useEffect(() => {
     try {
@@ -147,27 +144,23 @@ export function ConsoleShell({
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = item.id === active;
+                const isOpen = openParent === item.id;
                 const childActive = item.children?.some((child) => child.id === active) ?? false;
                 return (
-                  <li
-                    key={item.id}
-                    onMouseEnter={() => item.children?.length && openKids(item.id)}
-                    onMouseLeave={() => openKids(null)}
-                    onFocus={() => item.children?.length && openKids(item.id)}
-                    onBlur={(event) => {
-                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                        openKids(null);
-                      }
-                    }}
-                  >
+                  <li key={item.id}>
                     <button
                       type="button"
                       onClick={() => {
-                        if (item.children?.length) openKids(item.id);
+                        // Already on this page: the row only folds its list.
+                        if (item.children?.length && isActive) {
+                          setOpenParent(isOpen ? null : item.id);
+                          return;
+                        }
+                        if (item.children?.length) setOpenParent(item.id);
                         onNavigate(item.id);
                       }}
                       aria-current={isActive ? "page" : undefined}
-                      aria-expanded={item.children?.length ? openChildren === item.id : undefined}
+                      aria-expanded={item.children?.length ? isOpen : undefined}
                       className={clsx(
                         "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium transition",
                         isActive || childActive
@@ -182,8 +175,18 @@ export function ConsoleShell({
                           {item.badge > 99 ? "99+" : item.badge}
                         </span>
                       ) : null}
+                      {item.children?.length ? (
+                        <ChevronDown
+                          className={clsx(
+                            "h-3.5 w-3.5 shrink-0 transition-transform",
+                            !item.badge && "ml-auto",
+                            isOpen && "rotate-180"
+                          )}
+                          aria-hidden="true"
+                        />
+                      ) : null}
                     </button>
-                    {item.children?.length && openChildren === item.id ? (
+                    {item.children?.length && isOpen ? (
                       <ul
                         aria-label={`${item.label} sections`}
                         className="ml-3 mt-1 space-y-0.5 border-l border-white/10 pl-2"

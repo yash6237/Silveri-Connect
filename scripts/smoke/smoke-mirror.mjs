@@ -84,7 +84,7 @@ check(
 // Walk every page and confirm the union has no gaps or duplicates.
 const seen = new Set();
 let cursor = 0;
-for (let i = 0; i < 100; i += 1) {
+for (let i = 0; i < 1000; i += 1) {
   const page = await call(`/api/admin/export?limit=7&cursor=${cursor}`, { token });
   for (const item of page.json.items) seen.add(item.key);
   if (page.json.nextCursor == null) break;

@@ -102,6 +102,7 @@ import { RatingDonut } from "./admin/RatingDonut";
 import { StatCard } from "../ui/StatCard";
 import { DataTable } from "../ui/DataTable";
 import { QuickRangePicker } from "../ui/QuickRangePicker";
+import { FILTER_CONTROL, FilterSelect, ListLayout } from "../ui/ListLayout";
 import { getAdminQueue, type AdminQueueRow } from "../../lib/app-api";
 import { ConfirmProvider, useConfirm } from "../ui/ConfirmDialog";
 import { ToastProvider, useToast } from "../ui/Toast";
@@ -114,6 +115,14 @@ import type {
 } from "../../lib/app-api";
 
 const TOKEN_KEY = "silveri_admin_token";
+
+type BusinessFilters = {
+  search: string;
+  status: "all" | "active" | "disabled" | "expired";
+  plan: string;
+  sort: BusinessSort;
+};
+const NO_BUSINESS_FILTERS: BusinessFilters = { search: "", status: "all", plan: "all", sort: "newest" };
 
 function safeApprovalBody(body: Record<string, unknown> | undefined): string {
   return JSON.stringify(
@@ -452,13 +461,11 @@ function AdminConsole() {
 
   // Businesses table: filter / sort / paginate locally; the list endpoint
   // returns every store the admin owns anyway.
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled" | "expired">("all");
-  const [planFilter, setPlanFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<BusinessSort>("newest");
+  // `draft` is what the filter bar shows; the list follows `applied` only.
+  const [listDraft, setListDraft] = useState<BusinessFilters>(NO_BUSINESS_FILTERS);
+  const [listApplied, setListApplied] = useState<BusinessFilters>(NO_BUSINESS_FILTERS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [appliedSearch, setAppliedSearch] = useState("");
   const [rowPlanBusy, setRowPlanBusy] = useState("");
 
   const [editing, setEditing] = useState<Restaurant | null>(null);
@@ -1084,7 +1091,8 @@ function AdminConsole() {
   const isBusinessList = view === "business-all" || businessScope !== null;
 
   const visibleBusinesses = useMemo(() => {
-    const query = appliedSearch.trim().toLowerCase();
+    const { status: statusFilter, plan: planFilter, sort: sortBy } = listApplied;
+    const query = listApplied.search.trim().toLowerCase();
     const list = restaurants.filter((rest) => {
       if (businessScope && !rest.modules?.[businessScope]) return false;
       if (query) {
@@ -1130,7 +1138,7 @@ function AdminConsole() {
       }
       return String(b.createdAt).localeCompare(String(a.createdAt));
     });
-  }, [restaurants, appliedSearch, statusFilter, planFilter, sortBy, businessScope]);
+  }, [restaurants, listApplied, businessScope]);
 
   const totalPages = Math.max(1, Math.ceil(visibleBusinesses.length / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
@@ -2210,37 +2218,6 @@ function AdminConsole() {
 
       {isBusinessList ? (
         <div className="mt-5 space-y-4">
-          {businessScope === "review" ? (
-            <section className="panel p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                    QR Review overview
-                  </h2>
-                  <p className="mt-0.5 text-[11px] text-silver-500">
-                    Scan → rating → review → Google. Numbers below come from live QR activity.
-                  </p>
-                </div>
-                <span className="rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-silver-400">
-                  Reviews
-                </span>
-              </div>
-              <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {scopeStats.map((stat) => (
-                  <Stat
-                    key={stat.label}
-                    label={stat.label}
-                    value={stat.value}
-                    icon={stat.icon}
-                    tone={stat.tone}
-                    loading={!overview && !dataError}
-                    error={dataError}
-                  />
-                ))}
-              </div>
-            </section>
-          ) : null}
-
           {businessScope === "queue" ? (
             <section className="panel p-4">
               <div className="mb-3">
@@ -2359,104 +2336,96 @@ function AdminConsole() {
             />
           ) : null}
 
-          <section className="space-y-2.5">
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => downloadCsv("silveri-businesses", visibleBusinesses, [{header:"Business",value:(r)=>r.name},{header:"Type",value:(r)=>r.type},{header:"Owner",value:(r)=>r.ownerName||""},{header:"Email",value:(r)=>r.owner?.email||""},{header:"Phone",value:(r)=>r.phone||""},{header:"Plan",value:(r)=>r.subscription?.planLabel||r.subscription?.plan||""},{header:"Status",value:(r)=>r.status},{header:"Plan status",value:(r)=>r.subscription?.status||""},{header:"Ends",value:(r)=>r.subscription?.endDate||""},{header:"QRs",value:(r)=> (r.qrs?.length||0)},{header:"Scans",value:(r)=> (r.stats?.scans||0)}])} disabled={visibleBusinesses.length===0} className="rounded-lg border border-white/15 px-2.5 py-1.5 text-[10.5px] hover:bg-white/5 disabled:opacity-40">Export CSV</button>
-                </div>
-                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                  {businessScope === "review"
-                    ? "QR review clients"
-                    : businessScope === "menu"
-                      ? "Digital menu clients"
-                      : businessScope === "queue"
-                        ? "Waiting queue clients"
-                        : "All businesses"}
-                </h2>
-                <span className="text-[11px] text-silver-600">
-                  {visibleBusinesses.length} of {scopedBusinesses.length} shown
-                </span>
-              </div>
-
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto_auto]">
-                <div className="flex gap-1.5">
-                  <label className="block min-w-0 flex-1">
-                    <span className="sr-only">Search businesses</span>
-                    <input
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          setAppliedSearch(search);
-                          setPage(1);
-                        }
-                      }}
-                      placeholder="Search name, owner, phone, city…"
-                      className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-3 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
+          <ListLayout
+            title={
+              businessScope === "review"
+                ? "QR review clients"
+                : businessScope === "menu"
+                  ? "Digital menu clients"
+                  : businessScope === "queue"
+                    ? "Waiting queue clients"
+                    : "All businesses"
+            }
+            summary={`${visibleBusinesses.length} of ${scopedBusinesses.length} shown`}
+            cards={
+              businessScope
+                ? scopeStats.map((stat) => (
+                    <Stat
+                      key={stat.label}
+                      label={stat.label}
+                      value={stat.value}
+                      icon={stat.icon}
+                      tone={stat.tone}
+                      loading={!overview && !dataError}
+                      error={dataError}
                     />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAppliedSearch(search);
-                      setPage(1);
-                    }}
-                    className="min-h-[38px] rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
-                  >
-                    Apply
-                  </button>
-                </div>
-                <label className="block">
-                  <span className="sr-only">Filter by status</span>
-                  <select
-                    value={statusFilter}
-                    onChange={(event) => {
-                      setStatusFilter(event.target.value as typeof statusFilter);
-                      setPage(1);
-                    }}
-                    className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-white/30 focus:outline-none"
-                  >
-                    <option value="all">All statuses</option>
-                    <option value="active">Active</option>
-                    <option value="expired">Plan expired</option>
-                    <option value="disabled">Disabled</option>
-                  </select>
+                  ))
+                : undefined
+            }
+            actions={
+              <button type="button" onClick={() => downloadCsv("silveri-businesses", visibleBusinesses, [{header:"Business",value:(r)=>r.name},{header:"Type",value:(r)=>r.type},{header:"Owner",value:(r)=>r.ownerName||""},{header:"Email",value:(r)=>r.owner?.email||""},{header:"Phone",value:(r)=>r.phone||""},{header:"Plan",value:(r)=>r.subscription?.planLabel||r.subscription?.plan||""},{header:"Status",value:(r)=>r.status},{header:"Plan status",value:(r)=>r.subscription?.status||""},{header:"Ends",value:(r)=>r.subscription?.endDate||""},{header:"QRs",value:(r)=> (r.qrs?.length||0)},{header:"Scans",value:(r)=> (r.stats?.scans||0)}])} disabled={visibleBusinesses.length===0} className="rounded-lg border border-white/15 px-2.5 py-1.5 text-[10.5px] hover:bg-white/5 disabled:opacity-40">Export CSV</button>
+            }
+            onApply={() => {
+              setListApplied(listDraft);
+              setPage(1);
+            }}
+            onReset={() => {
+              setListDraft(NO_BUSINESS_FILTERS);
+              setListApplied(NO_BUSINESS_FILTERS);
+              setPage(1);
+            }}
+            filters={
+              <>
+                <label className="block min-w-0 sm:min-w-[14rem] sm:flex-1">
+                  <span className="sr-only">Search businesses</span>
+                  <input
+                    value={listDraft.search}
+                    onChange={(event) =>
+                      setListDraft((value) => ({ ...value, search: event.target.value }))
+                    }
+                    placeholder="Search name, owner, phone, city…"
+                    className={FILTER_CONTROL}
+                  />
                 </label>
-                <label className="block">
-                  <span className="sr-only">Filter by plan</span>
-                  <select
-                    value={planFilter}
-                    onChange={(event) => {
-                      setPlanFilter(event.target.value);
-                      setPage(1);
-                    }}
-                    className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-white/30 focus:outline-none"
-                  >
-                    <option value="all">All plans</option>
-                    {plans.map((plan) => (
-                      <option key={plan.id} value={plan.id}>
-                        {plan.label}
-                      </option>
-                    ))}
-                    <option value="">No plan</option>
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="sr-only">Sort businesses</span>
-                  <select
-                    value={sortBy}
-                    onChange={(event) => setSortBy(event.target.value as BusinessSort)}
-                    className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-white/30 focus:outline-none"
-                  >
-                    <option value="newest">Newest first</option>
-                    <option value="name">Name A–Z</option>
-                    <option value="plan-end">Expiry soonest</option>
-                    <option value="amount">Amount high → low</option>
-                  </select>
-                </label>
-              </div>
-
+                <FilterSelect
+                  label="Filter by status"
+                  value={listDraft.status}
+                  onChange={(status) =>
+                    setListDraft((value) => ({ ...value, status: status as BusinessFilters["status"] }))
+                  }
+                  options={[
+                    { value: "all", label: "All statuses" },
+                    { value: "active", label: "Active" },
+                    { value: "expired", label: "Plan expired" },
+                    { value: "disabled", label: "Disabled" },
+                  ]}
+                />
+                <FilterSelect
+                  label="Filter by plan"
+                  value={listDraft.plan}
+                  onChange={(plan) => setListDraft((value) => ({ ...value, plan }))}
+                  options={[
+                    { value: "all", label: "All plans" },
+                    ...plans.map((plan) => ({ value: plan.id, label: plan.label })),
+                    { value: "", label: "No plan" },
+                  ]}
+                />
+                <FilterSelect
+                  label="Sort businesses"
+                  value={listDraft.sort}
+                  onChange={(sort) =>
+                    setListDraft((value) => ({ ...value, sort: sort as BusinessSort }))
+                  }
+                  options={[
+                    { value: "newest", label: "Newest first" },
+                    { value: "name", label: "Name A–Z" },
+                    { value: "plan-end", label: "Expiry soonest" },
+                    { value: "amount", label: "Amount high → low" },
+                  ]}
+                />
+              </>
+            }
+          >
               {/* Table header — hidden on phones where rows stack instead. */}
               {!businessScope ? (
                 <div
@@ -2472,7 +2441,6 @@ function AdminConsole() {
                   <span className="text-right">Actions</span>
                 </div>
               ) : null}
-            </div>
 
             {visibleBusinesses.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center">
@@ -3112,7 +3080,7 @@ function AdminConsole() {
                 </div>
               </div>
             ) : null}
-          </section>
+          </ListLayout>
         </div>
       ) : null}
 
@@ -3834,15 +3802,15 @@ function AdminConsole() {
       ) : null}
 
       {view === "business-menu-activity" ? (
-        <ModuleActivityPanel token={token} module="menu" />
+        <ModuleActivityPanel key="menu" token={token} module="menu" restaurants={restaurants} />
       ) : null}
 
       {view === "business-queue-activity" ? (
-        <ModuleActivityPanel token={token} module="queue" />
+        <ModuleActivityPanel key="queue" token={token} module="queue" restaurants={restaurants} />
       ) : null}
 
       {view === "business-review-activity" ? (
-        <ModuleActivityPanel token={token} module="review" />
+        <ModuleActivityPanel key="review" token={token} module="review" restaurants={restaurants} />
       ) : null}
 
       {selected ? (
