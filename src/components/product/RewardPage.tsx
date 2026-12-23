@@ -26,6 +26,7 @@ import {
   type RewardWallet,
 } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
+import { BusinessLogo } from "./BusinessLogo";
 
 const REWARD_BUSINESS_KEY = "silveri_reward_business";
 const REWARD_VERIFY_KEY = "silveri_reward_verify";
@@ -331,9 +332,23 @@ export function RewardPage({
     <ProductShell label="Digital Reward" maxWidth="max-w-2xl">
       <div className="space-y-4">
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-          <div className="flex items-center gap-2">
-            <Gift className="h-5 w-5 text-amber-300" aria-hidden="true" />
-            <h1 className="font-display text-xl font-semibold text-white">Digital Reward</h1>
+          <div className="flex items-center gap-3">
+            {info?.restaurant ? (
+              <BusinessLogo
+                logo={info.restaurant.logo}
+                name={info.restaurant.name}
+                fallback={<Gift className="h-5 w-5 text-amber-300" aria-hidden="true" />}
+                className="h-10 w-10 shrink-0 rounded-xl border border-white/10 bg-white/[0.04] text-[12px] font-bold uppercase text-amber-200"
+              />
+            ) : (
+              <Gift className="h-5 w-5 text-amber-300" aria-hidden="true" />
+            )}
+            <div className="min-w-0">
+              <h1 className="font-display text-xl font-semibold text-white">Digital Reward</h1>
+              {info?.restaurant?.name ? (
+                <p className="truncate text-[11.5px] text-silver-400">{info.restaurant.name}</p>
+              ) : null}
+            </div>
           </div>
           <p className="mt-2 text-[12px] leading-relaxed text-silver-300">
             {walletOnly

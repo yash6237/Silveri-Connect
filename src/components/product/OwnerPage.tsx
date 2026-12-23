@@ -31,6 +31,7 @@ import {
 import { pinScopeFromToken, scopeFromFeatures } from "../../lib/entitlements";
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
+import { BusinessLogo } from "./BusinessLogo";
 import { LinkShareActions } from "./LinkShareActions";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { MenuManager } from "./owner/MenuManager";
@@ -470,6 +471,8 @@ export function OwnerPage({ token }: { token: string }) {
       <ConfirmProvider>
     <ConsoleShell
       role="owner"
+      brandLogo={restaurant.logo}
+      brandName={restaurant.name}
       title={SECTION_LABEL[tab]}
       subtitle={[
         restaurant.name,
@@ -497,7 +500,12 @@ export function OwnerPage({ token }: { token: string }) {
             {switching ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" aria-hidden="true" />
             ) : (
-              <Building2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              <BusinessLogo
+                logo={restaurant.logo}
+                name={restaurant.name}
+                fallback={<Building2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />}
+                className="h-5 w-5 rounded-md border border-white/10 bg-white/[0.04] text-[8px] font-bold text-silver-200"
+              />
             )}
             <span className="sr-only">Switch store</span>
             <select

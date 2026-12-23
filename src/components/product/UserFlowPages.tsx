@@ -54,6 +54,7 @@ import {
   type ProductKey,
 } from "../../lib/entitlements";
 import { ProductShell } from "./ProductShell";
+import { BusinessLogo } from "./BusinessLogo";
 import { FeatureGate } from "../ui/FeatureGate";
 
 function readToken(): string {
@@ -126,6 +127,7 @@ function CustomerHome({ businessId }: { businessId: string }) {
   const [access, setAccess] = useState<{
     businessName: string;
     slug: string;
+    logo?: string;
     scope: Record<string, boolean>;
     products: string[];
   } | null>(null);
@@ -159,7 +161,15 @@ function CustomerHome({ businessId }: { businessId: string }) {
       <div className="space-y-4">
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-amber-300" aria-hidden="true" />
+            {access?.logo ? (
+              <BusinessLogo
+                logo={access.logo}
+                name={access.businessName}
+                className="h-9 w-9 rounded-xl border border-white/10 bg-white/[0.04] text-[11px] font-bold uppercase text-amber-200"
+              />
+            ) : (
+              <Sparkles className="h-5 w-5 text-amber-300" aria-hidden="true" />
+            )}
             <h1 className="font-display text-xl font-semibold text-white">
               {access?.businessName || "Your business"}
             </h1>

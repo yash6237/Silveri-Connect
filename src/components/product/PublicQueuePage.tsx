@@ -32,6 +32,7 @@ import { rememberStore, storePlace } from "../../lib/store";
 import { isFeatureDisabled } from "../../lib/entitlements";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
+import { BusinessLogo } from "./BusinessLogo";
 import { StoreIdentity } from "./StoreIdentity";
 import { ShareButton } from "./ShareButton";
 
@@ -412,9 +413,12 @@ export function PublicQueuePage({ slug }: { slug: string }) {
       <ProductShell maxWidth="max-w-md" label="Queue">
         <div className="mx-auto w-full max-w-md">
           <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-ink-950">
-              <Scissors className="h-5 w-5" aria-hidden="true" />
-            </span>
+            <BusinessLogo
+              logo={business.logo}
+              name={business.name}
+              fallback={<Scissors className="h-5 w-5" aria-hidden="true" />}
+              className="h-11 w-11 shrink-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-[13px] font-bold text-ink-950"
+            />
             <div className="min-w-0">
               <h1 className="truncate text-[16px] font-semibold text-white">{business.name}</h1>
               <p className="truncate text-[11.5px] text-silver-500">
@@ -656,9 +660,12 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     <ProductShell maxWidth="max-w-md" label="Queue">
       <div className="mx-auto w-full max-w-md">
         <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-ink-950">
-            <Scissors className="h-5 w-5" aria-hidden="true" />
-          </span>
+          <BusinessLogo
+            logo={business.logo}
+            name={business.name}
+            fallback={<Scissors className="h-5 w-5" aria-hidden="true" />}
+            className="h-11 w-11 shrink-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-[13px] font-bold text-ink-950"
+          />
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[16px] font-semibold text-white">{business.name}</h1>
             <p className="truncate text-[11.5px] text-silver-500">

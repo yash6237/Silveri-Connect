@@ -8,6 +8,7 @@ import {
 } from "../../../lib/app-api";
 import { findLinkedGroups, groupLabelsByBusiness } from "../../../lib/business-groups";
 import { LinkedBusinessEditor } from "./LinkedBusinessEditor";
+import { BusinessLogo } from "../BusinessLogo";
 
 type Draft = {
   plan: string;
@@ -212,15 +213,22 @@ export function LiveSubscriptions({
                 className="rounded-xl border border-white/[0.08] bg-ink-950/50 p-2.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-[12.5px] font-semibold text-white">{rest.name}</p>
-                    <p className="truncate text-[10.5px] text-silver-500">
-                      {rest.ownerName || rest.owner?.email || "No owner"}
-                      {linkedLabels[rest.id]?.length ? ` · Linked: ${linkedLabels[rest.id].join(", ")}` : ""}
-                      {rest.subscription?.daysLeft !== null && rest.subscription?.daysLeft !== undefined
-                        ? ` · ${rest.subscription.daysLeft} day(s) left`
-                        : ""}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <BusinessLogo
+                      logo={rest.logo}
+                      name={rest.name}
+                      className="h-8 w-8 shrink-0 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase text-silver-200"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-[12.5px] font-semibold text-white">{rest.name}</p>
+                      <p className="truncate text-[10.5px] text-silver-500">
+                        {rest.ownerName || rest.owner?.email || "No owner"}
+                        {linkedLabels[rest.id]?.length ? ` · Linked: ${linkedLabels[rest.id].join(", ")}` : ""}
+                        {rest.subscription?.daysLeft !== null && rest.subscription?.daysLeft !== undefined
+                          ? ` · ${rest.subscription.daysLeft} day(s) left`
+                          : ""}
+                      </p>
+                    </div>
                   </div>
                   <span
                     className={clsx(

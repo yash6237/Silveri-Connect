@@ -228,6 +228,7 @@ export type CustomerVisit = {
   slug: string;
   name: string;
   brandName: string;
+  logo?: string;
   city: string;
   area: string;
   token: number;
@@ -1336,6 +1337,7 @@ export type OwnerStore = {
   storeCode: string;
   city: string;
   area: string;
+  logo?: string;
   modules: BusinessModules;
 };
 
@@ -1543,6 +1545,7 @@ export async function getCustomerAccess(
   businessName: string;
   slug: string;
   storeCode: string;
+  logo?: string;
   scope: Record<string, boolean>;
   products: string[];
 }> {
@@ -2534,7 +2537,7 @@ export type RewardLoginResult = {
 };
 
 export type RewardInfo = {
-  restaurant: { name: string; slug: string; storeCode?: string };
+  restaurant: { name: string; slug: string; storeCode?: string; logo?: string };
   enabled: boolean;
   loginRequired: boolean;
   otp: { required: boolean; mode: string };

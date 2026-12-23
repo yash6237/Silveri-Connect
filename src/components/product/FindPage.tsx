@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import { ProductShell } from "./ProductShell";
+import { BusinessLogo } from "./BusinessLogo";
 import { RatingBadge } from "./RatingBadge";
 import {
   distanceKm,
@@ -458,9 +459,12 @@ export function FindPage({ initialQuery = "", initialSort = "rating" }: { initia
                     className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5 transition hover:border-white/20"
                   >
                     <div className="flex items-start gap-3">
-                      <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-amber-300">
-                        <MapPin className="h-4 w-4" aria-hidden="true" />
-                      </span>
+                      <BusinessLogo
+                        logo={store.logo}
+                        name={store.name}
+                        fallback={<MapPin className="h-4 w-4" aria-hidden="true" />}
+                        className="mt-0.5 h-9 w-9 shrink-0 rounded-xl border border-white/10 bg-white/[0.03] text-[11px] font-bold uppercase text-amber-300"
+                      />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="truncate text-[13px] font-semibold text-white">{store.name}</p>

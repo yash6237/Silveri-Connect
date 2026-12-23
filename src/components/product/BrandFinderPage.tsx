@@ -27,6 +27,7 @@ import {
   storePlace,
 } from "../../lib/store";
 import { ProductShell } from "./ProductShell";
+import { BusinessLogo } from "./BusinessLogo";
 import { RatingBadge } from "./RatingBadge";
 import { ShareButton } from "./ShareButton";
 import { usePageMeta } from "../../lib/meta";
@@ -91,9 +92,12 @@ function StoreRow({
       )}
     >
       <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.03] text-amber-300">
-          <StoreIcon className="h-4 w-4" aria-hidden="true" />
-        </span>
+        <BusinessLogo
+          logo={store.logo}
+          name={store.name}
+          fallback={<StoreIcon className="h-4 w-4" aria-hidden="true" />}
+          className="mt-0.5 h-9 w-9 shrink-0 rounded-xl border border-white/10 bg-white/[0.03] text-[11px] font-bold uppercase text-amber-300"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="truncate text-[13px] font-semibold text-white">{store.name}</p>

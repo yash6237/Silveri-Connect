@@ -21,6 +21,7 @@ import { rememberStore, storePlace } from "../../lib/store";
 import { isFeatureDisabled } from "../../lib/entitlements";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
+import { BusinessLogo } from "./BusinessLogo";
 import { StoreIdentity } from "./StoreIdentity";
 import { ShareButton } from "./ShareButton";
 
@@ -272,9 +273,12 @@ export function PublicMenuPage({ slug }: { slug: string }) {
       <div className="mx-auto w-full max-w-lg pb-24">
         <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-ink-950">
-              <UtensilsCrossed className="h-5 w-5" aria-hidden="true" />
-            </span>
+            <BusinessLogo
+              logo={data.restaurant.logo}
+              name={data.restaurant.name}
+              fallback={<UtensilsCrossed className="h-5 w-5" aria-hidden="true" />}
+              className="h-11 w-11 shrink-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-[13px] font-bold text-ink-950"
+            />
             <div className="min-w-0">
               <h1 className="truncate text-[17px] font-semibold text-white">{data.restaurant.name}</h1>
               <p className="truncate text-[11.5px] text-silver-500">

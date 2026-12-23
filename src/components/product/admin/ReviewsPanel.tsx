@@ -32,6 +32,7 @@ import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
 import { HoverTabs } from "../../ui/HoverTabs";
 import { QuickRangePicker } from "../../ui/QuickRangePicker";
+import { BusinessLogo } from "../BusinessLogo";
 
 type CategoryType = "restaurant" | "salon" | "shop";
 
@@ -95,6 +96,10 @@ export function ReviewsPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState<AdminReviewRow | null>(null);
+  const restaurantsById = useMemo(
+    () => new Map(restaurants.map((restaurant) => [restaurant.id, restaurant])),
+    [restaurants]
+  );
 
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -381,11 +386,20 @@ export function ReviewsPanel({
                         {formatWhen(row.ts)}
                       </td>
                       <td className="max-w-[180px] px-2 py-2">
-                        <span className="block truncate text-[11.5px] font-semibold text-white">
-                          {row.businessName}
-                        </span>
-                        <span className={clsx("mt-0.5 inline-flex rounded border px-1 py-0.5 text-[9px] font-semibold", TYPE_CLASS[row.type])}>
-                          {TYPE_LABEL[row.type]}
+                        <span className="flex items-center gap-2">
+                          <BusinessLogo
+                            logo={restaurantsById.get(row.businessId)?.logo}
+                            name={row.businessName}
+                            className="h-6 w-6 shrink-0 rounded-md border border-white/10 bg-white/[0.04] text-[9px] font-bold uppercase text-silver-300"
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate text-[11.5px] font-semibold text-white">
+                              {row.businessName}
+                            </span>
+                            <span className={clsx("mt-0.5 inline-flex rounded border px-1 py-0.5 text-[9px] font-semibold", TYPE_CLASS[row.type])}>
+                              {TYPE_LABEL[row.type]}
+                            </span>
+                          </span>
                         </span>
                       </td>
                       <td className="max-w-[150px] px-2 py-2">
@@ -448,13 +462,20 @@ export function ReviewsPanel({
               {rows.map((row) => (
                 <li key={row.id} className="rounded-xl border border-white/10 bg-ink-950/50 p-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-[12.5px] font-semibold text-white">
-                        {row.businessName}
-                      </p>
-                      <p className="truncate text-[10.5px] text-silver-500">
-                        {row.customerName || "Anonymous"} · {formatWhen(row.ts)}
-                      </p>
+                    <div className="flex min-w-0 items-start gap-2">
+                      <BusinessLogo
+                        logo={restaurantsById.get(row.businessId)?.logo}
+                        name={row.businessName}
+                        className="mt-0.5 h-6 w-6 shrink-0 rounded-md border border-white/10 bg-white/[0.04] text-[9px] font-bold uppercase text-silver-300"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-[12.5px] font-semibold text-white">
+                          {row.businessName}
+                        </p>
+                        <p className="truncate text-[10.5px] text-silver-500">
+                          {row.customerName || "Anonymous"} · {formatWhen(row.ts)}
+                        </p>
+                      </div>
                     </div>
                     <span className={clsx("shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-semibold", TYPE_CLASS[row.type])}>
                       {TYPE_LABEL[row.type]}
@@ -518,10 +539,16 @@ export function ReviewsPanel({
         </>
       ) : null}
 
-      {tab === "categories" ? <CategoryManager token={token} /> : null}
+      {tab === "categories" ? <CategoryManager token={token} restaurants={restaurants} /> : null}
 
 
-      {detail ? <ReviewDetail row={detail} onClose={() => setDetail(null)} /> : null}
+      {detail ? (
+        <ReviewDetail
+          row={detail}
+          business={restaurantsById.get(detail.businessId)}
+          onClose={() => setDetail(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -530,14 +557,29 @@ export function ReviewsPanel({
  * History = every tracked action (QR scan, review click, queue join) with date
  * filters, so "kab scan hua, kitne scan hue" is answerable from Reviews itself.
  */
-function ReviewDetail({ row, onClose }: { row: AdminReviewRow; onClose: () => void }) {
+function ReviewDetail({
+  row,
+  business,
+  onClose,
+}: {
+  row: AdminReviewRow;
+  business?: Restaurant;
+  onClose: () => void;
+}) {
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 p-3 backdrop-blur-sm" role="dialog" aria-modal="true">
       <div className="mx-auto mt-8 w-full max-w-lg rounded-2xl border border-white/12 bg-ink-900 p-4 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="font-display text-lg font-semibold text-white">{row.businessName}</h2>
-            <p className="text-[11px] text-silver-500">{formatWhen(row.ts)}</p>
+          <div className="flex min-w-0 items-start gap-2">
+            <BusinessLogo
+              logo={business?.logo}
+              name={row.businessName}
+              className="h-8 w-8 shrink-0 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase text-silver-300"
+            />
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-semibold text-white">{row.businessName}</h2>
+              <p className="text-[11px] text-silver-500">{formatWhen(row.ts)}</p>
+            </div>
           </div>
           <button
             type="button"
@@ -598,8 +640,12 @@ function ReviewDetail({ row, onClose }: { row: AdminReviewRow; onClose: () => vo
   );
 }
 
-function CategoryManager({ token }: { token: string }) {
+function CategoryManager({ token, restaurants }: { token: string; restaurants: Restaurant[] }) {
   const { confirm } = useConfirm();
+  const restaurantsById = useMemo(
+    () => new Map(restaurants.map((restaurant) => [restaurant.id, restaurant])),
+    [restaurants]
+  );
   const [type, setType] = useState<CategoryType>("restaurant");
   const [items, setItems] = useState<ReviewCategory[]>([]);
   const [loading, setLoading] = useState(false);
@@ -971,11 +1017,18 @@ function CategoryManager({ token }: { token: string }) {
                 {categoryReviews.map((row) => (
                   <li key={row.id} className="rounded-lg border border-white/10 bg-ink-950/60 p-2.5">
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-[11.5px] font-semibold text-white">{row.businessName}</p>
-                        <p className="truncate text-[10px] text-silver-500">
-                          {(row.customerName || "Anonymous")} · {formatWhen(row.ts)}
-                        </p>
+                      <div className="flex min-w-0 items-start gap-2">
+                        <BusinessLogo
+                          logo={restaurantsById.get(row.businessId)?.logo}
+                          name={row.businessName}
+                          className="mt-0.5 h-6 w-6 shrink-0 rounded-md border border-white/10 bg-white/[0.04] text-[9px] font-bold uppercase text-silver-300"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-[11.5px] font-semibold text-white">{row.businessName}</p>
+                          <p className="truncate text-[10px] text-silver-500">
+                            {(row.customerName || "Anonymous")} · {formatWhen(row.ts)}
+                          </p>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2 text-[10px]">
                         {row.rating ? (

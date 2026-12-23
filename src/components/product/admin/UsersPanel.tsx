@@ -32,6 +32,7 @@ import {
 import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
 import { QuickRangePicker } from "../../ui/QuickRangePicker";
+import { BusinessLogo } from "../BusinessLogo";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -486,9 +487,18 @@ export function UsersPanel({
                         </span>
                       </td>
                       <td className="max-w-[180px] px-2 py-2">
-                        <span className="block truncate text-silver-200">{user.businessName}</span>
-                        <span className="block truncate text-[10px] text-silver-500">
-                          {user.location || "—"}
+                        <span className="flex items-center gap-1.5">
+                          <BusinessLogo
+                            logo={restaurantsById.get(user.businessId)?.logo}
+                            name={user.businessName}
+                            className="h-5 w-5 shrink-0 rounded-md border border-white/10 bg-white/[0.04] text-[8px] font-bold uppercase text-silver-300"
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate text-silver-200">{user.businessName}</span>
+                            <span className="block truncate text-[10px] text-silver-500">
+                              {user.location || "—"}
+                            </span>
+                          </span>
                         </span>
                       </td>
                       <td className="px-2 py-2 text-silver-200">
@@ -566,7 +576,14 @@ export function UsersPanel({
                   <dl className="mt-2 grid grid-cols-2 gap-1.5 text-[10.5px]">
                     <div>
                       <dt className="text-silver-600">Business</dt>
-                      <dd className="truncate text-silver-300">{user.businessName}</dd>
+                      <dd className="flex items-center gap-1.5 text-silver-300">
+                        <BusinessLogo
+                          logo={restaurantsById.get(user.businessId)?.logo}
+                          name={user.businessName}
+                          className="h-4 w-4 shrink-0 rounded border border-white/10 bg-white/[0.04] text-[7px] font-bold uppercase text-silver-300"
+                        />
+                        <span className="truncate">{user.businessName}</span>
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-silver-600">Plan</dt>
@@ -635,13 +652,20 @@ export function UsersPanel({
         >
           <div className="my-8 w-full max-w-3xl rounded-2xl border border-white/15 bg-[#0d0d0d] p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-white">{displayName(detail)}</h2>
-                <p className="mt-0.5 text-[11.5px] text-silver-500">
-                  {detail.businessName}
-                  {detail.location ? ` · ${detail.location}` : ""}
-                  {detail.manual ? " · manually added" : ""}
-                </p>
+              <div className="flex min-w-0 items-start gap-2">
+                <BusinessLogo
+                  logo={detailBusiness?.logo}
+                  name={detail.businessName}
+                  className="mt-0.5 h-8 w-8 shrink-0 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase text-silver-300"
+                />
+                <div className="min-w-0">
+                  <h2 className="font-display text-lg font-semibold text-white">{displayName(detail)}</h2>
+                  <p className="mt-0.5 text-[11.5px] text-silver-500">
+                    {detail.businessName}
+                    {detail.location ? ` · ${detail.location}` : ""}
+                    {detail.manual ? " · manually added" : ""}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"

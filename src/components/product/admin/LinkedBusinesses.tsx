@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { Link2 } from "lucide-react";
 import type { BusinessGroup } from "../../../lib/business-groups";
+import { BusinessLogo } from "../BusinessLogo";
 
 type Props = {
   groups: BusinessGroup[];
@@ -70,6 +71,11 @@ export function LinkedBusinesses({
                           checked={chosen.has(rest.id)}
                           onChange={() => onToggle(rest.id)}
                           className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-amber-500"
+                        />
+                        <BusinessLogo
+                          logo={rest.logo}
+                          name={rest.name}
+                          className="mt-0.5 h-6 w-6 shrink-0 rounded-md border border-white/10 bg-white/[0.04] text-[9px] font-bold uppercase text-silver-300"
                         />
                         <span className="min-w-0">
                           <span className="block truncate font-semibold text-white">{rest.name}</span>

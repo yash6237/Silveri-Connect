@@ -9,6 +9,7 @@ import {
   type Restaurant,
 } from "../../../lib/app-api";
 import { compressImage } from "../../../lib/image";
+import { BusinessLogo } from "../BusinessLogo";
 import { QrBundle } from "../QrBundle";
 
 const PLAN_LABEL: Record<string, string> = {
@@ -204,17 +205,12 @@ export function OwnerProfilePanel({
               aria-label={restaurant.logo ? "Change logo" : "Upload logo"}
               title={restaurant.logo ? "Change logo" : "Upload logo"}
             >
-              {restaurant.logo ? (
-                <img
-                  src={restaurant.logo}
-                  alt={`${restaurant.name} logo`}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <span className="grid h-full w-full place-items-center text-[18px] font-bold uppercase text-silver-300">
-                  {restaurant.name.slice(0, 2)}
-                </span>
-              )}
+              <BusinessLogo
+                logo={restaurant.logo}
+                name={restaurant.name}
+                className="h-full w-full"
+                fallbackClassName="text-[18px] font-bold uppercase text-silver-300"
+              />
               {uploading ? (
                 <span className="absolute inset-0 grid place-items-center bg-ink-950/70">
                   <Loader2 className="h-5 w-5 animate-spin text-amber-300" aria-hidden="true" />

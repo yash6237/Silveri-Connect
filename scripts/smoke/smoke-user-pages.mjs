@@ -57,11 +57,32 @@ const created = await call("/api/admin/restaurants", {
 const store = created.json?.restaurant;
 check("guest page business created", Boolean(store?.id && store?.slug), JSON.stringify(created.json).slice(0, 180));
 
+const logoUpload = await call(`/api/admin/restaurants/${encodeURIComponent(store?.id || "")}/logo`, {
+  method: "POST",
+  token: adminToken,
+  body: { dataUrl: `data:image/png;base64,${Buffer.alloc(1200, 5).toString("base64")}` },
+});
+const logoUrl = logoUpload.json?.url;
+const logoSave = await call(`/api/admin/restaurants/${encodeURIComponent(store?.id || "")}`, {
+  method: "PATCH",
+  token: adminToken,
+  body: { logo: logoUrl },
+});
+check(
+  "business logo saved for customer views",
+  logoUpload.status === 201 &&
+    /^\/api\/media2\/img_/.test(logoUrl || "") &&
+    logoSave.status === 200 &&
+    logoSave.json?.restaurant?.logo === logoUrl,
+  JSON.stringify({ upload: logoUpload.status, saved: logoSave.status })
+);
+
 const customerToken = await login("9300000001", store?.id);
 check("customer signs in once", Boolean(customerToken));
 
 const access = await call(`/api/customer/access?businessId=${encodeURIComponent(store?.id || "")}`, { token: customerToken });
 check("customer home returns branding and links", access.status === 200 && Boolean(access.json?.businessName && access.json?.slug), JSON.stringify(access.json));
+check("customer home carries the business logo", access.json?.logo === logoUrl, JSON.stringify({ expected: logoUrl, got: access.json?.logo }));
 check("customer home scope has only bought products", JSON.stringify(access.json?.products) === JSON.stringify(["queue", "rewards"]), JSON.stringify(access.json?.products));
 check("customer home maps review off and rewards on", access.json?.scope?.review === false && access.json?.scope?.rewards === true, JSON.stringify(access.json?.scope));
 
@@ -74,10 +95,12 @@ check("queue join issues a token for status page", joined.status === 201 && Bool
 
 const status = await call(`/api/public/queue/${encodeURIComponent(store?.slug || "")}`, { token: customerToken });
 check("queue status snapshot exposes position fields", status.status === 200 && typeof status.json?.waiting === "number" && typeof status.json?.ahead === "number", JSON.stringify(status.json));
+check("queue snapshot carries the business logo", status.json?.restaurant?.logo === logoUrl, JSON.stringify({ expected: logoUrl, got: status.json?.restaurant?.logo }));
 
 const history = await call("/api/customer/history", { token: customerToken });
 const ownVisit = history.json?.visits?.find((visit) => visit.entryId === joined.json?.entry?.id);
 check("visit history lists only this customer's token", history.status === 200 && Boolean(ownVisit) && ownVisit.token === joined.json?.entry?.token, JSON.stringify(history.json));
+check("visit history carries the business logo", ownVisit?.logo === logoUrl, JSON.stringify({ expected: logoUrl, got: ownVisit?.logo }));
 check("history never leaks the phone", !JSON.stringify(history.json).includes("9300000001"), JSON.stringify(history.json));
 
 const rewardInfo = await call(`/api/public/reward/${encodeURIComponent(store?.slug || "")}`);

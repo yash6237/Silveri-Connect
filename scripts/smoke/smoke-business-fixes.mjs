@@ -161,6 +161,32 @@ if (businessId && ownerToken) {
     JSON.stringify(ownerGet.json?.restaurant || {}).slice(0, 200)
   );
 
+  if (ownerLogoUrl) {
+    const ownerLogoPatch = await call(`/api/owner/profile?token=${encodeURIComponent(ownerToken)}`, {
+      method: "PATCH",
+      body: { logo: ownerLogoUrl },
+    });
+    const ownerStores = await call(`/api/owner/stores?token=${encodeURIComponent(ownerToken)}`);
+    const ownerStore = (ownerStores.json?.stores || []).find((item) => item.id === businessId);
+    const adminAfterOwner = await call("/api/admin/restaurants", { token: adminToken });
+    const adminAfterOwnerRow = (adminAfterOwner.json?.restaurants || []).find((item) => item.id === businessId);
+    const publicAfterOwner = await call(`/api/public/restaurant/${encodeURIComponent(ownerStoreCode)}`);
+    check(
+      "owner logo propagates to owner stores, admin list and public page",
+      ownerLogoPatch.status === 200 &&
+        ownerLogoPatch.json?.restaurant?.logo === ownerLogoUrl &&
+        ownerStore?.logo === ownerLogoUrl &&
+        adminAfterOwnerRow?.logo === ownerLogoUrl &&
+        publicAfterOwner.json?.restaurant?.logo === ownerLogoUrl,
+      JSON.stringify({
+        patch: ownerLogoPatch.json?.restaurant?.logo,
+        store: ownerStore?.logo,
+        admin: adminAfterOwnerRow?.logo,
+        public: publicAfterOwner.json?.restaurant?.logo,
+      }).slice(0, 240)
+    );
+  }
+
   const adminPatch = await call(`/api/admin/restaurants/${encodeURIComponent(businessId)}`, {
     method: "PATCH",
     token: adminToken,
@@ -195,6 +221,32 @@ if (businessId && ownerToken) {
       listed?.logo === adminLogoUrl,
     JSON.stringify(listed || {}).slice(0, 200)
   );
+
+  if (adminLogoUrl) {
+    const ownerGetAfterAdmin = await call(`/api/owner?token=${encodeURIComponent(ownerToken)}`);
+    const ownerStoresAfterAdmin = await call(`/api/owner/stores?token=${encodeURIComponent(ownerToken)}`);
+    const publicRestaurant = await call(`/api/public/restaurant/${encodeURIComponent(ownerStoreCode)}`);
+    const publicMenuLogo = await call(`/api/public/menu/${encodeURIComponent(ownerStoreCode)}`);
+    const publicQueueLogo = await call(`/api/public/queue/${encodeURIComponent(ownerStoreCode)}`);
+    const ownerStoreLogo = (ownerStoresAfterAdmin.json?.stores || []).find(
+      (item) => item.id === businessId
+    )?.logo;
+    check(
+      "admin logo propagates to owner console and public pages",
+      ownerGetAfterAdmin.json?.restaurant?.logo === adminLogoUrl &&
+        ownerStoreLogo === adminLogoUrl &&
+        publicRestaurant.json?.restaurant?.logo === adminLogoUrl &&
+        publicMenuLogo.json?.restaurant?.logo === adminLogoUrl &&
+        publicQueueLogo.json?.restaurant?.logo === adminLogoUrl,
+      JSON.stringify({
+        owner: ownerGetAfterAdmin.json?.restaurant?.logo,
+        stores: ownerStoreLogo,
+        restaurant: publicRestaurant.json?.restaurant?.logo,
+        menu: publicMenuLogo.json?.restaurant?.logo,
+        queue: publicQueueLogo.json?.restaurant?.logo,
+      }).slice(0, 260)
+    );
+  }
 
   // Other endpoints must keep the small JSON parser (no accidental global lift).
   const bigOther = await call(`/api/owner/profile?token=${encodeURIComponent(ownerToken)}`, {

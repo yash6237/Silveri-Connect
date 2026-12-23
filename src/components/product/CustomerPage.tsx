@@ -18,6 +18,7 @@ import {
   type CustomerVisit,
 } from "../../lib/app-api";
 import { storePlace } from "../../lib/store";
+import { BusinessLogo } from "./BusinessLogo";
 import { ProductShell } from "./ProductShell";
 
 const STATUS: Record<string, { label: string; tone: string }> = {
@@ -142,15 +143,22 @@ export function CustomerPage({ id }: { id: string }) {
                     className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-[12.5px] font-semibold text-white">
-                          {visit.brandName || visit.name}
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-1 truncate text-[10.5px] text-silver-500">
-                          <MapPin className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                          {visit.name}
-                          {storePlace(visit) ? ` · ${storePlace(visit)}` : ""}
-                        </p>
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <BusinessLogo
+                          logo={visit.logo}
+                          name={visit.brandName || visit.name}
+                          className="mt-0.5 h-9 w-9 shrink-0 rounded-xl border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase text-amber-300"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-[12.5px] font-semibold text-white">
+                            {visit.brandName || visit.name}
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1 truncate text-[10.5px] text-silver-500">
+                            <MapPin className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                            {visit.name}
+                            {storePlace(visit) ? ` · ${storePlace(visit)}` : ""}
+                          </p>
+                        </div>
                       </div>
                       <span
                         className={clsx(

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import type { RecentEvent, Restaurant } from "../../../lib/app-api";
+import { BusinessLogo } from "../BusinessLogo";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -54,12 +55,13 @@ export function EntriesTable({
   showTracking?: boolean;
 }) {
   const stores = useMemo(() => {
-    const map = new Map<string, { name: string; meta: string }>();
+    const map = new Map<string, { name: string; meta: string; logo?: string }>();
     for (const business of businesses) {
       const place = [business.area, business.city].filter(Boolean).join(", ");
       map.set(business.id, {
         name: business.name,
         meta: [business.storeCode, place].filter(Boolean).join(" · "),
+        logo: business.logo,
       });
     }
     return map;
@@ -206,13 +208,20 @@ export function EntriesTable({
                       const store = stores.get(event.restaurantId);
                       if (!store) return event.restaurantId;
                       return (
-                        <span className="block">
-                          <span className="block truncate">{store.name}</span>
-                          {store.meta ? (
-                            <span className="block truncate text-[9.5px] text-silver-500">
-                              {store.meta}
-                            </span>
-                          ) : null}
+                        <span className="flex items-center gap-2">
+                          <BusinessLogo
+                            logo={store.logo}
+                            name={store.name}
+                            className="h-6 w-6 shrink-0 rounded-md border border-white/10 bg-white/[0.04] text-[9px] font-bold uppercase text-silver-300"
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate">{store.name}</span>
+                            {store.meta ? (
+                              <span className="block truncate text-[9.5px] text-silver-500">
+                                {store.meta}
+                              </span>
+                            ) : null}
+                          </span>
                         </span>
                       );
                     })()

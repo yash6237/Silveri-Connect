@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { ArrowLeft, Menu, Moon, Sun, X } from "lucide-react";
 import clsx from "clsx";
+import { BusinessLogo } from "./BusinessLogo";
 
 /**
  * Shared console layout for the admin and owner dashboards.
@@ -53,6 +54,8 @@ export function ConsoleShell({
   subtitle,
   actions,
   consoleLabel,
+  brandLogo,
+  brandName,
   children,
 }: {
   role: "admin" | "owner";
@@ -63,6 +66,9 @@ export function ConsoleShell({
   subtitle?: string;
   actions?: ReactNode;
   consoleLabel?: string;
+  /** Business identity shown in the console header (owner console). */
+  brandLogo?: string;
+  brandName?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -271,6 +277,13 @@ export function ConsoleShell({
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
+            {brandName ? (
+              <BusinessLogo
+                logo={brandLogo}
+                name={brandName}
+                className="h-9 w-9 shrink-0 rounded-xl border border-white/10 bg-white/[0.04] text-[11px] font-bold uppercase text-silver-200"
+              />
+            ) : null}
             <div className="min-w-0 flex-1">
               <h1 className="truncate font-display text-[17px] font-semibold text-white sm:text-xl">
                 {title}

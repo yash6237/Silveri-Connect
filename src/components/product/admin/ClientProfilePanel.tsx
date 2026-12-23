@@ -22,6 +22,7 @@ import {
   type VisitorList,
 } from "../../../lib/app-api";
 import { compressImage } from "../../../lib/image";
+import { BusinessLogo } from "../BusinessLogo";
 import { QrBundle } from "../QrBundle";
 
 const PLAN_LABEL: Record<string, string> = {
@@ -302,17 +303,12 @@ export function ClientProfilePanel({
                   aria-label={business.logo ? "Change client logo" : "Upload client logo"}
                   title={business.logo ? "Change client logo" : "Upload client logo"}
                 >
-                  {business.logo ? (
-                    <img
-                      src={business.logo}
-                      alt={`${business.name} logo`}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span className="grid h-full w-full place-items-center text-[15px] font-bold uppercase text-silver-200">
-                      {business.name.slice(0, 2)}
-                    </span>
-                  )}
+                  <BusinessLogo
+                    logo={business.logo}
+                    name={business.name}
+                    className="h-full w-full"
+                    fallbackClassName="text-[15px] font-bold uppercase text-silver-200"
+                  />
                   {uploading ? (
                     <span className="absolute inset-0 grid place-items-center bg-ink-950/70">
                       <Loader2 className="h-4 w-4 animate-spin text-amber-300" aria-hidden="true" />

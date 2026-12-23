@@ -81,6 +81,7 @@ import {
 } from "../../lib/business-groups";
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
+import { BusinessLogo } from "./BusinessLogo";
 import { DashboardBoxes } from "./admin/DashboardBoxes";
 import { LiveSubscriptions } from "./admin/LiveSubscriptions";
 import { LinkedBusinessEditor } from "./admin/LinkedBusinessEditor";
@@ -2535,9 +2536,11 @@ function AdminConsole() {
                         )}
                       >
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-[11px] font-bold uppercase text-silver-200">
-                            {rest.name.slice(0, 2)}
-                          </span>
+                          <BusinessLogo
+                            logo={rest.logo}
+                            name={rest.name}
+                            className="h-10 w-10 shrink-0 rounded-xl border border-white/10 bg-white/[0.04] text-[11px] font-bold uppercase text-silver-200"
+                          />
                           <div className="min-w-0">
                             <p className="truncate text-[13.5px] font-semibold text-white">
                               {rest.name}
@@ -3543,12 +3546,19 @@ function AdminConsole() {
                     key={rest.id}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-[12.5px] font-medium text-white">{rest.name}</p>
-                      <p className="text-[10.5px] text-silver-500">
-                        {rest.ownerName || rest.owner?.email || "No owner"} · ends{" "}
-                        {rest.subscription?.endDate}
-                      </p>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <BusinessLogo
+                        logo={rest.logo}
+                        name={rest.name}
+                        className="h-8 w-8 shrink-0 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase text-silver-200"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-[12.5px] font-medium text-white">{rest.name}</p>
+                        <p className="text-[10.5px] text-silver-500">
+                          {rest.ownerName || rest.owner?.email || "No owner"} · ends{" "}
+                          {rest.subscription?.endDate}
+                        </p>
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <span

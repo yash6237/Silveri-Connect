@@ -8,6 +8,7 @@ import {
   type Restaurant,
 } from "../../lib/app-api";
 import { LinkShareActions } from "./LinkShareActions";
+import { BusinessLogo } from "./BusinessLogo";
 
 type Purpose = "review" | "menu" | "queue";
 
@@ -97,7 +98,24 @@ export function QrBundle({ business }: { business: Restaurant }) {
   }
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="space-y-3">
+      <div className="flex items-center gap-2.5 rounded-xl border border-white/[0.08] bg-ink-950/50 px-3 py-2.5">
+        <BusinessLogo
+          logo={business.logo}
+          name={business.name}
+          loading="lazy"
+          className="h-8 w-8 shrink-0 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase text-silver-200"
+        />
+        <div className="min-w-0">
+          <p className="truncate text-[12.5px] font-semibold text-white">{business.name}</p>
+          {[business.storeCode, business.area, business.city].filter(Boolean).length ? (
+            <p className="truncate text-[10px] text-silver-500">
+              {[business.storeCode, business.area, business.city].filter(Boolean).join(" · ")}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {items.map((item) => {
         const id = canvasId(business.id, item.key);
         return (
@@ -155,6 +173,7 @@ export function QrBundle({ business }: { business: Restaurant }) {
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { AlertTriangle, BarChart3, Mail, XCircle } from "lucide-react";
 import type { Restaurant } from "../../../lib/app-api";
+import { BusinessLogo } from "../BusinessLogo";
 
 /** Anything at or below this many days counts as "about to expire". */
 export const EXPIRY_WINDOW_DAYS = 20;
@@ -52,13 +53,20 @@ function BusinessRow({
   const sub = business.subscription;
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-ink-950/50 px-3 py-2.5">
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
-        <p className="truncate text-[12.5px] font-medium text-white">{business.name}</p>
-        <p className="truncate text-[10.5px] text-silver-500">
-          {sub?.planLabel || "No plan"}
-          {sub?.endDate ? ` · ends ${sub.endDate}` : ""}
-          {business.owner?.email ? ` · ${business.owner.email}` : ""}
-        </p>
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+        <BusinessLogo
+          logo={business.logo}
+          name={business.name}
+          className="h-9 w-9 shrink-0 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase text-silver-200"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[12.5px] font-medium text-white">{business.name}</span>
+          <span className="block truncate text-[10.5px] text-silver-500">
+            {sub?.planLabel || "No plan"}
+            {sub?.endDate ? ` · ends ${sub.endDate}` : ""}
+            {business.owner?.email ? ` · ${business.owner.email}` : ""}
+          </span>
+        </span>
       </button>
       {typeof sub?.daysLeft === "number" ? <DaysBadge days={sub.daysLeft} /> : null}
       <div className="flex items-center gap-1.5">

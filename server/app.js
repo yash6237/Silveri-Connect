@@ -2704,6 +2704,7 @@ async function ownerSignIn(email, password) {
       storeCode: doc.storeCode,
       city: doc.city,
       area: doc.area,
+      logo: cleanLogoUrl(doc.logo) || "",
       modules: doc.modules,
     })),
   };
@@ -3078,6 +3079,7 @@ app.get("/api/owner/stores", async (req, res) => {
       storeCode: doc.storeCode,
       city: doc.city,
       area: doc.area,
+      logo: cleanLogoUrl(doc.logo) || "",
       modules: doc.modules,
     })),
   });
@@ -3864,6 +3866,24 @@ app.get("/api/public/brands", async (_req, res) => {
 
 const CUSTOMER_ID_RE = /^cust_[A-Za-z0-9]{8,40}$/;
 
+/** Visit logs store the store reference; always prefer the store's current logo. */
+async function visitWithLogo(visit, cache = new Map()) {
+  if (!visit) return visit;
+  const ref = visit.slug || visit.storeCode;
+  if (!ref) return visit;
+  let logo = cache.get(ref);
+  if (logo === undefined) {
+    try {
+      const business = await getBusinessBySlug(ref);
+      logo = business ? cleanLogoUrl(business.logo) || "" : visit.logo || "";
+    } catch {
+      logo = visit.logo || "";
+    }
+    cache.set(ref, logo);
+  }
+  return logo && logo !== visit.logo ? { ...visit, logo } : visit;
+}
+
 app.get("/api/public/customer/:id", async (req, res) => {
   const id = String(req.params.id || "").trim();
   if (!CUSTOMER_ID_RE.test(id)) {
@@ -3872,10 +3892,12 @@ app.get("/api/public/customer/:id", async (req, res) => {
   }
   const keys = await dbList(`custlog/${id}/`);
   const visits = [];
+  const logoCache = new Map();
   for (const key of keys.slice(-40)) {
     // eslint-disable-next-line no-await-in-loop
     const item = await dbGet(key);
-    if (item) visits.push(item);
+    // eslint-disable-next-line no-await-in-loop
+    if (item) visits.push(await visitWithLogo(item, logoCache));
   }
   visits.sort((a, b) => String(b.joinedAt).localeCompare(String(a.joinedAt)));
   res.json({ id, visits: visits.slice(0, 30) });
@@ -5660,6 +5682,7 @@ app.get("/api/customer/access", async (req, res) => {
     businessName: business.name,
     slug: business.slug,
     storeCode: business.storeCode || "",
+    logo: cleanLogoUrl(business.logo) || "",
     scope,
     products: Object.keys(scope).filter((key) => scope[key]),
   });
@@ -5675,12 +5698,15 @@ app.get("/api/customer/history", async (req, res) => {
   }
   const keys = await dbList(`custlog/${record.id}/`);
   const visits = [];
+  const logoCache = new Map();
   for (const key of keys.slice(-40)) {
     // eslint-disable-next-line no-await-in-loop
     const visit = await dbGet(key);
     if (!visit) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const withLogo = await visitWithLogo(visit, logoCache);
     visits.push({
-      ...visit,
+      ...withLogo,
       mobileMasked: record.mobileMasked,
       statusLabel: queueStatusLabel(visit.status),
     });
@@ -6066,6 +6092,7 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
         slug: business.slug,
         name: business.name,
         brandName: business.brandName,
+        logo: cleanLogoUrl(business.logo) || "",
         city: business.city,
         area: business.area,
         token: entry.token,

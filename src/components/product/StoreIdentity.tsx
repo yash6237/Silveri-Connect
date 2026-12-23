@@ -2,6 +2,7 @@ import { MapPin, Pencil } from "lucide-react";
 import { brandLink, type StoreInfo } from "../../lib/app-api";
 import { storePlace } from "../../lib/store";
 import clsx from "clsx";
+import { BusinessLogo } from "./BusinessLogo";
 
 const VERB: Record<"review" | "menu" | "queue", string> = {
   review: "You're reviewing",
@@ -26,6 +27,7 @@ export function StoreIdentity({
     | "brandId"
     | "brandName"
     | "name"
+    | "logo"
     | "area"
     | "city"
     | "storeNumber"
@@ -52,9 +54,12 @@ export function StoreIdentity({
         className
       )}
     >
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-amber-500/10 text-amber-300">
-        <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-      </span>
+      <BusinessLogo
+        logo={store.logo}
+        name={brand}
+        fallback={<MapPin className="h-3.5 w-3.5" aria-hidden="true" />}
+        className="h-7 w-7 shrink-0 rounded-lg border border-amber-500/20 bg-amber-500/10 text-[10px] font-bold uppercase text-amber-300"
+      />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
           {VERB[purpose]}

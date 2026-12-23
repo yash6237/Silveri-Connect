@@ -30,6 +30,7 @@ import { isFeatureDisabled } from "../../lib/entitlements";
 import { rememberStore, storePlace } from "../../lib/store";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
+import { BusinessLogo } from "./BusinessLogo";
 import { StoreIdentity } from "./StoreIdentity";
 import { RatingBadge } from "./RatingBadge";
 import { RatingBreakdown } from "./RatingBreakdown";
@@ -433,9 +434,11 @@ export function PublicReviewPage({
       <div className="mx-auto w-full max-w-md">
         {/* Business header */}
         <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-[11px] font-bold text-ink-950 shadow-[inset_-3px_-4px_8px_rgba(0,0,0,0.35)]">
-            {business.slice(0, 2).toUpperCase()}
-          </span>
+          <BusinessLogo
+            logo={data.restaurant.logo}
+            name={business}
+            className="h-11 w-11 shrink-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-[11px] font-bold text-ink-950 shadow-[inset_-3px_-4px_8px_rgba(0,0,0,0.35)]"
+          />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <p className="truncate text-[15px] font-semibold text-white">{business}</p>
