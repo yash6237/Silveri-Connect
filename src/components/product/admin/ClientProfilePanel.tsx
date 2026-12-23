@@ -551,7 +551,7 @@ export function ClientProfilePanel({
             </div>
 
             <div className="mt-3 grid gap-3 lg:grid-cols-2">
-              <div className="rounded-xl border border-white/10 bg-ink-950/40 p-3">
+              <div className="min-w-0 rounded-xl border border-white/10 bg-ink-950/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
                     Recent reviews
@@ -605,7 +605,7 @@ export function ClientProfilePanel({
                 )}
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-ink-950/40 p-3">
+              <div className="min-w-0 rounded-xl border border-white/10 bg-ink-950/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
                     Recent customers
@@ -648,7 +648,7 @@ export function ClientProfilePanel({
             </div>
 
             <div className="mt-3 grid gap-3 lg:grid-cols-2">
-              <div className="rounded-xl border border-white/10 bg-ink-950/40 p-3">
+              <div className="min-w-0 rounded-xl border border-white/10 bg-ink-950/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
                     Digital menu
@@ -700,7 +700,7 @@ export function ClientProfilePanel({
                 )}
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-ink-950/40 p-3">
+              <div className="min-w-0 rounded-xl border border-white/10 bg-ink-950/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
                     Waiting queue

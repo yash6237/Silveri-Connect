@@ -3,15 +3,17 @@
 > New here, or picking this up after a break? Read **[HANDOFF.md](HANDOFF.md)** —
 > one file with the product tour, data model, commands, deploy steps and tests.
 
-Multi-tenant SaaS for Indian small businesses. Three products live on the same
+Multi-tenant SaaS for Indian small businesses. Four products live on the same
 backend and share one business record:
 
 - **QR reviews** (`/review/:slug`) – customers pick a star rating and a draft,
-  1–2★ feedback stays private, 3–5★ copies the draft and opens the Google review page.
-- **QR digital menu** (`/menu/:slug`) – owner-managed sections and items, read-only
-  mobile page for customers.
+  1–2★ feedback stays private. For 3–5★, tapping a review copies it and "Post review" opens Google.
+- **QR digital menu** (`/menu/:slug`) – owner-managed categories and items (Active, Disabled,
+  Out of stock). Customers pick a category; search looks in all of them. No login.
 - **Salon queue** (`/queue/:slug`) – customers verify a mobile number with a one-time code,
-  get a token and a live position; the owner calls next / skip / done from a console.
+  then tap a button to get a token. The owner marks Call, Visited or Not visited.
+- **Digital rewards** (`/reward/:slug`) – customers verify their mobile and send a reward
+  request; points are added only after the owner approves it.
 
 ## Stack
 
@@ -55,10 +57,13 @@ alone with `npm run server`, and query the database with `npm run db`.
 | `/` | public | Marketing site |
 | `/admin` | super admin | All businesses, analytics, review texts, QRs |
 | `/owner/login` | owner | Email + password login |
-| `/owner/:token` | owner | Scoped dashboard (overview, texts, menu, queue) |
+| `/owner/:token` | owner | Dashboard with only the enabled products. A single-product plan opens one read-only page |
+| `/signup?plan=&duration=` | public | Signup with the chosen plan |
+| `/confirm-email?token=` | public | One-time email confirmation (24 hours) |
 | `/review/:slug` | customer | Public review flow |
 | `/menu/:slug` | customer | Public menu (with in-menu search) |
-| `/queue/:slug` | customer | Join queue + live token page |
+| `/queue/:slug` | customer | Mobile OTP, token button, live token, own history |
+| `/reward/:slug` | customer | Mobile OTP, reward request, own history |
 | `/find` | public | Brand + outlet search, sort, recent searches, nearest |
 | `/b/:brandId` | public | A chain's outlet list |
 | `/r/:storeCode`, `/m/:storeCode`, `/q/:storeCode` | customer | Stable per-outlet links |
@@ -129,6 +134,25 @@ The first time the SQLite driver opens an empty database and finds the old
 - Public: `GET /api/public/restaurant/:slug`, `GET /api/public/search`,
   `GET /api/public/sitemap.xml`, `POST /api/events`, `POST /api/feedback`,
   menu `GET`, queue `GET`, `POST /api/public/queue/:slug/otp` + `join`
+
+## 23-Dec client changes
+
+- **Plans:** `GET /api/public/plans` and `GET/PUT /api/admin/plans` hold one price per
+  duration (monthly, quarterly, half-yearly, yearly). A blank price is not shown on the website.
+- **Signup:** the login works only after the email is confirmed and an admin approves.
+  Confirmation is asked only when a mail provider is set and the mail really left.
+- **Owner lists:** `GET /api/owner/queue/users`, `GET /api/owner/reward/users`,
+  `GET /api/owner/scans?product=`, `GET /api/owner/activity?module=&side=client`.
+- **Customer history:** `GET /api/customer/history?businessId=` returns one business only.
+- **Users are view only for owners:** an owner token on `/api/admin/users` writes gets 403.
+
+| New data | Purpose |
+| --- | --- |
+| `cuisine` on the business | Optional, shown on customer pages of restaurants |
+| `active` on a menu category, `outOfStock` on an item | Missing means active and in stock |
+| `monthlyNo`, `scannedAt` on a queue entry | Owner side only. Missing on older tokens |
+| `queuescan/<businessId>/<deviceId>` | Time the guest opened the queue page |
+| `meta.changes` on an activity row | Before and after of every edited field |
 
 ## 13-Dec backend foundation
 
