@@ -67,6 +67,9 @@ function normalize(raw) {
     lastUsedAt: raw.lastUsedAt ? String(raw.lastUsedAt) : "",
     createdAt: String(raw.createdAt || ""),
     revokedAt: raw.revokedAt ? String(raw.revokedAt) : "",
+    // Bumped on revoke/rotate/restore so tokens issued earlier stop working
+    // even if the code is later restored.
+    sessionVersion: Number(raw.sessionVersion) || 0,
   };
 }
 
@@ -131,6 +134,7 @@ export async function rotatePin(id, input) {
     pinHash: hashPin(pin),
     failedAttempts: 0,
     lockedUntil: 0,
+    sessionVersion: (Number(raw.sessionVersion) || 0) + 1,
     ...(input?.expiryDays !== undefined
       ? { expiresAt: input.expiryDays === null ? null : Date.now() + Number(input.expiryDays) * 86400000 }
       : {}),
@@ -140,11 +144,53 @@ export async function rotatePin(id, input) {
 }
 
 export async function revokePin(id) {
-  const raw = await dbGet(`${PREFIX}${cleanId(id)}`);
+  const key = `${PREFIX}${cleanId(id)}`;
+  const raw = await dbGet(key);
   if (!raw) throw Object.assign(new Error("Access code not found."), { status: 404 });
-  const next = { ...raw, revokedAt: new Date().toISOString() };
-  await dbSet(`${PREFIX}${raw.id}`, next);
+  const next = {
+    ...raw,
+    revokedAt: new Date().toISOString(),
+    sessionVersion: (Number(raw.sessionVersion) || 0) + 1,
+  };
+  await dbSet(key, next);
   return publicView(normalize(next));
+}
+
+/** Cancel a revoke: the code works for new logins again. Old sessions stay
+ *  invalid because the session version was bumped when it was revoked. */
+export async function restorePin(id) {
+  const key = `${PREFIX}${cleanId(id)}`;
+  const raw = await dbGet(key);
+  if (!raw) throw Object.assign(new Error("Access code not found."), { status: 404 });
+  const current = normalize(raw);
+  if (!current) throw Object.assign(new Error("Access code not found."), { status: 404 });
+  if (!current.revokedAt) return publicView(current);
+  const next = {
+    ...raw,
+    revokedAt: "",
+    failedAttempts: 0,
+    lockedUntil: 0,
+    sessionVersion: (Number(raw.sessionVersion) || 0) + 1,
+  };
+  await dbSet(key, next);
+  return publicView(normalize(next));
+}
+
+/** Re-check a stored PIN session on every owner API call. */
+export async function checkPinSession(id, businessId, version = 0) {
+  const raw = normalize(await dbGet(`${PREFIX}${cleanId(id)}`));
+  if (!raw) return { error: "This access code no longer exists.", status: 401 };
+  if (raw.businessId !== String(businessId || "")) {
+    return { error: "This access code does not match this business.", status: 401 };
+  }
+  if (raw.revokedAt) return { error: "This access code was revoked.", status: 401 };
+  if (raw.expiresAt && raw.expiresAt <= Date.now()) {
+    return { error: "This access code has expired.", status: 401 };
+  }
+  if ((Number(raw.sessionVersion) || 0) !== (Number(version) || 0)) {
+    return { error: "This access code was changed. Sign in again.", status: 401 };
+  }
+  return { entry: publicView(raw) };
 }
 
 export async function listPins(businessId) {

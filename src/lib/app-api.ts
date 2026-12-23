@@ -1428,6 +1428,14 @@ export async function revokeAccessCode(token: string, id: string): Promise<{ ent
   });
 }
 
+export async function restoreAccessCode(token: string, id: string): Promise<{ entry: AccessCode }> {
+  return api(`/admin/pins/${encodeURIComponent(id)}/restore`, {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: "{}",
+  });
+}
+
 export async function pinLogin(id: string, pin: string): Promise<PinLoginResult> {
   return api("/client/pin-login", {
     method: "POST",

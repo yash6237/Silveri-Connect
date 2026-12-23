@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Copy, KeyRound, Loader2, RefreshCw, ShieldOff } from "lucide-react";
+import { Copy, KeyRound, Loader2, RefreshCw, ShieldOff, Undo2 } from "lucide-react";
 import {
   copyText,
   createAccessCode,
   createSeedCredentials,
   listAccessCodes,
+  restoreAccessCode,
   rotateAccessCode,
   revokeAccessCode,
   type AccessCode,
@@ -30,6 +31,7 @@ export function AccessCodesPanel({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [oneTimePin, setOneTimePin] = useState("");
   const [copied, setCopied] = useState(false);
   const [seedBusy, setSeedBusy] = useState(false);
@@ -72,6 +74,7 @@ export function AccessCodesPanel({
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setError("");
+    setMessage("");
     setCopied(false);
     try {
       const result = await action();
@@ -207,6 +210,9 @@ export function AccessCodesPanel({
       {error ? (
         <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[12px] text-red-300">{error}</p>
       ) : null}
+      {message ? (
+        <p role="status" className="rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3.5 py-2.5 text-[12px] text-emerald-200">{message}</p>
+      ) : null}
 
       <section className="panel overflow-hidden">
         <div className="border-b border-white/10 px-5 py-3">
@@ -232,7 +238,8 @@ export function AccessCodesPanel({
               {codes.map((code) => {
                 const locked = code.lockedUntil > Date.now();
                 const expired = code.expiresAt !== null && code.expiresAt <= Date.now();
-                const state = !code.active ? "Revoked" : locked ? "Locked" : expired ? "Expired" : "Active";
+                const revoked = Boolean(code.revokedAt);
+                const state = revoked ? "Revoked" : expired ? "Expired" : locked ? "Locked" : "Active";
                 return (
                   <tr key={code.id} className="text-silver-300">
                     <td className="px-5 py-2.5 font-mono text-[10.5px] text-white">{code.id}</td>
@@ -250,22 +257,41 @@ export function AccessCodesPanel({
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={busy || !code.active}
-                          onClick={() => void run(() => rotateAccessCode(token, code.id, { expiryDays: days }))}
-                          className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-white/15 px-2 text-[10.5px] font-semibold text-silver-200 transition hover:text-white disabled:opacity-40"
-                        >
-                          <RefreshCw className="h-3 w-3" aria-hidden="true" /> Rotate
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy || !code.active}
-                          onClick={() => void run(() => revokeAccessCode(token, code.id))}
-                          className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-red-400/30 px-2 text-[10.5px] font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-40"
-                        >
-                          <ShieldOff className="h-3 w-3" aria-hidden="true" /> Revoke
-                        </button>
+                        {revoked ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(async () => {
+                                await restoreAccessCode(token, code.id);
+                                setMessage("Revoke cancelled. Staff can sign in with this code again.");
+                                return { entry: null };
+                              })
+                            }
+                            className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-emerald-400/30 px-2 text-[10.5px] font-semibold text-emerald-300 transition hover:bg-emerald-500/10 disabled:opacity-40"
+                          >
+                            <Undo2 className="h-3 w-3" aria-hidden="true" /> Cancel revoke
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void run(() => rotateAccessCode(token, code.id, { expiryDays: days }))}
+                              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-white/15 px-2 text-[10.5px] font-semibold text-silver-200 transition hover:text-white disabled:opacity-40"
+                            >
+                              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Rotate
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || expired}
+                              onClick={() => void run(() => revokeAccessCode(token, code.id))}
+                              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-red-400/30 px-2 text-[10.5px] font-semibold text-red-300 transition hover:bg-red-500/10 disabled:opacity-40"
+                            >
+                              <ShieldOff className="h-3 w-3" aria-hidden="true" /> Revoke
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

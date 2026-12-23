@@ -31,10 +31,12 @@ export function ReviewTextsEditor({ scope, credential, businessId = "", onClose 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
 
   const load = async () => {
     setBusy(true);
     setError("");
+    setLoadError("");
     try {
       const data =
         scope === "admin"
@@ -43,7 +45,7 @@ export function ReviewTextsEditor({ scope, credential, businessId = "", onClose 
       setTexts({ ...EMPTY, ...data.texts });
       setSource(data.poolSource);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load review texts.");
+      setLoadError(err instanceof Error ? err.message : "Could not load review texts.");
     } finally {
       setBusy(false);
     }
@@ -112,6 +114,7 @@ export function ReviewTextsEditor({ scope, credential, businessId = "", onClose 
           : await resetReviewTextsOwner(credential);
       setTexts({ ...EMPTY, ...data.texts });
       setSource(data.poolSource);
+      setLoadError("");
       setMessage(`Fresh set generated (${data.poolSource === "ai" ? "AI" : "starter templates"}).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not regenerate texts.");
@@ -128,14 +131,18 @@ export function ReviewTextsEditor({ scope, credential, businessId = "", onClose 
             Review texts
           </p>
           <p className="mt-0.5 text-[10.5px] text-silver-600">
-            {source === "ai" ? "AI generated" : source === "manual" || source === "owner" ? "Edited by you" : "Starter set"} · saved in the database
+            {source === null
+              ? busy
+                ? "Loading saved texts…"
+                : "Texts could not be loaded"
+              : `${source === "ai" ? "AI generated" : source === "manual" || source === "owner" ? "Edited by you" : "Starter set"} · saved in the database`}
           </p>
         </div>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => void reset()}
-            disabled={saving}
+            disabled={saving || busy || Boolean(loadError)}
             className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/20 hover:text-amber-300 disabled:opacity-50"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" /> Reset to AI
@@ -177,8 +184,22 @@ export function ReviewTextsEditor({ scope, credential, businessId = "", onClose 
       </div>
 
       {busy ? (
-        <div className="mt-3 flex items-center gap-2 text-[11.5px] text-silver-400">
-          <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" /> Loading texts…
+        <div className="mt-3 flex items-center gap-2 text-[11.5px] text-silver-400" role="status">
+          <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" /> Loading saved texts…
+        </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="mt-3 rounded-lg border border-red-500/25 bg-red-500/10 p-3 text-[11px] leading-relaxed text-red-300"
+        >
+          <p>{loadError}</p>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="mt-2 inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-red-400/30 px-2.5 text-[10.5px] font-semibold text-red-200 transition hover:bg-red-500/10"
+          >
+            <RefreshCw className="h-3 w-3" aria-hidden="true" /> Try again
+          </button>
         </div>
       ) : (
         <div className="mt-3 space-y-1.5">
@@ -232,7 +253,7 @@ export function ReviewTextsEditor({ scope, credential, businessId = "", onClose 
       <button
         type="button"
         onClick={() => void save()}
-        disabled={saving || busy}
+        disabled={saving || busy || Boolean(loadError)}
         className="mt-3 inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
       >
         {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Save className="h-3.5 w-3.5" aria-hidden="true" />}

@@ -125,11 +125,37 @@ const rotated = await call(`/api/admin/pins/${pinId}/rotate`, {
 check("PIN rotates and unlocks", rotated.status === 200 && rotated.json?.pin === "5678", JSON.stringify(rotated.json));
 const afterRotate = await call("/api/client/pin-login", { method: "POST", body: { id: pinId, pin: "5678" } });
 check("rotated PIN works", afterRotate.status === 200, JSON.stringify(afterRotate.json));
+const sessionToken = afterRotate.json?.token;
+const beforeRevoke = await call("/api/owner", { token: sessionToken });
+check("PIN session opens the owner console before revoke", beforeRevoke.status === 200, JSON.stringify(beforeRevoke.json).slice(0, 160));
 
 const revoked = await call(`/api/admin/pins/${pinId}/revoke`, { method: "POST", token });
 check("PIN revoked", revoked.status === 200 && revoked.json?.entry?.active === false, JSON.stringify(revoked.json));
 const afterRevoke = await call("/api/client/pin-login", { method: "POST", body: { id: pinId, pin: "5678" } });
 check("revoked PIN rejected", afterRevoke.status === 401, JSON.stringify(afterRevoke.json));
+const oldSessionAfterRevoke = await call("/api/owner", { token: sessionToken });
+check(
+  "existing PIN session is rejected immediately after revoke",
+  oldSessionAfterRevoke.status === 401 && /revoked/i.test(oldSessionAfterRevoke.json?.error || ""),
+  JSON.stringify(oldSessionAfterRevoke.json)
+);
+const oldReviewAfterRevoke = await call("/api/owner/review-texts", { token: sessionToken });
+check("revoked session cannot call module APIs", oldReviewAfterRevoke.status === 401, JSON.stringify(oldReviewAfterRevoke.json));
+
+const anonRestore = await call(`/api/admin/pins/${pinId}/restore`, { method: "POST" });
+check("restore requires an admin session", anonRestore.status === 401, JSON.stringify(anonRestore.json));
+const restored = await call(`/api/admin/pins/${pinId}/restore`, { method: "POST", token });
+check(
+  "revoked PIN can be restored (cancel revoke)",
+  restored.status === 200 && restored.json?.entry?.active === true,
+  JSON.stringify(restored.json)
+);
+const oldSessionAfterRestore = await call("/api/owner", { token: sessionToken });
+check("pre-revoke session stays invalid after restore", oldSessionAfterRestore.status === 401, JSON.stringify(oldSessionAfterRestore.json));
+const afterRestoreLogin = await call("/api/client/pin-login", { method: "POST", body: { id: pinId, pin: "5678" } });
+check("restored PIN can sign in again", afterRestoreLogin.status === 200 && Boolean(afterRestoreLogin.json?.token), JSON.stringify(afterRestoreLogin.json));
+const restoredSession = await call("/api/owner", { token: afterRestoreLogin.json?.token });
+check("new session after restore opens the owner console", restoredSession.status === 200, JSON.stringify(restoredSession.json).slice(0, 160));
 
 const noExpiry = await call("/api/admin/pins", {
   method: "POST",

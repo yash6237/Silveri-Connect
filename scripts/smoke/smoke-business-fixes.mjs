@@ -281,6 +281,40 @@ if (businessId && ownerToken) {
       JSON.stringify({ savedImage, publicImage }).slice(0, 200)
     );
   }
+
+  // Admin review-texts editor: reads the seeded pool and saves edits back.
+  const textsGet = await call(`/api/admin/restaurants/${encodeURIComponent(businessId)}/review-texts`, {
+    token: adminToken,
+  });
+  const seededTexts = textsGet.json?.texts || {};
+  const fiveStar = Array.isArray(seededTexts["5"]) ? seededTexts["5"] : [];
+  check(
+    "admin review texts load populated saved pools",
+    textsGet.status === 200 && fiveStar.length > 0 && typeof textsGet.json?.poolSource === "string",
+    JSON.stringify(textsGet.json).slice(0, 200)
+  );
+  const customText = "Smoke-edited review text for the admin editor";
+  const savedTexts = {
+    ...seededTexts,
+    "5": [customText, ...fiveStar.slice(0, 1)],
+  };
+  const textsPut = await call(`/api/admin/restaurants/${encodeURIComponent(businessId)}/review-texts`, {
+    method: "PUT",
+    token: adminToken,
+    body: { texts: savedTexts },
+  });
+  const textsReread = await call(`/api/admin/restaurants/${encodeURIComponent(businessId)}/review-texts`, {
+    token: adminToken,
+  });
+  check(
+    "admin review texts save and read back after reload",
+    textsPut.status === 200 &&
+      textsPut.json?.poolSource === "manual" &&
+      textsPut.json?.texts?.["5"]?.[0] === customText &&
+      textsReread.status === 200 &&
+      textsReread.json?.texts?.["5"]?.[0] === customText,
+    JSON.stringify({ put: textsPut.json?.poolSource, reread: textsReread.json?.texts?.["5"]?.[0] }).slice(0, 200)
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -303,6 +337,9 @@ check(
     adminSrc.includes('"No expiry"') &&
     adminSrc.includes('"No amount"')
 );
+const reviewModalSrc = read("src/components/product/admin/ReviewTextsModal.tsx");
+const reviewEditorSrc = read("src/components/product/admin/ReviewTextsEditor.tsx");
+const accessCodesSrc = read("src/components/product/admin/AccessCodesPanel.tsx");
 check(
   "module pages scope QR tabs, links and review actions",
   adminSrc.includes("const inScope = (module: ModuleScope)") &&
@@ -310,7 +347,25 @@ check(
     adminSrc.includes('modules.menu && inScope("menu")') &&
     adminSrc.includes('modules.queue && inScope("queue")') &&
     adminSrc.includes("purposeQrs.map") &&
-    adminSrc.includes("textsFor === rest.id && (!businessScope || businessScope === \"review\")")
+    adminSrc.includes("<ReviewTextsModal") &&
+    adminSrc.includes('aria-haspopup="dialog"') &&
+    !adminSrc.includes("<ReviewTextsEditor")
+);
+check(
+  "edit review texts opens a visible modal editor with loading/error states",
+  reviewModalSrc.includes('role="dialog"') &&
+    reviewModalSrc.includes('aria-modal="true"') &&
+    reviewModalSrc.includes("ReviewTextsEditor") &&
+    reviewModalSrc.includes('event.key === "Escape"') &&
+    reviewEditorSrc.includes("Loading saved texts") &&
+    reviewEditorSrc.includes("loadError") &&
+    reviewEditorSrc.includes("Try again")
+);
+check(
+  "access codes panel offers cancel revoke for revoked codes",
+  accessCodesSrc.includes("restoreAccessCode") &&
+    accessCodesSrc.includes("Cancel revoke") &&
+    accessCodesSrc.includes("Undo2")
 );
 check(
   "store details form lives in All Business only (not module tabs)",

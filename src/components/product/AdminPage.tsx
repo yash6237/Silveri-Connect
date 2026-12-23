@@ -86,7 +86,7 @@ import { DashboardBoxes } from "./admin/DashboardBoxes";
 import { LiveSubscriptions } from "./admin/LiveSubscriptions";
 import { LinkedBusinessEditor } from "./admin/LinkedBusinessEditor";
 import { RenewalMailModal } from "./admin/RenewalMailModal";
-import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
+import { ReviewTextsModal } from "./admin/ReviewTextsModal";
 import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 import { UsersPanel } from "./admin/UsersPanel";
 import { SignupsPanel } from "./admin/SignupsPanel";
@@ -2920,10 +2920,11 @@ function AdminConsole() {
                                   <>
                                     <button
                                       type="button"
-                                      onClick={() => setTextsFor((current) => (current === rest.id ? "" : rest.id))}
+                                      aria-haspopup="dialog"
+                                      onClick={() => setTextsFor(rest.id)}
                                       className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:bg-white/[0.05]"
                                     >
-                                      {textsFor === rest.id ? "Hide texts" : "Edit review texts"}
+                                      Edit review texts
                                     </button>
                                     <button
                                       type="button"
@@ -3059,12 +3060,6 @@ function AdminConsole() {
                                   )
                                 }
                               />
-                            </div>
-                          ) : null}
-
-                          {textsFor === rest.id && (!businessScope || businessScope === "review") ? (
-                            <div className="mt-3">
-                              <ReviewTextsEditor scope="admin" credential={token} businessId={rest.id} />
                             </div>
                           ) : null}
                         </div>
@@ -4116,6 +4111,19 @@ function AdminConsole() {
           onToast={toast}
         />
       ) : null}
+
+      {textsFor
+        ? (() => {
+            const business = restaurants.find((item) => item.id === textsFor);
+            return business ? (
+              <ReviewTextsModal
+                token={token}
+                business={business}
+                onClose={() => setTextsFor("")}
+              />
+            ) : null;
+          })()
+        : null}
 
       {notice ? (
         <div className="fixed bottom-4 left-1/2 z-[60] -translate-x-1/2 rounded-xl border border-white/15 bg-ink-900 px-3.5 py-2 text-[11.5px] text-white shadow-xl">

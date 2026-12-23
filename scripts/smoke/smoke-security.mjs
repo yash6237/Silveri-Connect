@@ -76,6 +76,12 @@ const rotate = await call(`/api/admin/pins/${pinId}/rotate`, { method: "PUT", to
 check("PIN rotation works", rotate.status === 200, JSON.stringify(rotate.json));
 const revoke = await call(`/api/admin/pins/${pinId}/revoke`, { method: "POST", token: adminToken });
 check("PIN revocation works", revoke.status === 200, JSON.stringify(revoke.json));
+const restore = await call(`/api/admin/pins/${pinId}/restore`, { method: "POST", token: adminToken });
+check(
+  "PIN restore works",
+  restore.status === 200 && restore.json?.entry?.active === true,
+  JSON.stringify(restore.json)
+);
 
 const customPatch = await call(`/api/admin/restaurants/${encodeURIComponent(businessId)}`, {
   method: "PATCH",
@@ -110,6 +116,7 @@ const activity = await call("/api/admin/activity?limit=100", { token: adminToken
 const types = new Set((activity.json?.activity || []).map((row) => row.type));
 check("PIN rotation is audited", types.has("pin_rotated"));
 check("PIN revocation is audited", types.has("pin_revoked"));
+check("PIN restore is audited", types.has("pin_restored"));
 check("custom plan change is audited", types.has("custom_plan_changed"));
 check("plan catalogue change is audited", types.has("plans_updated"));
 

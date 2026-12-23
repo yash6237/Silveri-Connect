@@ -27,7 +27,7 @@ import {
 } from "./events.js";
 import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, readPlanDoc, savePlans } from "./plans.js";
-import { createPin, rotatePin, revokePin, listPins, checkPin } from "./pins.js";
+import { createPin, rotatePin, revokePin, restorePin, listPins, checkPin, checkPinSession } from "./pins.js";
 import { TEST_LOGINS, TEST_OWNER_PASSWORD, TEST_CUSTOMER_PHONE, testLoginById } from "./test-logins.js";
 import { buildSitemap } from "./sitemap.js";
 import {
@@ -721,12 +721,27 @@ function pinActivityAllowed(type, scope) {
  * console. `/login` itself is exempt so the owner can read the message.
  */
 app.use("/api/owner", async (req, res, next) => {
-  if (
+  const publicAuthPath =
     req.path === "/login" ||
     req.path === "/renew-request" ||
     req.path === "/forgot" ||
-    req.path === "/reset"
-  ) {
+    req.path === "/reset";
+  // Staff PIN sessions are re-validated against the stored code on every
+  // request: revoking (or expiring/rotating) it cuts off existing sessions.
+  const payload = ownerPayload(req);
+  const isPinSession = payload?.role === "client" && payload.sessionKind === "pin";
+  if (isPinSession) {
+    const pinCheck = await checkPinSession(payload.pinId, payload.biz, payload.pinVersion);
+    if (pinCheck.error) {
+      res.status(pinCheck.status || 401).json({ error: pinCheck.error });
+      return;
+    }
+  }
+  if (publicAuthPath) {
+    if (isPinSession) {
+      res.status(403).json({ error: "This access code cannot manage account settings." });
+      return;
+    }
     next();
     return;
   }
@@ -2759,6 +2774,23 @@ app.post("/api/admin/pins/:id/revoke", requireAdmin, async (req, res) => {
   }
 });
 
+app.post("/api/admin/pins/:id/restore", requireAdmin, async (req, res) => {
+  try {
+    const entry = await restorePin(req.params.id);
+    await logActivity({
+      type: "pin_restored",
+      businessId: entry?.businessId,
+      actorId: "admin",
+      actorRole: "admin",
+      message: "Staff login code restored",
+      meta: { pinId: entry?.id, scope: entry?.scope },
+    });
+    res.json({ entry });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || "Could not restore access code." });
+  }
+});
+
 /* Admin-only test credentials. Fresh random values are generated every time:
  * there is no fixed public password, and the response is the only place the
  * plaintext is ever visible. Never shown on public or client pages. */
@@ -2905,6 +2937,7 @@ app.post("/api/client/pin-login", rateLimit, pinRateLimit, async (req, res) => {
     role: "client",
     sessionKind: "pin",
     pinId: entry.id,
+    pinVersion: Number(entry.sessionVersion) || 0,
     biz: business.id,
     scopeProducts: products,
     scope: entry.scope,
