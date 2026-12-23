@@ -188,7 +188,12 @@ export function normalizeBusiness(raw, pool = null) {
     subscription: {
       plan,
       planId,
-      planLabel: cleanText(doc.subscription?.planLabel, 40),
+      planLabel: cleanText(doc.subscription?.planLabel, 64),
+      // Duration and list price at the time of sale; later catalogue edits never change them.
+      ...(["monthly", "quarterly", "halfYearly", "yearly"].includes(doc.subscription?.duration)
+        ? { duration: doc.subscription.duration }
+        : {}),
+      ...(Number(doc.subscription?.listPrice) > 0 ? { listPrice: Number(doc.subscription.listPrice) } : {}),
       amount: Number.isFinite(amount) && amount >= 0 ? Math.round(amount) : 0,
       startDate,
       endDate,
@@ -197,7 +202,7 @@ export function normalizeBusiness(raw, pool = null) {
       daysLeft,
       // Plan family (starter/growth/scale/free/custom), normalised by the
       // migration and by admin plan edits. Old docs simply have no tier.
-      tier: ["starter", "growth", "scale", "free", "custom"].includes(doc.subscription?.tier)
+      tier: ["single", "starter", "growth", "scale", "free", "custom"].includes(doc.subscription?.tier)
         ? doc.subscription.tier
         : "",
       status: subStatus,

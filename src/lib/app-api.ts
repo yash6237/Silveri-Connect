@@ -521,6 +521,7 @@ export type AdminApproval = {
   requestedBy: { id: string; email: string; name: string } | null;
   createdAt: string;
   resolvedAt: string | null;
+  summary?: { title: string; business: string; changes: ActivityChange[] } | null;
 };
 
 export async function listAdminAccounts(token: string): Promise<AdminAccount[]> {
@@ -859,7 +860,18 @@ export type VisitorUser = {
   known: boolean;
   manual?: boolean;
   manualId?: string;
+  queueCount?: number;
+  rewardCount?: number;
   timeline?: VisitorTimelineItem[];
+};
+
+export type CustomerHistoryRow = {
+  at: string;
+  businessId: string;
+  businessName: string;
+  product: string;
+  action: string;
+  result: string;
 };
 
 export type VisitorSummary = {
@@ -933,6 +945,7 @@ export type AdminReviewRow = {
   posted: boolean;
   scanned: boolean;
   scans: number;
+  posts?: number;
   customerName: string;
   customerPhone: string;
   deviceId: string;
@@ -1094,9 +1107,9 @@ export async function getAdminUser(
   token: string,
   id: string,
   businessId?: string
-): Promise<{ user: VisitorUser; business: Restaurant | null; retentionDays: number }> {
+): Promise<{ user: VisitorUser; history?: CustomerHistoryRow[]; business: Restaurant | null; retentionDays: number }> {
   const query = businessId ? `?businessId=${encodeURIComponent(businessId)}` : "";
-  return api<{ user: VisitorUser; business: Restaurant | null; retentionDays: number }>(
+  return api<{ user: VisitorUser; history?: CustomerHistoryRow[]; business: Restaurant | null; retentionDays: number }>(
     `/admin/users/${encodeURIComponent(id)}${query}`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
@@ -1626,6 +1639,9 @@ export type SignupRequest = {
   businessId: string;
   /** Set when an admin has opened the approvals list; clears the red badge. */
   seenAt?: string;
+  emailRequired?: boolean;
+  emailConfirmedAt?: string;
+  emailError?: string;
 };
 
 export type MailDraft = { subject: string; body: string; link?: string };
@@ -1641,13 +1657,27 @@ export async function submitSignup(input: {
   message?: string;
   selectedPlan?: string;
   selectedProduct?: string;
-}): Promise<{ request: SignupRequest; adminMail: MailDraft; expiresIn: string }> {
+}): Promise<{
+  request: SignupRequest;
+  adminMail: MailDraft;
+  expiresIn: string;
+  emailSent?: boolean;
+  emailConfigured?: boolean;
+}> {
   return api("/signup", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function confirmSignupEmail(token: string): Promise<{ ok: boolean; approved: boolean }> {
+  return api("/signup/confirm", { method: "POST", body: JSON.stringify({ token }) });
+}
+
+export async function resendSignupEmail(email: string): Promise<{ message: string }> {
+  return api("/signup/resend", { method: "POST", body: JSON.stringify({ email }) });
 }
 
 export async function listSignups(
   token: string
-): Promise<{ signups: SignupRequest[] }> {
+): Promise<{ signups: SignupRequest[]; mailConfigured?: boolean }> {
   return api("/admin/signups", { headers: { Authorization: `Bearer ${token}` } });
 }
 

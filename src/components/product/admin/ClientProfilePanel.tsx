@@ -23,7 +23,6 @@ import {
 } from "../../../lib/app-api";
 import { compressImage } from "../../../lib/image";
 import { BusinessLogo } from "../BusinessLogo";
-import { QrBundle } from "../QrBundle";
 
 const PLAN_LABEL: Record<string, string> = {
   "1m": "1 month",
@@ -451,15 +450,6 @@ export function ClientProfilePanel({
                 </dd>
                 <dd className="text-[10.5px] text-silver-500">
                   {subscription?.endDate ? `ends ${subscription.endDate}` : "—"}
-                </dd>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
-                <dt className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">QR codes</dt>
-                <dd className="mt-0.5 text-[12px] font-semibold text-white">
-                  {business.qrs?.length ?? 0}
-                </dd>
-                <dd className="text-[10.5px] text-silver-500">
-                  {business.stats?.scans ?? 0} scans
                 </dd>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
@@ -958,15 +948,6 @@ export function ClientProfilePanel({
             </form>
           </section>
 
-          <section className="panel p-4">
-            <h2 className="font-display text-[15px] font-semibold text-white">All QR cards</h2>
-            <p className="text-[10.5px] text-silver-500">
-              Every review, menu and queue code for this client. Download PNG, copy or share the link.
-            </p>
-            <div className="mt-3">
-              <QrBundle business={business} />
-            </div>
-          </section>
         </>
       ) : null}
     </div>

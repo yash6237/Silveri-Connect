@@ -24,6 +24,7 @@ import {
   type AdminTestLogin,
   type RolePreview,
 } from "../../lib/app-api";
+import { ResendEmail } from "./ConfirmEmailPage";
 import { ProductShell } from "./ProductShell";
 
 const ADMIN_TOKEN_KEY = "silveri_admin_token";
@@ -355,6 +356,7 @@ export function LoginPage() {
                 <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
                   {error}
                 </p>
+                {error.toLowerCase().includes("confirm your email") ? <ResendEmail email={email.trim()} /> : null}
                 {expired ? (
                   <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] px-3 py-2.5">
                     <p className="text-[11.5px] leading-relaxed text-amber-100">

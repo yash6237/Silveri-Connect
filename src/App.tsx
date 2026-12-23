@@ -19,6 +19,7 @@ const INTERNAL_ROUTE_NAMES = new Set([
   "thanks",
   "signup",
   "forgot-password",
+  "confirm-email",
   "reset-password",
 ]);
 
@@ -73,6 +74,9 @@ const ScaleContactPage = lazy(() =>
 );
 const SignupPage = lazy(() =>
   import("./components/product/SignupPage").then((module) => ({ default: module.SignupPage }))
+);
+const ConfirmEmailPage = lazy(() =>
+  import("./components/product/ConfirmEmailPage").then((module) => ({ default: module.ConfirmEmailPage }))
 );
 const ForgotPasswordPage = lazy(() =>
   import("./components/product/PasswordPages").then((module) => ({
@@ -190,6 +194,8 @@ export default function App() {
     page = <ScaleContactPage />;
   } else if (route.name === "signup") {
     page = <SignupPage />;
+  } else if (route.name === "confirm-email") {
+    page = <ConfirmEmailPage />;
   } else if (route.name === "forgot-password") {
     page = <ForgotPasswordPage />;
   } else if (route.name === "reset-password") {

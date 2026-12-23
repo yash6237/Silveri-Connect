@@ -3,15 +3,14 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
-  ClipboardCopy,
   Loader2,
   Mail,
-  ShieldCheck,
   UserRound,
   X,
 } from "lucide-react";
-import { submitSignup, type MailDraft, type SignupRequest } from "../../lib/app-api";
+import { submitSignup, type SignupRequest } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
+import { ResendEmail } from "./ConfirmEmailPage";
 
 const TYPES = [
   { value: "restaurant", label: "Restaurant / Cafe" },
@@ -19,7 +18,7 @@ const TYPES = [
   { value: "shop", label: "Shop / Store" },
 ] as const;
 
-type Done = { request: SignupRequest; adminMail: MailDraft; expiresIn: string };
+type Done = { request: SignupRequest; emailSent?: boolean };
 
 const PRODUCT_OPTIONS = [
   { value: "", label: "Select a plan/product" },
@@ -72,7 +71,6 @@ export function SignupPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<Done | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const selectedPlan = useMemo(() => {
     if (form.selectedProduct === "all") return initial.plan === "scale" ? "scale" : "growth";
@@ -118,18 +116,6 @@ export function SignupPage() {
       setError(err instanceof Error ? err.message : "Could not submit signup.");
     } finally {
       setBusy(false);
-    }
-  };
-
-  const copyMail = async () => {
-    if (!done) return;
-    const text = `To: admin@silvericonnect.com\nSubject: ${done.adminMail.subject}\n\n${done.adminMail.body}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      /* clipboard may be blocked; the draft is visible on screen anyway */
     }
   };
 
@@ -368,30 +354,20 @@ export function SignupPage() {
             </div>
 
             <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5 text-[12px] leading-relaxed text-amber-100">
-              Admin approval is pending. The approval link stays valid for{" "}
-              <strong>{done.expiresIn}</strong>. After approval, use the email link/password setup
-              to sign in. Your dashboard will show only the products you selected.
+              {done.emailSent ? (
+                <>
+                  We sent a confirmation link to <strong>{done.request.email}</strong>. Open it within 24
+                  hours. You can sign in after your email is confirmed and our team approves your account.
+                </>
+              ) : (
+                <>
+                  Your request is waiting for approval. You can sign in with your email and password once our
+                  team approves it.
+                </>
+              )}
             </p>
 
-            <div className="mt-3 rounded-xl border border-white/10 bg-ink-950/60 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                  Mail for admin
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void copyMail()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[10.5px] font-semibold text-silver-300 transition hover:text-white"
-                >
-                  <ClipboardCopy className="h-3 w-3" aria-hidden="true" />
-                  {copied ? "Copied" : "Copy"}
-                </button>
-              </div>
-              <p className="mt-1.5 text-[11.5px] font-semibold text-white">{done.adminMail.subject}</p>
-              <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10.5px] leading-relaxed text-silver-400">
-                {done.adminMail.body}
-              </pre>
-            </div>
+            {done.emailSent ? <ResendEmail email={done.request.email} /> : null}
 
             <div className="mt-4 flex flex-wrap gap-2">
               <a
@@ -408,12 +384,6 @@ export function SignupPage() {
                 Close
               </button>
             </div>
-
-            <p className="mt-3 flex items-start gap-1.5 text-[10.5px] leading-relaxed text-silver-600">
-              <ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-              No mail provider is connected yet, so the admin draft is shown here to copy. Automatic
-              mail switches on when a provider key is added.
-            </p>
           </div>
         </div>
       ) : null}

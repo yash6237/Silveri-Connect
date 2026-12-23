@@ -175,8 +175,17 @@ export function planCatalogueChanges(before, after) {
     }
     for (const change of diff(previous, plan, [
       ["name", (row) => row.label],
-      ["price", (row) => Number(row.price) || 0],
-      ["months", (row) => row.months],
+      ["description", (row) => row.description],
+      ["points", (row) => row.points || []],
+      ...[
+        ["monthly price", "monthly"],
+        ["quarterly price", "quarterly"],
+        ["half-yearly price", "halfYearly"],
+        ["yearly price", "yearly"],
+      ].map(([name, key]) => [name, (row) => row.prices?.[key] ?? "", (value) => (value ? `₹${value}` : "Not offered")]),
+      // Older plans with other lengths (for example 2 months) have no duration price.
+      ["price", (row) => (Object.values(row.prices || {}).some(Boolean) ? "" : Number(row.price) || 0)],
+      ["months", (row) => (Object.values(row.prices || {}).some(Boolean) ? "" : row.months)],
       ["active", (row) => row.active !== false],
       ["products", (row) => row.features || []],
     ])) {

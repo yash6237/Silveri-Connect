@@ -6,6 +6,7 @@ export type AppRoute =
   | { name: "login" }
   | { name: "scale-contact" }
   | { name: "signup" }
+  | { name: "confirm-email" }
   | { name: "forgot-password" }
   | { name: "reset-password" }
   | { name: "owner"; token: string }
@@ -128,6 +129,7 @@ export function parseRoute(pathname: string, hash = ""): AppRoute {
   if (first === "contact" && second === "scale") return { name: "scale-contact" };
   if (first === "signup") return { name: "signup" };
   if (first === "owner" && second === "login") return { name: "owner-login" };
+  if (first === "confirm-email") return { name: "confirm-email" };
   if (first === "owner" && second === "forgot") return { name: "forgot-password" };
   if (first === "owner" && second === "reset") return { name: "reset-password" };
   if (first === "owner" && second) return { name: "owner", token: second };

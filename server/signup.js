@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { hashPassword } from "./business.js";
 import { dbDel, dbGet, dbList, dbSet } from "./store.js";
 
@@ -140,6 +140,10 @@ function normalizeEntry(raw) {
     token: String(raw.token || ""),
     businessId: String(raw.businessId || ""),
     seenAt: raw.seenAt ? String(raw.seenAt) : "",
+    // Requests made before email confirmation existed never ask for it.
+    emailRequired: raw.emailRequired === true,
+    emailConfirmedAt: raw.emailConfirmedAt ? String(raw.emailConfirmedAt) : "",
+    emailError: raw.emailError ? String(raw.emailError).slice(0, 200) : "",
   };
 }
 
@@ -413,4 +417,67 @@ export function passwordResetMail(entry, baseUrl = "https://silveri-connect.netl
     ].join("\n"),
     link,
   };
+}
+
+/* ----------------------------- Email confirmation ---------------------------- */
+
+const CONFIRM_PREFIX = "signupconfirm/";
+const CONFIRM_TTL_MS = 24 * 60 * 60 * 1000;
+const CONFIRM_RESEND_MS = 60 * 1000;
+
+const hashToken = (token) => createHash("sha256").update(String(token || "")).digest("hex");
+
+/**
+ * Send a one-time confirmation link. `send` returns `{ sent, error }`. Only a
+ * mail that really left makes confirmation mandatory, so a broken mail provider
+ * can never lock an owner out. Only the token's hash is stored.
+ */
+export async function sendSignupConfirmation(id, send, baseUrl = "https://silveri-connect.netlify.app") {
+  const key = `signup/${id}`;
+  const raw = await dbGet(key);
+  if (!raw || raw.emailConfirmedAt) return { sent: false };
+  if (nowMs() - (Number(raw.emailSentAt) || 0) < CONFIRM_RESEND_MS) {
+    return { sent: false, error: "Please wait a minute before asking for another email." };
+  }
+  const token = makeToken();
+  const link = `${baseUrl.replace(/\/$/, "")}/confirm-email?token=${encodeURIComponent(token)}`;
+  const result = await send({
+    to: cleanEmail(raw.email),
+    subject: "Confirm your email for Silveri Connect",
+    body: [
+      `Hi ${cleanText(raw.ownerName, 80) || "there"},`,
+      "",
+      `Please confirm this email for ${cleanText(raw.businessName, 120)}. The link works once and expires in 24 hours.`,
+      "",
+      link,
+      "",
+      "After that, our team approves your account and you can sign in.",
+      "If you did not sign up, ignore this email.",
+    ].join("\n"),
+  }).catch(() => ({ sent: false, error: "Mail delivery failed." }));
+  if (!result?.sent) {
+    await dbSet(key, { ...raw, emailError: result?.error || "Mail delivery failed." });
+    return { sent: false, error: "We could not send the email right now." };
+  }
+  if (raw.emailTokenHash) await dbDel(`${CONFIRM_PREFIX}${raw.emailTokenHash}`);
+  const emailTokenHash = hashToken(token);
+  await dbSet(`${CONFIRM_PREFIX}${emailTokenHash}`, { id, expiresAt: nowMs() + CONFIRM_TTL_MS });
+  await dbSet(key, { ...raw, emailRequired: true, emailTokenHash, emailSentAt: nowMs(), emailError: "" });
+  return { sent: true };
+}
+
+export async function confirmSignupEmail(token) {
+  const hash = hashToken(token);
+  const record = token ? await dbGet(`${CONFIRM_PREFIX}${hash}`) : null;
+  const raw = record ? await dbGet(`signup/${record.id}`) : null;
+  if (!raw || raw.emailTokenHash !== hash) {
+    throw Object.assign(new Error("This link is not valid or was already used."), { status: 400 });
+  }
+  await dbDel(`${CONFIRM_PREFIX}${hash}`);
+  if (Number(record.expiresAt) < nowMs()) {
+    throw Object.assign(new Error("This link has expired. Ask for a new email."), { status: 410 });
+  }
+  const next = { ...raw, emailConfirmedAt: new Date().toISOString(), emailTokenHash: "" };
+  await dbSet(`signup/${record.id}`, next);
+  return normalizeEntry(next);
 }

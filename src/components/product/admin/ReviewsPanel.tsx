@@ -60,6 +60,7 @@ function formatWhen(iso: string): string {
   return date.toLocaleString(undefined, {
     day: "2-digit",
     month: "short",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -612,7 +613,7 @@ function ReviewDetail({
           <div className="rounded-lg border border-white/10 bg-ink-950/60 p-2.5">
             <p className="text-[9.5px] uppercase tracking-[0.12em] text-silver-600">Funnel</p>
             <p className="mt-0.5 text-silver-200">
-              {row.scanned ? `Scanned (${row.scans}×)` : "No scan on record"}
+              Scans {row.scans} · Posted {row.posts ?? (row.posted ? 1 : 0)}
             </p>
             <p className={row.posted ? "text-emerald-300" : "text-silver-500"}>
               {row.posted ? "Posted to Google" : "Not posted"}

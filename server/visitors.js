@@ -87,11 +87,14 @@ export function platformOf(userAgent) {
 }
 
 /**
- * Queue entries for the last `days` days, indexed by device id so a queue
- * guest's name and phone can be attached to their QR activity.
+ * Queue entries for the last `days` days, indexed by business and device id
+ * so a queue guest's name and phone can be attached to their QR activity there. The
+ * same device at another business may be another person, so it is never joined.
  */
 export async function readQueueCustomers(businessIds, days = QUEUE_LINK_DAYS) {
   const byDevice = new Map();
+  // Every entry read, for per-person queue counts (guests without a device too).
+  byDevice.entries = [];
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
   // Queue linking is a bonus: a hard global budget keeps the users page snappy
   // even when several outlets have been busy for weeks.
@@ -117,13 +120,14 @@ export async function readQueueCustomers(businessIds, days = QUEUE_LINK_DAYS) {
       budget -= 1;
       // eslint-disable-next-line no-await-in-loop
       const entry = await dbGet(row.key);
+      if (entry) byDevice.entries.push({ ...entry, businessId });
       const device = String(entry?.deviceId || "").trim();
       if (!entry || !device) continue;
-      const existing = byDevice.get(device);
+      const existing = byDevice.get(`${businessId}|${device}`);
       const stamp = Number(entry.joinedAtMs) || Date.parse(entry.joinedAt) || 0;
       const existingStamp = Number(existing?.joinedAtMs) || Date.parse(existing?.joinedAt) || 0;
       if (!existing || stamp > existingStamp) {
-        byDevice.set(device, { ...entry, businessId });
+        byDevice.set(`${businessId}|${device}`, { ...entry, businessId });
       }
     }
   }
@@ -226,7 +230,7 @@ export function buildVisitorProfiles(
   const rows = [];
   for (const visitor of profiles.values()) {
     const business = businessById.get(visitor.businessId) || {};
-    const queue = visitor.deviceId ? queueByDevice?.get(visitor.deviceId) : null;
+    const queue = visitor.deviceId ? queueByDevice?.get(`${visitor.businessId}|${visitor.deviceId}`) : null;
     const name = String(queue?.name || "").trim();
     const phone = String(queue?.phone || "").trim();
     rows.push({

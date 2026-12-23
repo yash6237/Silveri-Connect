@@ -1,5 +1,6 @@
 import { connectLambda } from "@netlify/blobs";
 import { expireSubscriptions } from "../../server/expiry.js";
+import { sendExpiryReminders } from "../../server/reminders.js";
 
 /**
  * Daily scheduled job: mark expired subscriptions in storage + activity log.
@@ -28,6 +29,7 @@ export const handler = async (event) => {
   try {
     connectLambda(event);
     const result = await expireSubscriptions({ actorId: "cron" });
+    result.reminders = await sendExpiryReminders({ actorId: "cron" });
     return {
       statusCode: 200,
       headers: { "Content-Type": "application/json; charset=utf-8" },

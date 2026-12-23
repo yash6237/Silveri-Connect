@@ -74,6 +74,7 @@ export function SignupsPanel({ token }: { token: string }) {
   const [status, setStatus] = useState<"all" | SignupStatus>("all");
   const [query, setQuery] = useState("");
   const [acting, setActing] = useState("");
+  const [mailConfigured, setMailConfigured] = useState(true);
   const [mail, setMail] = useState<{ id: string; draft: MailDraft } | null>(null);
   const [copied, setCopied] = useState("");
   const { confirm } = useConfirm();
@@ -91,6 +92,7 @@ export function SignupsPanel({ token }: { token: string }) {
       try {
         const data = await listSignups(token);
         setRows(data.signups);
+        setMailConfigured(data.mailConfigured !== false);
         // Opening this screen counts as reviewing the pending requests.
         try {
           await markSignupsSeen(token);
@@ -288,6 +290,12 @@ export function SignupsPanel({ token }: { token: string }) {
         24 hours after signup; after that a request expires and the applicant must sign up again.
       </p>
 
+      {!mailConfigured ? (
+        <p role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-200">
+          Email is not set up, so no confirmation email is sent. New owners can sign in after your approval alone.
+        </p>
+      ) : null}
+
       {error ? (
         <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
           {error}
@@ -357,6 +365,13 @@ export function SignupsPanel({ token }: { token: string }) {
                   <td className="px-2 py-2">
                     <p className="text-silver-200">{row.email}</p>
                     <p className="text-[10px] text-silver-500">{row.phone || "—"}</p>
+                    {row.emailConfirmedAt ? (
+                      <p className="text-[10px] text-emerald-300">Email confirmed</p>
+                    ) : row.emailRequired ? (
+                      <p className="text-[10px] text-amber-300">Email not confirmed yet</p>
+                    ) : row.emailError ? (
+                      <p className="text-[10px] text-rose-300">Confirmation email failed</p>
+                    ) : null}
                   </td>
                   <td className="px-2 py-2 text-[10.5px] text-silver-400">
                     <p>{formatWhen(row.createdAt)}</p>

@@ -81,6 +81,7 @@ import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 import { UsersPanel } from "./admin/UsersPanel";
 import { SignupsPanel } from "./admin/SignupsPanel";
 import { ReviewsPanel } from "./admin/ReviewsPanel";
+import { ActivityChanges } from "./ActivityChanges";
 import { AdminRewardsPanel } from "./admin/AdminRewardsPanel";
 import { BusinessLinks } from "./admin/BusinessLinks";
 import { ModuleActivityPanel } from "./admin/ModuleActivityPanel";
@@ -122,14 +123,6 @@ const NO_BUSINESS_FILTERS: BusinessFilters = {
   plan: "all",
   sort: "newest",
 };
-
-function safeApprovalBody(body: Record<string, unknown> | undefined): string {
-  return JSON.stringify(
-    body || {},
-    (key, value) => (/password/i.test(key) ? "[hidden]" : value),
-    2
-  );
-}
 
 type AdminView =
   | "dashboard"
@@ -230,7 +223,7 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
     subtitle: "Website enquiries and the products each visitor asked for.",
   },
   reviews: {
-    title: "Reviews",
+    title: "User Reviews",
     subtitle: "Ratings, review text and Google posting across businesses.",
   },
   "reviews-categories": {
@@ -1462,10 +1455,10 @@ function AdminConsole() {
       items: [
         {
           id: "reviews",
-          label: "Reviews",
+          label: "User Reviews",
           icon: MessageSquare,
           children: [
-            { id: "reviews", label: "Reviews" },
+            { id: "reviews", label: "User Reviews" },
             { id: "reviews-categories", label: "Categories" },
           ],
         },
@@ -1759,7 +1752,10 @@ function AdminConsole() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-[12.5px] font-semibold text-white">
-                        {approval.method} {approval.path}
+                        {approval.summary?.title || "Change in the admin console"}
+                        {approval.summary?.business ? (
+                          <span className="font-normal text-silver-300"> · {approval.summary.business}</span>
+                        ) : null}
                       </p>
                       <p className="mt-0.5 text-[11px] text-silver-500">
                         {approval.requestedBy?.name || "Admin"} · {new Date(approval.createdAt).toLocaleString()} ·{" "}
@@ -1801,10 +1797,10 @@ function AdminConsole() {
                       </div>
                     ) : null}
                   </div>
-                  {Object.keys(approval.body || {}).length ? (
-                    <pre className="mt-2 max-h-28 overflow-auto rounded-lg bg-black/30 p-2 text-[10.5px] text-silver-400">
-                      {safeApprovalBody(approval.body)}
-                    </pre>
+                  {approval.summary?.changes.length ? (
+                    <div className="mt-2 text-[11.5px]">
+                      <ActivityChanges changes={approval.summary.changes} />
+                    </div>
                   ) : null}
                 </li>
               ))}

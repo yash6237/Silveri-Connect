@@ -26,7 +26,8 @@ import {
   summarize,
 } from "./events.js";
 import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
-import { ensurePlans, findPlan, listPlans, readPlanDoc, savePlans } from "./plans.js";
+import { MAX_PLANS, PLAN_DURATIONS, ensurePlans, findPlan, listPlans, planDuration, readPlanDoc, savePlans } from "./plans.js";
+import { listReminders, markReminderSent, sendExpiryReminders } from "./reminders.js";
 import { createPin, extendPin, rotatePin, revokePin, restorePin, listPins, checkPin, checkPinSession } from "./pins.js";
 import { TEST_LOGINS, TEST_OWNER_PASSWORD, TEST_CUSTOMER_PHONE, testLoginById } from "./test-logins.js";
 import { buildSitemap } from "./sitemap.js";
@@ -74,8 +75,10 @@ import {
   signupApprovalMail,
   signupExpiryLabel,
   signupSelection,
+  confirmSignupEmail,
+  sendSignupConfirmation,
 } from "./signup.js";
-import { readPlatformSettings, savePlatformSettings, RETENTION_CHOICES } from "./settings.js";
+import { MAX_REMINDER_DAYS, readPlatformSettings, savePlatformSettings, RETENTION_CHOICES } from "./settings.js";
 import {
   createAdminAccount,
   createApprovalRequest,
@@ -138,6 +141,7 @@ import {
   updateReviewTexts,
   verifyPassword,
 } from "./business.js";
+import { describeApproval } from "./approval-summary.js";
 import { cleanLogoUrl } from "./media-url.js";
 import {
   ALL_CATEGORY,
@@ -1111,7 +1115,13 @@ app.use("/api/admin", (req, res, next) => {
   }
   void (async () => {
     try {
+      const fullPath = `/api/admin${path}`;
+      const summary = await describeApproval(
+        { method: req.method, path: req.originalUrl || fullPath, body: redactSecrets(req.body || {}) },
+        await readPlatformSettings()
+      );
       const approval = await createApprovalRequest({
+        summary,
         method: req.method,
         path: req.originalUrl || `${path}${req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : ""}`,
         body: redactSecrets(req.body || {}),
@@ -1125,7 +1135,7 @@ app.use("/api/admin", (req, res, next) => {
         type: "admin_action_pending",
         actorId: payload.sub || "admin",
         actorRole: "admin",
-        message: `Approval requested: ${req.method} ${path}`,
+        message: `Approval requested: ${[summary.title, summary.business].filter(Boolean).join(" · ")}`,
         meta: { approvalId: approval.id },
       });
       res.status(202).json({
@@ -1192,7 +1202,14 @@ app.get("/api/admin/approvals", requireAdmin, async (req, res) => {
   const approvals = isStaffAdmin(payload)
     ? all.filter((item) => item.requestedBy?.id === payload.sub)
     : all;
-  res.json({ approvals });
+  // Requests saved before readable summaries existed still get a clear title.
+  res.json({
+    approvals: await Promise.all(
+      approvals.map(async (item) =>
+        item.summary ? item : { ...item, summary: { ...(await describeApproval(item)), changes: [] } }
+      )
+    ),
+  });
 });
 
 app.post("/api/admin/approvals/:id/approve", requireSuperAdmin, async (req, res) => {
@@ -1217,7 +1234,9 @@ app.post("/api/admin/approvals/:id/approve", requireSuperAdmin, async (req, res)
     await logActivity({
       type: status === "approved" ? "admin_action_approved" : "admin_action_failed",
       actorRole: "super_admin",
-      message: `${status === "approved" ? "Approved" : "Approval replay failed"}: ${approval.method} ${approval.path}`,
+      message: `${status === "approved" ? "Approved" : "Could not apply"}: ${
+        [approval.summary?.title, approval.summary?.business].filter(Boolean).join(" · ") || "admin change"
+      }`,
       meta: { approvalId: approval.id, status: result.status },
     });
     if (result.status >= 400) {
@@ -1907,6 +1926,7 @@ const updateRestaurantSchema = z
     services: z.array(z.string().trim().max(40)).max(12),
     logo: z.string().trim().max(500),
     plan: z.string().trim().max(24),
+    duration: z.enum(["monthly", "quarterly", "halfYearly", "yearly"]),
     amount: z.number().min(0).max(10000000),
     startDate: z.string().trim().max(10),
     endDate: z.string().trim().max(10),
@@ -2002,7 +2022,13 @@ async function applyRestaurantPatch(business, patch) {
     } else if (currentSub.plan) {
       plan = (await findPlan(currentSub.plan)) ? currentSub.plan : "";
     }
-    const planMonths = cataloguePlan
+    const chosen = cataloguePlan ? planDuration(cataloguePlan, patch.duration || "") : null;
+    if (patch.duration && !chosen) {
+      throw new HttpError(400, "This plan is not offered for that duration.");
+    }
+    const planMonths = chosen
+      ? chosen.months
+      : cataloguePlan
       ? cataloguePlan.months
       : plan
         ? await planMonthsFor(plan)
@@ -2016,7 +2042,7 @@ async function applyRestaurantPatch(business, patch) {
       endDate = addPlanMonths(startDate || todayISO(), planMonths) || endDate;
     }
     const amount =
-      patch.amount !== undefined ? patch.amount : Number(currentSub.amount) || 0;
+      patch.amount !== undefined ? patch.amount : chosen ? chosen.price : Number(currentSub.amount) || 0;
     next.subscription = {
       plan,
       planLabel: plan
@@ -2025,6 +2051,13 @@ async function applyRestaurantPatch(business, patch) {
       amount,
       startDate: plan ? startDate : "",
       endDate: plan ? endDate : "",
+      // The tier decides the access level (a single product has no dashboard).
+      ...(cataloguePlan ? { tier: cataloguePlan.tier } : plan && currentSub.tier ? { tier: currentSub.tier } : {}),
+      ...(chosen
+        ? { duration: chosen.duration, listPrice: chosen.price }
+        : plan && !cataloguePlan && currentSub.duration
+          ? { duration: currentSub.duration, listPrice: currentSub.listPrice }
+          : {}),
     };
     if (cataloguePlan?.features) next.features = cataloguePlan.features;
     if (plan && (patch.plan !== undefined || patch.amount !== undefined)) {
@@ -2191,6 +2224,8 @@ app.get("/api/admin/restaurants/:id/payments", requireAdmin, async (req, res) =>
 
 app.get("/api/public/plans", async (_req, res) => {
   const plans = await listPlans({ activeOnly: true });
+  // A saved price must show on the next page load.
+  res.set("Cache-Control", "no-store");
   res.json({
     plans: plans.map((plan) => ({
       id: plan.id,
@@ -2198,6 +2233,9 @@ app.get("/api/public/plans", async (_req, res) => {
       tier: plan.tier,
       price: plan.price,
       months: plan.months,
+      prices: plan.prices,
+      description: plan.description || "",
+      points: plan.points || [],
       products: plan.features || [],
       limits: plan.limits || {},
       custom: plan.custom || {},
@@ -2218,7 +2256,16 @@ const planCatalogueSchema = z.object({
         months: z.number().int().min(1).max(60),
         price: z.number().min(0).max(10000000).optional().default(0),
         features: z.array(z.enum(["review", "menu", "queue", "rewards"])).max(4).optional(),
-        tier: z.enum(["starter", "growth", "scale", "custom", "free"]).optional(),
+        tier: z.enum(["single", "starter", "growth", "scale", "custom", "free"]).optional(),
+        description: z.string().trim().max(240).optional(),
+        points: z.array(z.string().trim().max(120)).max(12).optional(),
+        prices: z
+          .object(
+            Object.fromEntries(
+              Object.keys(PLAN_DURATIONS).map((key) => [key, z.number().min(1, "Leave a price empty when it is not offered.").max(10000000).nullable().optional()])
+            )
+          )
+          .optional(),
         limits: z.record(z.number().nullable()).optional(),
         custom: z.record(z.unknown()).optional(),
         active: z.boolean().optional().default(true),
@@ -2226,7 +2273,7 @@ const planCatalogueSchema = z.object({
       })
     )
     .min(1, "Keep at least one plan.")
-    .max(24),
+    .max(MAX_PLANS),
 });
 
 app.put("/api/admin/plans", requireAdmin, async (req, res) => {
@@ -2236,13 +2283,28 @@ app.put("/api/admin/plans", requireAdmin, async (req, res) => {
     res.status(400).json({ error: first?.message || "Please check the plan catalogue." });
     return;
   }
-  const items = parsed.data.plans.map((item, index) => ({
-    ...item,
-    id: item.id || `plan-${index + 1}`,
-    order: item.order ?? index,
-  }));
   const previousItems = (await ensurePlans()).items || [];
   const previousById = new Map(previousItems.map((item) => [item.id, item]));
+  const items = parsed.data.plans.map((item, index) => {
+    const old = previousById.get(item.id);
+    // An older screen may send only name, months and price: keep the rest.
+    const next = {
+      ...(old ? { features: old.features || undefined, tier: old.tier, description: old.description, points: old.points } : {}),
+      ...item,
+      id: item.id || `plan-${index + 1}`,
+      order: item.order ?? index,
+    };
+    const samePrices = !item.prices || JSON.stringify(item.prices) === JSON.stringify(old?.prices);
+    if (old && samePrices) {
+      const key = Object.keys(PLAN_DURATIONS).find((name) => PLAN_DURATIONS[name] === item.months);
+      next.prices =
+        key && (item.price !== old.price || item.months !== old.months)
+          ? { ...old.prices, [key]: item.price || null }
+          : old.prices;
+      if (!key) delete next.prices;
+    }
+    return next;
+  });
   const doc = await savePlans(items);
   const changed = doc.items.filter((item) => {
     const before = previousById.get(item.id);
@@ -2278,6 +2340,8 @@ const platformSettingsSchema = z.object({
     .int()
     .refine((value) => RETENTION_CHOICES.includes(value), "Choose a retention window.")
     .optional(),
+  reminderDays: z.number().int().min(1, "Choose 1 to 90 days.").max(MAX_REMINDER_DAYS, "Choose 1 to 90 days.").optional(),
+  remindersOn: z.boolean().optional(),
 });
 
 app.get("/api/admin/settings", requireAdmin, async (_req, res) => {
@@ -2291,8 +2355,25 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
     res.status(400).json({ error: first?.message || "Please check the settings." });
     return;
   }
+  const previous = await readPlatformSettings();
   const settings = await savePlatformSettings(parsed.data);
+  const show = (value) => (typeof value === "boolean" ? (value ? "On" : "Off") : String(value));
+  const changes = [
+    ["Expiry reminder", "remindersOn"],
+    ["Reminder days", "reminderDays"],
+    ["Grace days", "graceDays"],
+    ["Keep data (days)", "retentionDays"],
+  ]
+    .filter(([, key]) => previous[key] !== settings[key])
+    .map(([field, key]) => ({ field, before: show(previous[key]), after: show(settings[key]) }));
+  if (changes.length) {
+    await logActivity({ type: "plan_settings_updated", message: "Plan and reminder settings changed", meta: { changes } });
+  }
   res.json({ settings, retentionChoices: RETENTION_CHOICES });
+});
+
+app.get("/api/admin/reminders", requireAdmin, async (_req, res) => {
+  res.json({ reminders: await listReminders(), mail: mailStatus() });
 });
 
 app.get("/api/admin/renewals", requireAdmin, async (req, res) => {
@@ -2548,6 +2629,7 @@ app.post("/api/admin/restaurants/:id/send-renewal-mail", requireAdmin, async (re
     draft.to = req.body.to.trim().toLowerCase().slice(0, 160);
   }
   const result = await sendMail({ to: draft.to, subject: draft.subject, body: draft.body });
+  if (result.sent && status === "soon") await markReminderSent(business);
   await logActivity({ type: "renewal_mail", businessId: business.id, actorId: "admin", actorRole: "admin", message: `Renewal mail ${result.sent ? "sent" : "drafted"}: ${business.name}`, meta:{to:draft.to,status,sent:!!result.sent} });
   res.json({ draft, mail: mailStatus(), result });
 });
@@ -2612,7 +2694,12 @@ app.post("/api/signup", rateLimit, async (req, res) => {
     // Draft mode is the default. If a provider + admin inbox are configured,
     // the same draft is delivered without changing the client response.
     await notifyAdmin(adminMail);
+    const confirmation = mailStatus().configured
+      ? await sendSignupConfirmation(entry.id, sendMail)
+      : { sent: false };
     res.status(201).json({
+      emailSent: Boolean(confirmation.sent),
+      emailConfigured: mailStatus().configured,
       request: entry,
       adminMail,
       expiresIn: signupExpiryLabel(),
@@ -2622,8 +2709,34 @@ app.post("/api/signup", rateLimit, async (req, res) => {
   }
 });
 
+app.post("/api/signup/confirm", rateLimit, async (req, res) => {
+  try {
+    const entry = await confirmSignupEmail(typeof req.body?.token === "string" ? req.body.token.trim() : "");
+    await logActivity({
+      type: "signup_email_confirmed",
+      businessId: entry.businessId,
+      actorId: entry.email,
+      actorRole: "visitor",
+      message: `Email confirmed: ${entry.businessName}`,
+    });
+    res.json({ ok: true, approved: entry.status === "approved" });
+  } catch (error) {
+    res.status(error.status || 400).json({ error: error.message || "Could not confirm this email." });
+  }
+});
+
+/* The answer is always the same, so it cannot be used to find who signed up. */
+app.post("/api/signup/resend", rateLimit, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email : "";
+  const entry = await findSignupByEmail(email);
+  if (entry && mailStatus().configured && !entry.emailConfirmedAt && ["pending", "approved"].includes(entry.status)) {
+    await sendSignupConfirmation(entry.id, sendMail);
+  }
+  res.json({ ok: true, message: "If this email is waiting for confirmation, a new link is on its way." });
+});
+
 app.get("/api/admin/signups", requireAdmin, async (_req, res) => {
-  res.json({ signups: await listSignups() });
+  res.json({ signups: await listSignups(), mailConfigured: mailStatus().configured });
 });
 
 // Opening the approvals screen counts as "seen"; the red badge clears for good.
@@ -2771,6 +2884,13 @@ async function ownerSignIn(email, password) {
   const business = stores[0] || null;
   if (!business || !verifyPassword(password, business.owner?.passHash)) {
     throw { status: 401, error: "Wrong email or password." };
+  }
+  if (pending?.emailRequired && !pending.emailConfirmedAt) {
+    throw {
+      status: 403,
+      error: "Please confirm your email first. Open the link we sent you, or ask for a new one.",
+      signupStatus: "email_unconfirmed",
+    };
   }
   const blocked = ownerAccessError(business, (await readPlatformSettings()).graceDays);
   if (blocked) {
@@ -4427,7 +4547,88 @@ async function buildVisitorRows({
   const ordersMap = await ordersByDevice(businesses.map((item) => item.id));
   const rows = buildVisitorProfiles(hydrated, { businesses, queueByDevice, ordersByDevice: ordersMap });
   const customers = await listManualCustomers(restaurantId);
-  return mergeManualCustomers(rows, customers, businesses);
+  const merged = mergeManualCustomers(rows, customers, businesses);
+  return addProductCounts(merged, businesses, queueByDevice.entries || []);
+}
+
+/** At most this many reward records are read for one users list. */
+const USER_REWARD_CAP = 400;
+
+/**
+ * Queue and reward registrations per person and business. People are matched by
+ * mobile hash only; a shared phone or Wi-Fi address never joins two people.
+ */
+async function addProductCounts(rows, businesses, queueEntries) {
+  const byId = new Map(businesses.map((business) => [business.id, business]));
+  const people = new Map();
+  const personOf = (businessId, mobileHash) => {
+    const key = `${businessId}|${mobileHash}`;
+    if (!people.has(key)) {
+      people.set(key, { businessId, mobileHash, name: "", phone: "", customerId: "", queue: 0, rewards: 0, first: 0, last: 0 });
+    }
+    return people.get(key);
+  };
+  const seen = (person, ts) => {
+    if (!ts) return;
+    person.first = person.first ? Math.min(person.first, ts) : ts;
+    person.last = Math.max(person.last, ts);
+  };
+  for (const entry of queueEntries) {
+    const mobileHash = entry.mobileHash || (entry.phone ? customerPhoneHash(entry.phone) : "");
+    if (!mobileHash) continue;
+    const person = personOf(entry.businessId, mobileHash);
+    person.queue += 1;
+    person.name = person.name || entry.name || "";
+    person.phone = person.phone || entry.phone || "";
+    person.customerId = person.customerId || entry.customerId || "";
+    seen(person, Number(entry.joinedAtMs) || Date.parse(entry.joinedAt) || 0);
+  }
+  const claimKeys = (
+    await Promise.all(businesses.filter(rewardEnabled).map((row) => dbList(`${REWARD_CLAIM_PREFIX}${row.id}/`)))
+  ).flat();
+  const claims = await Promise.all(claimKeys.slice(-USER_REWARD_CAP).map((key) => dbGet(key)));
+  for (const claim of claims) {
+    if (!claim?.mobileHash || !byId.has(claim.businessId)) continue;
+    const person = personOf(claim.businessId, claim.mobileHash);
+    person.rewards += 1;
+    person.phone = person.phone || claim.mobileMasked || "";
+    person.customerId = person.customerId || claim.customerId || "";
+    seen(person, Date.parse(claim.createdAt || claim.requestedAt) || 0);
+  }
+
+  const shown = new Set();
+  for (const row of rows) {
+    const mobileHash = row.phone ? customerPhoneHash(queuePhone(row.phone)) : "";
+    const person = mobileHash ? people.get(`${row.businessId}|${mobileHash}`) : null;
+    row.mobileHash = mobileHash;
+    row.customerId = person?.customerId || "";
+    row.queueCount = person?.queue || 0;
+    row.rewardCount = person?.rewards || 0;
+    if (person) shown.add(person);
+  }
+  for (const person of people.values()) {
+    if (shown.has(person)) continue;
+    const customer = person.customerId ? await dbGet(`${CUSTOMER_AUTH_PREFIX}${person.customerId}`) : null;
+    rows.push({
+      ...manualCustomerRow(
+        {
+          id: `usr_${createHash("sha256").update(`${person.businessId}|${person.mobileHash}`).digest("hex").slice(0, 16)}`,
+          businessId: person.businessId,
+          name: person.name || customer?.name || "",
+          phone: person.phone,
+          createdAtMs: person.last,
+        },
+        byId.get(person.businessId)
+      ),
+      firstSeen: new Date(person.first || Date.now()).toISOString(),
+      manual: false,
+      mobileHash: person.mobileHash,
+      customerId: person.customerId,
+      queueCount: person.queue,
+      rewardCount: person.rewards,
+    });
+  }
+  return rows;
 }
 
 /**
@@ -4559,7 +4760,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
     retentionDays: settings.effectiveRetentionDays,
     queueLinkDays: QUEUE_LINK_DAYS,
     eventCap: VISITOR_EVENT_CAP,
-    users: paged.map(({ timeline, ...row }) => row),
+    users: paged.map(({ timeline, mobileHash, ...row }) => row),
   });
 });
 
@@ -4576,12 +4777,112 @@ app.get("/api/admin/users/:id", requireAdmin, async (req, res) => {
     return;
   }
   const business = (await getBusiness(user.businessId)) ?? null;
+  const { mobileHash: _mobileHash, ...safeUser } = user;
   res.json({
-    user,
+    user: safeUser,
+    history: await customerHistory(user, settings.effectiveRetentionDays),
     business: business ? publicBusinessView(business) : null,
     retentionDays: settings.effectiveRetentionDays,
   });
 });
+
+const HISTORY_ACTIONS = {
+  scan: ["Review", "Scanned QR"],
+  rate: ["Review", "Gave rating"],
+  select: ["Review", "Picked a review text"],
+  push: ["Review", "Posted to Google"],
+  private: ["Review", "Sent private feedback"],
+};
+
+/**
+ * Everything one customer did, newest first. Other businesses are included only
+ * when the verified customer id or the mobile number is the same.
+ */
+async function customerHistory(user, retentionDays) {
+  const samePerson = user.mobileHash
+    ? (await buildVisitorRowsCached({ retentionDays })).filter((row) => row.mobileHash === user.mobileHash)
+    : [user];
+  if (!samePerson.some((row) => row.id === user.id)) samePerson.push(user);
+  const rows = [];
+  for (const row of samePerson) {
+    for (const event of row.timeline || []) {
+      const [product, action] = HISTORY_ACTIONS[event.type] || ["Review", event.type];
+      rows.push({
+        at: event.ts,
+        businessId: row.businessId,
+        businessName: row.businessName,
+        product,
+        action,
+        result: [event.rating ? `${event.rating}★` : "", event.review || ""].filter(Boolean).join(" · "),
+      });
+    }
+  }
+
+  // Guests added by the staff have no login, so their tokens are not in custlog.
+  if (user.mobileHash) {
+    const names = new Map((await listBusinesses()).map((row) => [row.id, row.name]));
+    for (const entry of (await readQueueCustomers([...names.keys()])).entries) {
+      if (entry.customerId || !entry.phone || customerPhoneHash(queuePhone(entry.phone)) !== user.mobileHash) continue;
+      rows.push({
+        at: entry.joinedAt || new Date(Number(entry.joinedAtMs) || 0).toISOString(),
+        businessId: entry.businessId,
+        businessName: names.get(entry.businessId) || "Business",
+        product: "Queue",
+        action: "Got a queue token",
+        result: `Token ${entry.token} · ${queueHistoryResult(entry.status)}`,
+      });
+    }
+  }
+
+  const customerId =
+    user.customerId ||
+    (user.mobileHash ? (await dbGet(`${CUSTOMER_PHONE_PREFIX}${user.mobileHash}`))?.id : "") ||
+    "";
+  if (customerId) {
+    const businesses = await listBusinesses();
+    const byCode = new Map(businesses.flatMap((row) => [[row.storeCode, row], [row.slug, row], [row.id, row]]));
+    const visits = await Promise.all(
+      (await dbList(`custlog/${customerId}/`)).slice(-200).map((key) => dbGet(key))
+    );
+    for (const visit of visits.filter(Boolean)) {
+      const business = byCode.get(visit.businessId) || byCode.get(visit.storeCode) || byCode.get(visit.slug);
+      rows.push({
+        at: visit.joinedAt,
+        businessId: business?.id || "",
+        businessName: business?.name || visit.name || "Business",
+        product: "Queue",
+        action: "Got a queue token",
+        result: `Token ${visit.token} · ${queueHistoryResult(visit.status)}`,
+      });
+    }
+    const refs = await Promise.all(
+      (await dbList(`${REWARD_CUSTOMER_CLAIM_PREFIX}${customerId}/`)).slice(-200).map((key) => dbGet(key))
+    );
+    const claims = await Promise.all(
+      refs.filter(Boolean).map((ref) => dbGet(`${REWARD_CLAIM_PREFIX}${ref.businessId}/${ref.claimId || ref.id}`))
+    );
+    for (const claim of claims.filter(Boolean)) {
+      rows.push({
+        at: claim.createdAt || claim.requestedAt,
+        businessId: claim.businessId,
+        businessName: byCode.get(claim.businessId)?.name || "Business",
+        product: "Reward",
+        action: "Asked for a reward",
+        result: `${claim.points} points · ${
+          { approved: "Approved", rejected: "Rejected" }[claim.status] || "Waiting for approval"
+        }`,
+      });
+    }
+  }
+  return rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+function queueHistoryResult(status) {
+  if (status === "visited" || status === "done") return "Visited";
+  if (status === "no_show" || status === "skipped") return "Not visited";
+  if (status === "cancelled") return "Cancelled";
+  return status === "notified" || status === "serving" ? "Called" : "Waiting";
+}
 
 app.post("/api/admin/users", requireAdmin, async (req, res) => {
   const parsed = manualUserSchema.safeParse(req.body ?? {});
@@ -4672,7 +4973,9 @@ app.get("/api/owner/users", async (req, res) => {
     ...meta,
     summary: visitorSummary(filtered),
     users: paged.map((row) => {
-      const { key: _key, sessions, timeline: _timeline, ...rest } = row;
+      const { key: _key, sessions, timeline: _timeline, mobileHash: _hash, customerId: _customer, ...rest } = row;
+      void _hash;
+      void _customer;
       void _key;
       void _timeline;
       return { ...rest, sessions: Number(sessions) || 0, timeline: [], manual: Boolean(row.manual) };
@@ -4841,10 +5144,16 @@ async function buildReviewRows() {
   for (const visitor of visitors) {
     if (visitor.deviceId) byDevice.set(visitor.deviceId, visitor);
   }
+  // Counted per business: a scan at one shop says nothing about another.
   const scansByDevice = new Map();
+  const postsByDevice = new Map();
+  const visitKey = (event) => `${event.restId}|${event.deviceId}`;
+  const bump = (map, event) => map.set(visitKey(event), (map.get(visitKey(event)) || 0) + 1);
   for (const event of hydrated) {
     if (event.type === "scan" && event.deviceId) {
-      scansByDevice.set(event.deviceId, (scansByDevice.get(event.deviceId) || 0) + 1);
+      bump(scansByDevice, event);
+    } else if (event.type === "push" && event.clicked && event.deviceId) {
+      bump(postsByDevice, event);
     }
   }
 
@@ -4864,8 +5173,9 @@ async function buildReviewRows() {
         rating: event.rating ?? null,
         review: event.review || "",
         posted: event.type === "push" && Boolean(event.clicked),
-        scanned: Boolean(event.deviceId && scansByDevice.get(event.deviceId)),
-        scans: event.deviceId ? scansByDevice.get(event.deviceId) || 0 : 0,
+        scanned: Boolean(event.deviceId && scansByDevice.get(visitKey(event))),
+        scans: event.deviceId ? scansByDevice.get(visitKey(event)) || 0 : 0,
+        posts: event.deviceId ? postsByDevice.get(visitKey(event)) || 0 : 0,
         clicks: event.clicked ? 1 : 0,
         customerName: visitor?.name || "",
         customerPhone: visitor?.phone || "",
@@ -4972,6 +5282,7 @@ app.post("/api/admin/migrate", requireAdmin, async (_req, res) => {
 app.post("/api/admin/expire-subscriptions", requireAdmin, async (req, res) => {
   const dryRun = req.body?.dryRun === true;
   const result = await expireSubscriptions({ actorId: "admin", dryRun });
+  if (!dryRun) result.reminders = await sendExpiryReminders({ actorId: "admin" });
   if (!dryRun && result.expired > 0) {
     await logActivity({
       type: "expiry_job",
@@ -6320,6 +6631,7 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
       `custlog/${joinedCustomer.id}/${String(now).padStart(15, "0")}~${entry.id}`,
       {
         entryId: entry.id,
+        businessId: business.id,
         storeCode: business.storeCode,
         slug: business.slug,
         name: business.name,

@@ -5,16 +5,12 @@ import {
   ChevronRight,
   Eye,
   Loader2,
-  Monitor,
   Pencil,
   Plus,
   QrCode,
-  RefreshCw,
-  Search,
   Send,
   Star,
   Trash2,
-  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -24,6 +20,7 @@ import {
   getAdminUser,
   listAdminUsers,
   updateAdminUser,
+  type CustomerHistoryRow,
   type Restaurant,
   type VisitorList,
   type VisitorParams,
@@ -31,19 +28,10 @@ import {
 } from "../../../lib/app-api";
 import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
-import { QuickRangePicker } from "../../ui/QuickRangePicker";
+import { FILTER_CONTROL, FilterDates, FilterSelect, ListLayout } from "../../ui/ListLayout";
+import { StatCard } from "../../ui/StatCard";
 import { BusinessLogo } from "../BusinessLogo";
-
-const EVENT_LABEL: Record<string, string> = {
-  scan: "QR scan",
-  rate: "Rating",
-  select: "Text picked",
-  push: "Posted to Google",
-  private: "Private feedback",
-  order: "Menu order",
-  menu_view: "Menu opened",
-  ease: "Ease answer",
-};
+import { CustomerHistory } from "./CustomerHistory";
 
 const PAGE_SIZES = [10, 25, 50];
 
@@ -74,34 +62,9 @@ function displayName(user: VisitorUser): string {
   return user.known ? "Saved customer" : "Anonymous visitor";
 }
 
-const FEATURE_LABELS = {
-  review: "Review",
-  menu: "Menu",
-  queue: "Queue",
-  rewards: "Rewards",
-} as const;
-
-function planFor(business: Restaurant | undefined): string {
-  if (!business) return "—";
-  return business.subscription?.planLabel || business.subscription?.plan || "No plan";
-}
-
-function featuresFor(business: Restaurant | undefined): string {
-  if (!business) return "—";
-  // Rewards can live on a feature list or on a module flag on older records.
-  const flags = (business.modules ?? {}) as {
-    review?: boolean;
-    menu?: boolean;
-    queue?: boolean;
-    rewards?: boolean;
-  };
-  const listed = [...(business.features ?? []), ...(business.enabledProducts ?? [])].map((item) =>
-    item.toLowerCase()
-  );
-  const labels = (Object.keys(FEATURE_LABELS) as Array<keyof typeof FEATURE_LABELS>)
-    .filter((key) => Boolean(flags[key]) || listed.includes(key))
-    .map((key) => FEATURE_LABELS[key]);
-  return labels.length ? labels.join(", ") : "—";
+/** "Yes (2)" or "No", as the client asked for product columns. */
+function countLabel(count: number | undefined): string {
+  return count ? `Yes (${count})` : "No";
 }
 
 type Draft = {
@@ -136,12 +99,13 @@ export function UsersPanel({
   restaurants: Restaurant[];
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
-  const [appliedSearch, setAppliedSearch] = useState("");
+  const [applied, setApplied] = useState<Draft>(EMPTY_DRAFT);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<VisitorList | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState<VisitorUser | null>(null);
+  const [history, setHistory] = useState<CustomerHistoryRow[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ name: "", phone: "", email: "", note: "" });
@@ -151,18 +115,18 @@ export function UsersPanel({
 
   const params = useMemo<VisitorParams>(
     () => ({
-      search: appliedSearch,
-      businessId: draft.businessId || undefined,
-      source: draft.source,
-      reviewed: draft.reviewed,
-      posted: draft.posted,
-      sort: draft.sort,
+      search: applied.search.trim(),
+      businessId: applied.businessId || undefined,
+      source: applied.source,
+      reviewed: applied.reviewed,
+      posted: applied.posted,
+      sort: applied.sort,
       page,
-      pageSize: draft.pageSize,
-      from: draft.from || undefined,
-      to: draft.to || undefined,
+      pageSize: applied.pageSize,
+      from: applied.from || undefined,
+      to: applied.to || undefined,
     }),
-    [appliedSearch, draft, page]
+    [applied, page]
   );
 
   const load = useCallback(async () => {
@@ -183,20 +147,17 @@ export function UsersPanel({
     void load();
   }, [load]);
 
-  const applySearch = () => {
-    setAppliedSearch(draft.search.trim());
-    setPage(1);
-  };
-
   const openDetail = useCallback(
     async (user: VisitorUser) => {
       setDetail(user);
+      setHistory([]);
       setEditing(false);
       setNotice("");
       setDetailLoading(true);
       try {
         const result = await getAdminUser(token, user.id, user.businessId);
         setDetail(result.user);
+        setHistory(result.history ?? []);
         setEditForm({
           name: result.user.name,
           phone: result.user.phone,
@@ -260,151 +221,104 @@ export function UsersPanel({
 
   return (
     <div className="mt-5 space-y-4">
-      <section className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          { label: "Visitors", value: summary?.visitors ?? 0, icon: Users },
-          { label: "Named / phone", value: summary?.known ?? 0, icon: UserPlus },
-          { label: "Scanned QR", value: summary?.scanned ?? 0, icon: QrCode },
-          { label: "Review given", value: summary?.reviewed ?? 0, icon: Star },
-          { label: "Posted on Google", value: summary?.posted ?? 0, icon: Send },
-          { label: "From QR", value: summary?.qr ?? 0, icon: QrCode },
-          { label: "Direct link", value: summary?.direct ?? 0, icon: Monitor },
-        ].map((card) => (
-          <div key={card.label} className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-              <card.icon className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-              {card.label}
-            </div>
-            <p className="mt-1.5 font-display text-2xl font-semibold text-white">{card.value}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="panel p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-[200px] flex-1">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
-              aria-hidden="true"
-            />
+      <ListLayout
+        title="Users"
+        summary={
+          data
+            ? `${data.total} ${data.total === 1 ? "customer" : "customers"} · device and IP kept for ${data.retentionDays} days`
+            : "Loading…"
+        }
+        cards={
+          <>
+            <StatCard label="Users" value={summary?.visitors} icon={Users} loading={!data} />
+            <StatCard label="Scanned QR" value={summary?.scanned} icon={QrCode} loading={!data} />
+            <StatCard label="Review given" value={summary?.reviewed} icon={Star} loading={!data} />
+            <StatCard label="Posted on Google" value={summary?.posted} icon={Send} loading={!data} />
+          </>
+        }
+        onApply={() => {
+          setApplied(draft);
+          setPage(1);
+        }}
+        onReset={() => {
+          setDraft(EMPTY_DRAFT);
+          setApplied(EMPTY_DRAFT);
+          setPage(1);
+        }}
+        filters={
+          <>
             <input
+              aria-label="Search users"
               value={draft.search}
-              onChange={(event) => {
-                setDraft((current) => ({ ...current, search: event.target.value }));
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") applySearch();
-              }}
-              placeholder="Search name, phone, device, IP or business"
-              className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
+              onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))}
+              placeholder="Search name, phone, device or IP"
+              className={`${FILTER_CONTROL} sm:w-60`}
             />
-          </label>
-          <button
-            type="button"
-            onClick={applySearch}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white"
-          >
-            <Search className="h-3.5 w-3.5" aria-hidden="true" /> Apply
-          </button>
-          <select
-            value={draft.businessId}
-            onChange={(event) => {
-              setDraft((current) => ({ ...current, businessId: event.target.value }));
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="">All businesses</option>
-            {businessOptions.map((business) => (
-              <option key={business.id} value={business.id}>
-                {business.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={draft.source}
-            onChange={(event) => {
-              setDraft((current) => ({
-                ...current,
-                source: event.target.value as Draft["source"],
-              }));
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="all">Any source</option>
-            <option value="qr">QR scan</option>
-            <option value="direct">Direct link</option>
-          </select>
-          <select
-            value={draft.reviewed}
-            onChange={(event) => {
-              setDraft((current) => ({
-                ...current,
-                reviewed: event.target.value as Draft["reviewed"],
-              }));
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="all">Review: any</option>
-            <option value="yes">Review given</option>
-            <option value="no">No review yet</option>
-          </select>
-          <select
-            value={draft.posted}
-            onChange={(event) => {
-              setDraft((current) => ({
-                ...current,
-                posted: event.target.value as Draft["posted"],
-              }));
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="all">Google: any</option>
-            <option value="yes">Posted</option>
-            <option value="no">Not posted</option>
-          </select>
-          <select
-            value={draft.sort}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, sort: event.target.value as Draft["sort"] }))
-            }
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="name">Name A–Z</option>
-            <option value="scans">Most scans</option>
-            <option value="rating">Highest rating</option>
-          </select>
-          <select
-            value={draft.pageSize}
-            onChange={(event) => {
-              setDraft((current) => ({ ...current, pageSize: Number(event.target.value) }));
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            {PAGE_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size} / page
-              </option>
-            ))}
-          </select>
-          <QuickRangePicker
-            from={draft.from}
-            to={draft.to}
-            onApply={(from, to) => {
-              setDraft((current) => ({ ...current, from, to }));
-              setPage(1);
-            }}
-            onReset={() => {
-              setDraft((current) => ({ ...current, from: "", to: "" }));
-              setPage(1);
-            }}
-          />
+            <FilterSelect
+              label="Business"
+              value={draft.businessId}
+              onChange={(businessId) => setDraft((current) => ({ ...current, businessId }))}
+              options={[
+                { value: "", label: "All businesses" },
+                ...businessOptions.map((business) => ({ value: business.id, label: business.name })),
+              ]}
+            />
+            <FilterSelect
+              label="Source"
+              value={draft.source || ""}
+              onChange={(value) => setDraft((current) => ({ ...current, source: value as Draft["source"] }))}
+              options={[
+                { value: "all", label: "Any source" },
+                { value: "qr", label: "QR scan" },
+                { value: "direct", label: "Direct link" },
+              ]}
+            />
+            <FilterSelect
+              label="Review"
+              value={draft.reviewed || ""}
+              onChange={(value) => setDraft((current) => ({ ...current, reviewed: value as Draft["reviewed"] }))}
+              options={[
+                { value: "all", label: "Review: any" },
+                { value: "yes", label: "Review given" },
+                { value: "no", label: "No review yet" },
+              ]}
+            />
+            <FilterSelect
+              label="Google"
+              value={draft.posted || ""}
+              onChange={(value) => setDraft((current) => ({ ...current, posted: value as Draft["posted"] }))}
+              options={[
+                { value: "all", label: "Google: any" },
+                { value: "yes", label: "Posted" },
+                { value: "no", label: "Not posted" },
+              ]}
+            />
+            <FilterSelect
+              label="Sort"
+              value={draft.sort || ""}
+              onChange={(value) => setDraft((current) => ({ ...current, sort: value as Draft["sort"] }))}
+              options={[
+                { value: "newest", label: "Newest first" },
+                { value: "oldest", label: "Oldest first" },
+                { value: "name", label: "Name A–Z" },
+                { value: "scans", label: "Most scans" },
+                { value: "rating", label: "Highest rating" },
+              ]}
+            />
+            <FilterSelect
+              label="Rows per page"
+              value={String(draft.pageSize)}
+              onChange={(value) => setDraft((current) => ({ ...current, pageSize: Number(value) }))}
+              options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} / page` }))}
+            />
+            <FilterDates
+              from={draft.from}
+              to={draft.to}
+              onChange={(range) => setDraft((current) => ({ ...current, ...range }))}
+            />
+          </>
+        }
+        actions={
           <button
             type="button"
             onClick={() =>
@@ -413,36 +327,22 @@ export function UsersPanel({
                 { header: "Phone", value: (row) => row.phone || "" },
                 { header: "Email", value: (row) => row.email || "" },
                 { header: "Business", value: (row) => row.businessName },
-                { header: "Plan", value: (row) => planFor(restaurantsById.get(row.businessId)) },
-                { header: "Features", value: (row) => featuresFor(restaurantsById.get(row.businessId)) },
-                { header: "Scans", value: (row) => row.scans },
-                { header: "Reviews", value: (row) => row.reviews },
-                { header: "Posted", value: (row) => row.posted },
+                { header: "First seen", value: (row) => row.firstSeen },
                 { header: "Last seen", value: (row) => row.lastSeen },
+                { header: "QR scans", value: (row) => row.scans },
+                { header: "Review posted", value: (row) => countLabel(row.posted) },
+                { header: "Waiting Queue registered", value: (row) => countLabel(row.queueCount) },
+                { header: "Digital Reward registered", value: (row) => countLabel(row.rewardCount) },
               ])
             }
             disabled={users.length === 0}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white disabled:opacity-40"
+            className="inline-flex min-h-[34px] items-center rounded-lg border border-white/15 px-3 text-[11px] font-semibold text-silver-200 transition hover:border-white/30 hover:text-white disabled:opacity-40"
           >
             Export CSV
           </button>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition-transform duration-150 hover:border-white/30 hover:text-white active:scale-90"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Refresh
-          </button>
-        </div>
-        <p className="mt-2 text-[10.5px] text-silver-600">
-          {data
-            ? `${data.total} customer${data.total === 1 ? "" : "s"} in this view · device/IP kept for ${data.retentionDays} days`
-            : "Loading customer activity…"}
-        </p>
-        {error ? <p className="mt-2 text-[11.5px] text-red-300">{error}</p> : null}
-      </section>
-
+        }
+      >
+      {error ? <p className="mb-2 text-[11.5px] text-red-300">{error}</p> : null}
       <section className="panel overflow-hidden p-4">
         {loading && !data ? (
           <div className="flex items-center gap-2 py-6 text-[12px] text-silver-400">
@@ -460,19 +360,18 @@ export function UsersPanel({
           <>
             {/* Desktop table */}
             <div className="-mx-1 hidden overflow-x-auto lg:block">
-              <table className="w-full min-w-[1240px] border-separate border-spacing-y-1 px-1 text-left">
+              <table className="w-full min-w-[1080px] border-separate border-spacing-y-1 px-1 text-left">
                 <thead>
                   <tr className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">
                     <th className="px-2 py-1">Customer</th>
                     <th className="px-2 py-1">Business</th>
-                    <th className="px-2 py-1">Plan</th>
-                    <th className="px-2 py-1">Features</th>
                     <th className="px-2 py-1">Device / IP</th>
                     <th className="px-2 py-1">First / last seen</th>
-                    <th className="px-2 py-1">Scans</th>
-                    <th className="px-2 py-1">Review</th>
-                    <th className="px-2 py-1">Google</th>
-                    <th className="px-2 py-1 text-right">Actions</th>
+                    <th className="px-2 py-1">QR scans</th>
+                    <th className="px-2 py-1">Review posted</th>
+                    <th className="px-2 py-1">Waiting Queue registered</th>
+                    <th className="px-2 py-1">Digital Reward registered</th>
+                    <th className="px-2 py-1 text-right">View</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -501,12 +400,6 @@ export function UsersPanel({
                           </span>
                         </span>
                       </td>
-                      <td className="px-2 py-2 text-silver-200">
-                        {planFor(restaurantsById.get(user.businessId))}
-                      </td>
-                      <td className="px-2 py-2 text-silver-300">
-                        {featuresFor(restaurantsById.get(user.businessId))}
-                      </td>
                       <td className="px-2 py-2 font-mono text-[10px] text-silver-400">
                         <span className="block">{shortDevice(user.deviceId)}</span>
                         <span className="block">{user.ip || "—"}</span>
@@ -515,28 +408,12 @@ export function UsersPanel({
                         <span className="block">{formatDate(user.firstSeen)}</span>
                         <span className="block">{formatWhen(user.lastSeen)}</span>
                       </td>
-                      <td className="px-2 py-2">
-                        <span className="text-white">{user.scans}</span>
-                        <span className="block text-[10px] text-silver-500">
-                          QR {user.sources.qr} · direct {user.sources.direct}
-                        </span>
-                      </td>
-                      <td className="px-2 py-2">
-                        {user.reviews > 0 ? (
-                          <span className="text-emerald-300">
-                            Yes{user.rating ? ` · ${user.rating}★` : ""}
-                          </span>
-                        ) : (
-                          <span className="text-silver-500">No</span>
-                        )}
-                      </td>
-                      <td className="px-2 py-2">
-                        {user.posted > 0 ? (
-                          <span className="text-emerald-300">Posted</span>
-                        ) : (
-                          <span className="text-silver-500">Not posted</span>
-                        )}
-                      </td>
+                      <td className="px-2 py-2 text-white">{user.scans}</td>
+                      {[user.posted, user.queueCount, user.rewardCount].map((count, index) => (
+                        <td key={index} className={`px-2 py-2 ${count ? "text-emerald-300" : "text-silver-500"}`}>
+                          {countLabel(count)}
+                        </td>
+                      ))}
                       <td className="whitespace-nowrap rounded-r-lg px-2 py-2 text-right">
                         <button
                           type="button"
@@ -586,31 +463,20 @@ export function UsersPanel({
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-silver-600">Plan</dt>
-                      <dd className="text-silver-300">{planFor(restaurantsById.get(user.businessId))}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-silver-600">Bought features</dt>
-                      <dd className="text-silver-300">
-                        {featuresFor(restaurantsById.get(user.businessId))}
-                      </dd>
-                    </div>
-                    <div>
                       <dt className="text-silver-600">Last seen</dt>
                       <dd className="text-silver-300">{formatWhen(user.lastSeen)}</dd>
                     </div>
-                    <div>
-                      <dt className="text-silver-600">Scans / reviews</dt>
-                      <dd className="text-silver-300">
-                        {user.scans} / {user.reviews}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-silver-600">Posted</dt>
-                      <dd className={user.posted > 0 ? "text-emerald-300" : "text-silver-400"}>
-                        {user.posted > 0 ? "Yes" : "No"}
-                      </dd>
-                    </div>
+                    {[
+                      ["QR scans", String(user.scans)],
+                      ["Review posted", countLabel(user.posted)],
+                      ["Waiting Queue", countLabel(user.queueCount)],
+                      ["Digital Reward", countLabel(user.rewardCount)],
+                    ].map(([label, value]) => (
+                      <div key={label}>
+                        <dt className="text-silver-600">{label}</dt>
+                        <dd className="text-silver-300">{value}</dd>
+                      </div>
+                    ))}
                   </dl>
                 </li>
               ))}
@@ -642,6 +508,7 @@ export function UsersPanel({
           </>
         )}
       </section>
+      </ListLayout>
 
       {detail ? (
         <div
@@ -745,22 +612,6 @@ export function UsersPanel({
                   </div>
                 </dl>
               </div>
-
-              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                  Plan &amp; features
-                </p>
-                <dl className="mt-2 space-y-1 text-[11.5px]">
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-silver-500">Plan</dt>
-                    <dd className="text-right text-silver-200">{planFor(detailBusiness)}</dd>
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <dt className="text-silver-500">Bought features</dt>
-                    <dd className="text-right text-silver-200">{featuresFor(detailBusiness)}</dd>
-                  </div>
-                </dl>
-              </div>
             </div>
 
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -830,43 +681,7 @@ export function UsersPanel({
               </form>
             ) : null}
 
-            <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.02] p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                Visit history
-              </p>
-              {detail.timeline && detail.timeline.length > 0 ? (
-                <div className="mt-2 max-h-64 overflow-y-auto">
-                  <table className="w-full border-separate border-spacing-y-0.5 text-left text-[11px]">
-                    <thead>
-                      <tr className="text-[9.5px] uppercase tracking-[0.12em] text-silver-500">
-                        <th className="px-2 py-1">When</th>
-                        <th className="px-2 py-1">Action</th>
-                        <th className="px-2 py-1">Rating</th>
-                        <th className="px-2 py-1">Text</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.timeline.map((item, index) => (
-                        <tr key={`${item.ts}-${index}`} className="bg-ink-950/50 text-silver-300">
-                          <td className="whitespace-nowrap rounded-l-md px-2 py-1 text-silver-400">
-                            {formatWhen(item.ts)}
-                          </td>
-                          <td className="px-2 py-1">{EVENT_LABEL[item.type] ?? item.type}</td>
-                          <td className="px-2 py-1">{item.rating ? `${item.rating}★` : "—"}</td>
-                          <td className="max-w-[240px] truncate rounded-r-md px-2 py-1 text-silver-400">
-                            {item.review || "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="mt-2 text-[11.5px] text-silver-500">
-                  No tracked visits in the retention window.
-                </p>
-              )}
-            </div>
+            <CustomerHistory key={detail.id} rows={history} name={displayName(detail)} />
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10.5px] text-silver-600">

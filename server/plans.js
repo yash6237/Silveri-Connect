@@ -13,8 +13,8 @@ const PLAN_KEY = "plans/catalogue";
 // Bumped when new default plans are shipped. Catalogues saved before this
 // marker get the missing defaults merged in on read; once an admin saves the
 // merged list, deletions stick instead of being resurrected forever.
-const CATALOGUE_VERSION = 2;
-const MAX_PLANS = 24;
+const CATALOGUE_VERSION = 3;
+export const MAX_PLANS = 60;
 // Long Growth combo names ("... + Waiting Queue + Digital Reward") need more
 // than 40 chars; truncating them made the pricing page end mid-word.
 const MAX_LABEL = 64;
@@ -22,6 +22,32 @@ const MAX_LABEL = 64;
 // label; that exact prefix is safe to restore without touching admin renames.
 const LEGACY_MAX_LABEL = 40;
 const MAX_MONTHS = 60;
+
+/** Billing durations. A missing price means "not offered"; 0 never means free. */
+export const PLAN_DURATIONS = { monthly: 1, quarterly: 3, halfYearly: 6, yearly: 12 };
+const MAX_POINTS = 12;
+
+/** What each product gives inside a package, with the owner dashboard. */
+const PACKAGE_POINTS = {
+  review: ["QR review page", "AI-assisted review drafts", "Owner review dashboard", "Scan and rating numbers"],
+  menu: ["QR digital menu page", "Owner menu editor", "Mobile-friendly menu", "Menu scan numbers"],
+  queue: ["Customer login and token", "Live queue position", "Staff queue console", "Daily token history"],
+  rewards: ["Customer reward request", "Mobile OTP check", "Owner approval before points", "Points history"],
+};
+const SINGLE_POINTS = {
+  review: ["User review page and QR", "Total, positive and negative reviews"],
+  menu: ["User menu page and QR", "Menu scan numbers"],
+  queue: ["User queue page and QR", "Today's token numbers"],
+  rewards: ["User reward page and QR", "Reward request numbers"],
+};
+const SCALE_POINTS = [
+  "Choose any product combination",
+  "Custom limits for scans, staff logins, outlets and QR codes",
+  "Custom branding",
+  "Custom dashboard and reports",
+  "Custom support and onboarding",
+  "Many outlets or branches",
+];
 
 export const DEFAULT_PLANS = [
   // Legacy ids remain first so old subscriptions and payments keep resolving.
@@ -44,7 +70,37 @@ export const DEFAULT_PLANS = [
   { id: "growth-review-queue-reward", label: "Growth - QR Review + Waiting Queue + Digital Reward", months: 1, price: 1999, active: true, order: 16, tier: "growth", features: ["review", "queue", "rewards"] },
   { id: "growth-all", label: "Growth - All four products", months: 1, price: 2299, active: true, order: 17, tier: "growth", features: ["review", "menu", "queue", "rewards"] },
   { id: "scale-custom", label: "Scale - Custom", months: 1, price: 0, active: true, order: 18, tier: "scale", features: ["review", "menu", "queue", "rewards"] },
+  // Single products without a dashboard. They ship without a price on purpose:
+  // the admin fills it in, and until then the website asks visitors to enquire.
+  { id: "single-review", label: "QR Review", months: 1, price: 0, active: true, order: 19, tier: "single", features: ["review"], since: 3 },
+  { id: "single-menu", label: "Digital Menu", months: 1, price: 0, active: true, order: 20, tier: "single", features: ["menu"], since: 3 },
+  { id: "single-queue", label: "Waiting Queue", months: 1, price: 0, active: true, order: 21, tier: "single", features: ["queue"], since: 3 },
+  { id: "single-reward", label: "Digital Rewards", months: 1, price: 0, active: true, order: 22, tier: "single", features: ["rewards"], since: 3 },
 ];
+
+function defaultPoints(plan) {
+  if (plan.tier === "scale") return SCALE_POINTS;
+  // A combination shows the points of each of its products on the website.
+  if (plan.features?.length !== 1) return [];
+  return (plan.tier === "single" ? SINGLE_POINTS : PACKAGE_POINTS)[plan.features[0]] || [];
+}
+
+function cleanPrice(value) {
+  const price = Math.round(Number(value));
+  return Number.isFinite(price) && price > 0 ? Math.min(10000000, price) : null;
+}
+
+/** Duration prices; catalogues saved before they existed derive them once. */
+function planPrices(raw, months, price) {
+  const out = { monthly: null, quarterly: null, halfYearly: null, yearly: null };
+  if (raw && typeof raw === "object") {
+    for (const key of Object.keys(out)) out[key] = cleanPrice(raw[key]);
+    return out;
+  }
+  const key = Object.keys(PLAN_DURATIONS).find((name) => PLAN_DURATIONS[name] === months);
+  if (key) out[key] = cleanPrice(price);
+  return out;
+}
 
 function slugId(value) {
   return (
@@ -73,13 +129,30 @@ function normalizePlan(raw, index) {
   const features = Array.isArray(raw?.features)
     ? Array.from(new Set(raw.features.map((v) => slugId(v)).filter((v) => allowed.includes(v))))
     : null;
-  const tier = ["starter", "growth", "scale", "custom", "free"].includes(raw?.tier) ? raw.tier : (features && features.length === 1 ? "starter" : features && features.length > 1 ? "growth" : "custom");
+  const tier = ["single", "starter", "growth", "scale", "custom", "free"].includes(raw?.tier) ? raw.tier : (features && features.length === 1 ? "starter" : features && features.length > 1 ? "growth" : "custom");
   const limits = raw?.limits && typeof raw.limits === "object" && !Array.isArray(raw.limits) ? raw.limits : undefined;
+  const safeMonths = Number.isFinite(months) ? Math.min(MAX_MONTHS, Math.max(1, months)) : 1;
+  const safePrice = Number.isFinite(price) ? Math.min(10000000, Math.max(0, price)) : 0;
+  const prices = planPrices(raw?.prices, safeMonths, safePrice);
+  // `months` + `price` stay for older code: they mirror the shortest duration sold.
+  const first = raw?.prices ? Object.keys(PLAN_DURATIONS).find((key) => prices[key]) : "";
   return {
     id,
     label,
-    months: Number.isFinite(months) ? Math.min(MAX_MONTHS, Math.max(1, months)) : 1,
-    price: Number.isFinite(price) ? Math.min(10000000, Math.max(0, price)) : 0,
+    months: first ? PLAN_DURATIONS[first] : safeMonths,
+    price: first ? prices[first] : raw?.prices && Object.values(PLAN_DURATIONS).includes(safeMonths) ? 0 : safePrice,
+    prices,
+    ...(typeof raw?.description === "string"
+      ? { description: raw.description.replace(/\s+/g, " ").trim().slice(0, 240) }
+      : {}),
+    ...(Array.isArray(raw?.points)
+      ? {
+          points: raw.points
+            .map((point) => String(point || "").replace(/\s+/g, " ").trim().slice(0, 120))
+            .filter(Boolean)
+            .slice(0, MAX_POINTS),
+        }
+      : {}),
     active: raw?.active !== false,
     order: Number.isFinite(Number(raw?.order)) ? Number(raw.order) : index,
     features,
@@ -105,7 +178,12 @@ function normalizePlans(items) {
 }
 
 function defaultPlans() {
-  return DEFAULT_PLANS.map((item) => ({ ...item }));
+  return withContent(normalizePlans(DEFAULT_PLANS));
+}
+
+/** Plans saved before descriptions and points existed show the shipped points. */
+function withContent(items) {
+  return items.map((item) => ({ ...item, description: item.description ?? "", points: item.points ?? defaultPoints(item) }));
 }
 
 /** Stored catalogue, or null when it has never been edited. */
@@ -133,12 +211,15 @@ export async function readPlanDoc() {
   let finalItems = enriched;
   if (Number(value.version || 0) < CATALOGUE_VERSION) {
     const known = new Set(enriched.map((item) => item.id));
+    const version = Number(value.version || 0);
     finalItems = normalizePlans([
       ...enriched,
-      ...DEFAULT_PLANS.filter((plan) => !known.has(plan.id)).map((plan) => ({ ...plan })),
+      // From version 2 on, a missing older default was deleted by an admin; only
+      // plans shipped after the stored version are added.
+      ...DEFAULT_PLANS.filter((plan) => !known.has(plan.id) && (version < 2 || (plan.since || 2) > version)),
     ]);
   }
-  return { ...value, items: finalItems };
+  return { ...value, items: withContent(finalItems) };
 }
 
 /** Admin read: seeds defaults on the first call so edits are durable. */
@@ -170,9 +251,16 @@ export async function findPlan(id) {
 export async function savePlans(items) {
   const next = {
     version: CATALOGUE_VERSION,
-    items: normalizePlans(items),
+    items: withContent(normalizePlans(items)),
     updatedAt: new Date().toISOString(),
   };
   await dbSet(PLAN_KEY, next);
   return next;
+}
+
+/** Price and months of one duration, or null when the plan does not sell it. */
+export function planDuration(plan, duration) {
+  const months = PLAN_DURATIONS[duration];
+  const price = plan?.prices?.[duration];
+  return months && price ? { duration, months, price } : null;
 }

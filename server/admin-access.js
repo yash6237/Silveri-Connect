@@ -117,6 +117,7 @@ export async function createApprovalRequest(request) {
     status: "pending",
     method: String(request.method || "POST").toUpperCase(),
     path: String(request.path || ""),
+    summary: request.summary || null,
     body: request.body && typeof request.body === "object" ? request.body : {},
     note: String(request.note || "").slice(0, 400),
     requestedBy: request.requestedBy || null,
