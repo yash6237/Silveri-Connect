@@ -67,6 +67,7 @@ check("password reset default is 15 minutes", signup.includes('ttlMinutes("RESET
 check("Leads Need reads message before why", leads.includes('return lead.message || lead.why || "";'));
 
 check("admin QR review keeps the scoped stat grid", admin.includes('"QR review clients"') && admin.includes("cards={") && admin.includes("scopeStats.map"));
+check("All Business has count cards on top, before the linked businesses", admin.includes('label: "Plan expired", value: expired') && admin.indexOf("cards={") < admin.indexOf("<LinkedBusinessEditor"));
 check("admin business list exposes linked-business editor", admin.includes("<LinkedBusinessEditor"));
 check("owner history is wired", owner.includes("<HistoryPanel") && owner.includes('id: "history"'));
 check("owner review categories child exists", owner.includes('id: "texts-categories"'));

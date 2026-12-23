@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import {
+  Ban,
   BarChart3,
   Building2,
+  CalendarClock,
   Check,
   ChevronDown,
   CreditCard,
@@ -352,7 +354,7 @@ function moduleMetric(rest: Restaurant, scope: ModuleScope): string {
     const sections = rest.menu?.sections ?? [];
     const items = sections.reduce((sum, section) => sum + (section.items?.length ?? 0), 0);
     const live = sections.reduce(
-      (sum, section) => sum + (section.items?.filter((item) => item.active)?.length ?? 0),
+      (sum, section) => sum + (section.items?.filter((item) => item.active && !item.outOfStock)?.length ?? 0),
       0
     );
     return `${sections.length} sections · ${items} items · ${live} available`;
@@ -1147,7 +1149,7 @@ function AdminConsole() {
         (sum, rest) =>
           sum +
           (rest.menu?.sections ?? []).reduce(
-            (n, section) => n + (section.items?.filter((item) => item.active)?.length ?? 0),
+            (n, section) => n + (section.items?.filter((item) => item.active && !item.outOfStock)?.length ?? 0),
             0
           ),
         0
@@ -1185,7 +1187,17 @@ function AdminConsole() {
         },
       ];
     }
-    return [];
+    // All Business: same rules as the status filter, so the numbers always match it.
+    const disabled = scopedBusinesses.filter((rest) => rest.status === "disabled").length;
+    const expired = scopedBusinesses.filter(
+      (rest) => rest.status !== "disabled" && rest.subscription?.status === "expired"
+    ).length;
+    return [
+      { label: "Businesses", value: scopedBusinesses.length, icon: Store },
+      { label: "Active", value: scopedBusinesses.length - disabled - expired, icon: Check, tone: "text-emerald-400" },
+      { label: "Plan expired", value: expired, icon: CalendarClock },
+      { label: "Disabled", value: disabled, icon: Ban },
+    ];
   }, [scopedBusinesses, businessScope]);
 
   const planUsage = useMemo(() => {
@@ -2152,20 +2164,6 @@ function AdminConsole() {
 
       {isBusinessList ? (
         <div className="mt-5 space-y-4">
-          {view === "business-all" ? (
-            <LinkedBusinessEditor
-              token={token}
-              restaurants={restaurants}
-              plans={plans}
-              onUpdated={(next) =>
-                setRestaurants((prev) =>
-                  prev.map((item) => (item.id === next.id ? next : item))
-                )
-              }
-              onToast={pushToast}
-            />
-          ) : null}
-
           <ListLayout
             title={
               businessScope === "review"
@@ -2177,21 +2175,17 @@ function AdminConsole() {
                     : "All businesses"
             }
             summary={`${visibleBusinesses.length} of ${scopedBusinesses.length} shown`}
-            cards={
-              businessScope
-                ? scopeStats.map((stat) => (
-                    <Stat
-                      key={stat.label}
-                      label={stat.label}
-                      value={stat.value}
-                      icon={stat.icon}
-                      tone={stat.tone}
-                      loading={!overview && !dataError}
-                      error={dataError}
-                    />
-                  ))
-                : undefined
-            }
+            cards={scopeStats.map((stat) => (
+              <Stat
+                key={stat.label}
+                label={stat.label}
+                value={stat.value}
+                icon={stat.icon}
+                tone={stat.tone}
+                loading={!overview && !dataError}
+                error={dataError}
+              />
+            ))}
             actions={
               <button type="button" onClick={() => downloadCsv("silveri-businesses", visibleBusinesses, [{header:"Business",value:(r)=>r.name},{header:"Type",value:(r)=>r.type},{header:"Owner",value:(r)=>r.ownerName||""},{header:"Email",value:(r)=>r.owner?.email||""},{header:"Phone",value:(r)=>r.phone||""},{header:"Plan",value:(r)=>r.subscription?.planLabel||r.subscription?.plan||""},{header:"Status",value:(r)=>r.status},{header:"Plan status",value:(r)=>r.subscription?.status||""},{header:"Ends",value:(r)=>r.subscription?.endDate||""},{header:"QRs",value:(r)=> (r.qrs?.length||0)},{header:"Scans",value:(r)=> (r.stats?.scans||0)}])} disabled={visibleBusinesses.length===0} className="rounded-lg border border-white/15 px-2.5 py-1.5 text-[10.5px] hover:bg-white/5 disabled:opacity-40">Export CSV</button>
             }
@@ -2331,6 +2325,7 @@ function AdminConsole() {
                                 modules.review ? "reviews" : "",
                                 modules.menu ? "menu" : "",
                                 modules.queue ? "queue" : "",
+                                modules.rewards ? "rewards" : "",
                               ]
                                 .filter(Boolean)
                                 .join(" · ")}{" "}
@@ -2662,6 +2657,20 @@ function AdminConsole() {
               </div>
             ) : null}
           </ListLayout>
+
+          {view === "business-all" ? (
+            <LinkedBusinessEditor
+              token={token}
+              restaurants={restaurants}
+              plans={plans}
+              onUpdated={(next) =>
+                setRestaurants((prev) =>
+                  prev.map((item) => (item.id === next.id ? next : item))
+                )
+              }
+              onToast={pushToast}
+            />
+          ) : null}
         </div>
       ) : null}
 
