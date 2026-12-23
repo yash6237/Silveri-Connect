@@ -111,5 +111,10 @@ check(
     publicReview.includes("Was this easy to use?")
 );
 
+// A page without its rule works locally but is a 404 on the live site.
+const pages = [...new Set([...routes.matchAll(/first === "([a-z-]+)"/g)].map((match) => match[1]))];
+const unserved = pages.filter((page) => !new RegExp(`from = "/${page}(/[^"]*)?"`).test(netlify));
+check(`every page of the app is served on the live site${unserved.length ? ` (missing: ${unserved.join(", ")})` : ""}`, pages.length > 20 && unserved.length === 0);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

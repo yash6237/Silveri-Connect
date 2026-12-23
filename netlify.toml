@@ -128,6 +128,12 @@
   to = "/index.html"
   status = 200
 
+# Link in the sign-up confirmation email.
+[[redirects]]
+  from = "/confirm-email"
+  to = "/index.html"
+  status = 200
+
 [[redirects]]
   from = "/find"
   to = "/index.html"
@@ -318,6 +324,12 @@
   for = "/signup"
   [headers.values]
     Cache-Control = "no-store, max-age=0"
+
+[[headers]]
+  for = "/confirm-email"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
+    X-Robots-Tag = "noindex, nofollow"
 
 [[headers]]
   for = "/owner/*"
