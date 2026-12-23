@@ -13,7 +13,7 @@ const PLAN_KEY = "plans/catalogue";
 // Bumped when new default plans are shipped. Catalogues saved before this
 // marker get the missing defaults merged in on read; once an admin saves the
 // merged list, deletions stick instead of being resurrected forever.
-const CATALOGUE_VERSION = 3;
+const CATALOGUE_VERSION = 4;
 export const MAX_PLANS = 60;
 // Long Growth combo names ("... + Waiting Queue + Digital Reward") need more
 // than 40 chars; truncating them made the pricing page end mid-word.
@@ -70,13 +70,31 @@ export const DEFAULT_PLANS = [
   { id: "growth-review-queue-reward", label: "Growth - QR Review + Waiting Queue + Digital Reward", months: 1, price: 1999, active: true, order: 16, tier: "growth", features: ["review", "queue", "rewards"] },
   { id: "growth-all", label: "Growth - All four products", months: 1, price: 2299, active: true, order: 17, tier: "growth", features: ["review", "menu", "queue", "rewards"] },
   { id: "scale-custom", label: "Scale - Custom", months: 1, price: 0, active: true, order: 18, tier: "scale", features: ["review", "menu", "queue", "rewards"] },
-  // Single products without a dashboard. They ship without a price on purpose:
-  // the admin fills it in, and until then the website asks visitors to enquire.
-  { id: "single-review", label: "QR Review", months: 1, price: 0, active: true, order: 19, tier: "single", features: ["review"], since: 3 },
-  { id: "single-menu", label: "Digital Menu", months: 1, price: 0, active: true, order: 20, tier: "single", features: ["menu"], since: 3 },
-  { id: "single-queue", label: "Waiting Queue", months: 1, price: 0, active: true, order: 21, tier: "single", features: ["queue"], since: 3 },
-  { id: "single-reward", label: "Digital Rewards", months: 1, price: 0, active: true, order: 22, tier: "single", features: ["rewards"], since: 3 },
+  // Single products without a dashboard.
+  { id: "single-review", label: "QR Review", months: 1, price: 399, active: true, order: 19, tier: "single", features: ["review"], since: 3 },
+  { id: "single-menu", label: "Digital Menu", months: 1, price: 349, active: true, order: 20, tier: "single", features: ["menu"], since: 3 },
+  { id: "single-queue", label: "Waiting Queue", months: 1, price: 499, active: true, order: 21, tier: "single", features: ["queue"], since: 3 },
+  { id: "single-reward", label: "Digital Rewards", months: 1, price: 449, active: true, order: 22, tier: "single", features: ["rewards"], since: 3 },
 ];
+
+/**
+ * Starting prices for longer durations until the business owner sets the final
+ * ones in Plans: 5%, 10% and 20% below paying monthly, ending in 9.
+ */
+const LONGER_DURATIONS = { quarterly: 0.95, halfYearly: 0.9, yearly: 0.8 };
+
+/** Fills only blank prices; a price already set by an admin is never changed. */
+function withStartingPrices(item) {
+  const seed = DEFAULT_PLANS.find((plan) => slugId(plan.id) === item.id);
+  if (!["single", "starter", "growth"].includes(seed?.tier)) return item;
+  const monthly = item.prices.monthly || (seed.tier === "single" ? seed.price : null);
+  if (!monthly) return item;
+  const prices = { ...item.prices, monthly };
+  for (const [key, rate] of Object.entries(LONGER_DURATIONS)) {
+    prices[key] ??= Math.max(1, Math.round((monthly * PLAN_DURATIONS[key] * rate) / 10) * 10 - 1);
+  }
+  return { ...item, prices, months: 1, price: monthly };
+}
 
 function defaultPoints(plan) {
   if (plan.tier === "scale") return SCALE_POINTS;
@@ -178,7 +196,7 @@ function normalizePlans(items) {
 }
 
 function defaultPlans() {
-  return withContent(normalizePlans(DEFAULT_PLANS));
+  return withContent(normalizePlans(DEFAULT_PLANS).map(withStartingPrices));
 }
 
 /** Plans saved before descriptions and points existed show the shipped points. */
@@ -217,7 +235,7 @@ export async function readPlanDoc() {
       // From version 2 on, a missing older default was deleted by an admin; only
       // plans shipped after the stored version are added.
       ...DEFAULT_PLANS.filter((plan) => !known.has(plan.id) && (version < 2 || (plan.since || 2) > version)),
-    ]);
+    ]).map(withStartingPrices);
   }
   return { ...value, items: withContent(finalItems) };
 }

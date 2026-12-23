@@ -99,6 +99,22 @@ try {
       JSON.stringify(restored.find((plan) => plan.id === "growth-review-menu-queue")?.label)
     );
   }
+  // A live catalogue from before the longer durations: blanks get a starting
+  // price once, prices set by an admin stay.
+  const stored = (yearly) => ({
+    id: "starter-menu", label: "Starter - Digital Menu", months: 1, price: 1000, tier: "starter", features: ["menu"], active: true,
+    ...(yearly === undefined ? {} : { prices: { monthly: 1000, quarterly: null, halfYearly: null, yearly } }),
+  });
+  const pricesAfter = async (doc) => {
+    await dbSet(PLAN_KEY, doc);
+    return (await (await fetch(`${BASE}/api/public/plans`)).json()).plans.find((plan) => plan.id === "starter-menu").prices;
+  };
+  const filled = await pricesAfter({ version: 2, items: [stored()] });
+  check("older live catalogue gets longer durations from its own monthly price", filled.monthly === 1000 && filled.quarterly === 2849 && filled.halfYearly === 5399 && filled.yearly === 9599, JSON.stringify(filled));
+  const kept = await pricesAfter({ version: 3, items: [stored(7777)] });
+  check("a price set by an admin is not changed", kept.monthly === 1000 && kept.yearly === 7777, JSON.stringify(kept));
+  const emptied = await pricesAfter({ version: 4, items: [stored(null)] });
+  check("a price emptied later is not filled again", emptied.yearly === null, JSON.stringify(emptied));
 } finally {
   if (previous) await dbSet(PLAN_KEY, previous);
   else await dbDel(PLAN_KEY);

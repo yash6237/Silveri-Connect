@@ -145,10 +145,24 @@ const website = async () => {
   const res = await fetch(`${BASE}/api/public/plans`);
   return { cache: res.headers.get("cache-control"), plans: (await res.json()).plans };
 };
-const original = await catalogue();
-const review = original.find((plan) => plan.id === "starter-review");
-check("old monthly prices are kept", review.prices.monthly === 799 && review.prices.yearly === null, review);
-check("four single products ship without a price", original.filter((plan) => plan.tier === "single" && !plan.price).length === 4);
+const shipped = await catalogue();
+const review = shipped.find((plan) => plan.id === "starter-review");
+check("old monthly prices are kept", review.prices.monthly === 799 && review.price === 799, review);
+const sellable = shipped.filter((plan) => ["single", "starter", "growth"].includes(plan.tier));
+check(
+  "every product and combination ships with all four prices, longer is cheaper per month",
+  sellable.length === 18 &&
+    sellable.every(({ prices }) => {
+      const perMonth = [prices.monthly, prices.quarterly / 3, prices.halfYearly / 6, prices.yearly / 12];
+      return perMonth.every((value, index) => value > 0 && (index === 0 || value < perMonth[index - 1]));
+    }),
+  sellable.map((plan) => [plan.id, plan.prices])
+);
+check("Scale has no price", shipped.filter((plan) => plan.tier === "scale").every((plan) => !plan.price));
+// The rest works on a catalogue where the admin sells monthly only.
+const original = shipped.map((plan) => ({ ...plan, prices: { ...plan.prices, quarterly: null, halfYearly: null, yearly: null } }));
+await savePlans(original);
+check("a price the admin empties stays empty", (await website()).plans.find((plan) => plan.id === "starter-review").prices.yearly === null);
 const C = await makeStore("c", { plan: "starter-review", duration: "monthly" });
 check("subscription stores price and duration", C.subscription.amount === 799 && C.subscription.duration === "monthly" && C.subscription.listPrice === 799, C.subscription);
 check(
@@ -207,7 +221,7 @@ const lineList = (await call("/api/owner/queue", { token: line.session })).json;
 const lineEntry = JSON.stringify(lineList).match(/qe_[0-9a-f]+/)?.[0];
 check("single queue owner can call a guest", lineGuest.status === 201 && (await post(`/api/owner/queue/${lineEntry}/recall`, {}, line.session)).status === 200, [lineGuest.json, lineEntry]);
 check("starter with a dashboard still edits", (await call("/api/owner/profile", { method: "PATCH", token: C.owner, body: { phone: "9811100000" } })).status === 200);
-await savePlans(original);
+await savePlans(shipped);
 
 /* ------------------------------ Owner: Digital Menu --------------------------- */
 const D = await makeStore("d");
@@ -228,9 +242,9 @@ const shownMenu = await publicMenu();
 check("disabled item and disabled category are hidden", shownMenu.length === 1 && shownMenu[0].items.length === 1, shownMenu);
 check("out of stock item is shown with its label", shownMenu[0].items[0].id === "i1" && shownMenu[0].items[0].outOfStock === true);
 const order = (id) => post("/api/orders", { slug: D.storeCode, items: [{ id, qty: 1 }] });
-const soldOut = await order("i1");
-check("out of stock item cannot be ordered", soldOut.status === 409 && /out of stock/.test(soldOut.json.error), soldOut);
-check("item of a disabled category cannot be ordered", (await order("i3")).status === 400);
+const refused = await order("i1");
+check("the menu no longer takes orders", refused.status === 410 && !refused.json.order, refused);
+check("no order is saved", (await call("/api/owner/orders", { token: D.owner })).json.orders.length === 0);
 const menuLog = (await call("/api/owner/activity?module=menu", { token: D.owner })).json.activity;
 const menuFields = menuLog[0].changes.map((row) => `${row.field}:${row.before}>${row.after}`);
 check(

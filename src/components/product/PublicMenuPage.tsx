@@ -1,23 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Check,
   ChevronLeft,
-  ChevronRight,
   Leaf,
   Loader2,
-  Minus,
-  Plus,
   RefreshCw,
   Search,
-  Send,
-  ShoppingBag,
   ThumbsDown,
   ThumbsUp,
   X,
 } from "lucide-react";
 import clsx from "clsx";
-import { getPublicMenu, placeOrder, recordEvent, type MenuItem, type MenuPayload } from "../../lib/app-api";
+import { getPublicMenu, recordEvent, type MenuItem, type MenuPayload } from "../../lib/app-api";
 import { rememberStore, storePlace } from "../../lib/store";
 import { isFeatureDisabled } from "../../lib/entitlements";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
@@ -32,11 +26,6 @@ type Step = "loading" | "error" | "ready";
 function eventSlugFor(restaurant: Pick<MenuPayload["restaurant"], "id" | "slug" | "storeCode">, fallback: string): string {
   if (restaurant.id === "demo_business" || fallback === "silveri-demo") return fallback;
   return restaurant.storeCode || restaurant.slug || fallback;
-}
-
-function priceNumber(value: string): number {
-  const match = String(value || "").match(/(\d+(?:\.\d+)?)/);
-  return match ? Number(match[1]) : 0;
 }
 
 function DietDot({ diet }: { diet?: MenuItem["diet"] }) {
@@ -64,15 +53,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
   const [query, setQuery] = useState("");
   const [vegOnly, setVegOnly] = useState(false);
   const [activeSection, setActiveSection] = useState("");
-  const [cart, setCart] = useState<Record<string, number>>({});
-  const [cartOpen, setCartOpen] = useState(false);
-  const [placing, setPlacing] = useState(false);
-  const [orderError, setOrderError] = useState("");
-  const [placed, setPlaced] = useState<{ id: string; total: number } | null>(null);
   const [easeChoice, setEaseChoice] = useState<"" | "easy" | "hard">("");
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [note, setNote] = useState("");
   const menuViewLogged = useRef("");
 
   const load = async () => {
@@ -102,15 +83,6 @@ export function PublicMenuPage({ slug }: { slug: string }) {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
-
-  useEffect(() => {
-    if (!cartOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setCartOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [cartOpen]);
 
   const place = data ? storePlace(data.restaurant) : "";
   const menuPath = data
@@ -179,74 +151,6 @@ export function PublicMenuPage({ slug }: { slug: string }) {
     };
   }, [menuStats, query, vegOnly, activeCategory]);
 
-  const catalogue = useMemo(() => {
-    const map = new Map<string, MenuItem>();
-    for (const section of data?.sections ?? []) {
-      for (const item of section.items ?? []) {
-        if (item.active !== false && !item.outOfStock) map.set(item.id, item);
-      }
-    }
-    return map;
-  }, [data]);
-
-  const cartLines = useMemo(
-    () =>
-      Object.entries(cart)
-        .map(([id, qty]) => {
-          const item = catalogue.get(id);
-          if (!item || qty <= 0) return null;
-          return { item, qty, lineTotal: priceNumber(item.price) * qty };
-        })
-        .filter(Boolean) as Array<{ item: MenuItem; qty: number; lineTotal: number }>,
-    [cart, catalogue]
-  );
-
-  const cartCount = cartLines.reduce((sum, line) => sum + line.qty, 0);
-  const cartTotal = cartLines.reduce((sum, line) => sum + line.lineTotal, 0);
-
-  const addItem = (item: MenuItem) => {
-    setCart((current) => ({ ...current, [item.id]: Math.min(50, (current[item.id] || 0) + 1) }));
-    setPlaced(null);
-  };
-
-  const setQty = (id: string, qty: number) => {
-    setCart((current) => {
-      const next = { ...current };
-      if (qty <= 0) delete next[id];
-      else next[id] = Math.min(50, qty);
-      return next;
-    });
-  };
-
-  const submitOrder = async () => {
-    if (!data || cartLines.length === 0 || placing) return;
-    setPlacing(true);
-    setOrderError("");
-    setEaseChoice("");
-    try {
-      const result = await placeOrder({
-        slug: data.restaurant.storeCode || data.restaurant.slug,
-        restaurantId: data.restaurant.id,
-        items: cartLines.map((line) => ({ id: line.item.id, qty: line.qty })),
-        name: name.trim(),
-        phone: phone.trim(),
-        note: note.trim(),
-      });
-      setPlaced({ id: result.order.id, total: result.order.total });
-      void recordEvent({
-        slug: eventSlugFor(data.restaurant, slug),
-        restaurantId: data.restaurant.id,
-        type: "order",
-      });
-      setCart({});
-      setNote("");
-    } catch (err) {
-      setOrderError(err instanceof Error ? err.message : "Could not place the order.");
-    } finally {
-      setPlacing(false);
-    }
-  };
-
   if (step !== "ready" || !data) {
     return (
       <ProductShell maxWidth="max-w-md" label="Menu">
@@ -293,7 +197,6 @@ export function PublicMenuPage({ slug }: { slug: string }) {
   }
 
   const menuSections = sections.all;
-  const isDemo = data.restaurant.id === "demo_business" || slug === "silveri-demo";
   const showSearch = menuStats.total > 3 || Boolean(query);
   const showVegFilter = menuStats.hasVeg && menuStats.hasNonVeg;
   const filtering = Boolean(query.trim()) || vegOnly;
@@ -304,7 +207,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
 
   return (
     <ProductShell maxWidth="max-w-xl" label="Digital Menu">
-      <div className="mx-auto w-full max-w-xl pb-28">
+      <div className="mx-auto w-full max-w-xl">
         <BusinessHeader
           store={data.restaurant}
           outletPurpose="menu"
@@ -472,15 +375,13 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                     </div>
                     <ul className="space-y-2.5">
                       {items.map((item) => {
-                        const inCart = cart[item.id] || 0;
                         return (
                           <li
                             key={item.id}
                             className={clsx(
                               "flex gap-3 rounded-2xl border p-2.5 transition sm:p-3",
-                              inCart > 0
-                                ? "border-amber-500/35 bg-amber-500/[0.05]"
-                                : "border-white/[0.07] bg-white/[0.025] hover:border-white/15"
+                              "border-white/[0.07] bg-white/[0.025]",
+                              item.outOfStock && "opacity-70"
                             )}
                           >
                             {item.image ? (
@@ -511,55 +412,12 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                               ) : null}
 
                               {item.outOfStock ? (
-                                <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+                                <p className="mt-auto pt-2">
                                   <span className="rounded-full border border-rose-400/30 bg-rose-400/10 px-2.5 py-1 text-[11px] font-semibold text-rose-200">
                                     Out of stock
                                   </span>
-                                  {isDemo ? null : (
-                                    <button
-                                      type="button"
-                                      disabled
-                                      className="inline-flex min-h-[34px] cursor-not-allowed items-center gap-1.5 rounded-xl border border-white/10 px-3 text-[11px] font-bold text-silver-600"
-                                    >
-                                      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add
-                                    </button>
-                                  )}
-                                </div>
-                              ) : isDemo ? null : (
-                                <div className="mt-auto flex items-center justify-end pt-2">
-                                  {inCart > 0 ? (
-                                    <div className="inline-flex items-center overflow-hidden rounded-xl border border-amber-500/40 bg-ink-950/60">
-                                      <button
-                                        type="button"
-                                        onClick={() => setQty(item.id, inCart - 1)}
-                                        aria-label={`Remove one ${item.name}`}
-                                        className="grid h-8 w-8 place-items-center text-silver-300 transition hover:bg-white/[0.06] hover:text-white"
-                                      >
-                                        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                                      </button>
-                                      <span className="w-7 text-center text-[12px] font-bold text-white">
-                                        {inCart}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => setQty(item.id, inCart + 1)}
-                                        aria-label={`Add another ${item.name}`}
-                                        className="grid h-8 w-8 place-items-center bg-amber-500/15 text-amber-200 transition hover:bg-amber-500/25"
-                                      >
-                                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => addItem(item)}
-                                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 text-[11px] font-bold text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/20 active:scale-[0.98]"
-                                    >
-                                      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add
-                                    </button>
-                                  )}
-                                </div>
-                              )}
+                                </p>
+                              ) : null}
                             </div>
                           </li>
                         );
@@ -570,9 +428,46 @@ export function PublicMenuPage({ slug }: { slug: string }) {
               })}
             </div>
 
-            <p className="mt-5 rounded-2xl border border-white/[0.07] bg-white/[0.02] px-3.5 py-3 text-[10.5px] leading-relaxed text-silver-500">
-              Orders are requests. Pay at the counter; your name and phone are shown to the staff only.
-            </p>
+            <div className="mt-5 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-3">
+              {easeChoice === "" ? (
+                <>
+                  <p className="text-[12px] font-medium text-silver-300">
+                    Was this menu easy to use?
+                  </p>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { key: "easy", label: "Easy", icon: ThumbsUp, tone: "text-emerald-200 border-emerald-400/25 bg-emerald-400/[0.08]" },
+                        { key: "hard", label: "Not easy", icon: ThumbsDown, tone: "text-silver-300 border-white/10 bg-white/[0.03]" },
+                      ] as const
+                    ).map((option) => (
+                      <button
+                        key={option.key}
+                        type="button"
+                        onClick={() => {
+                          setEaseChoice(option.key);
+                          void recordEvent({
+                            slug: eventSlugFor(data.restaurant, slug),
+                            restaurantId: data.restaurant.id,
+                            brandId: data.restaurant.brandId,
+                            type: "ease",
+                            rating: option.key === "easy" ? 5 : 1,
+                          });
+                        }}
+                        className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition hover:brightness-110 ${option.tone}`}
+                      >
+                        <option.icon className="h-3.5 w-3.5" aria-hidden="true" />
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p role="status" className="text-center text-[12px] text-silver-400">
+                  Thanks, noted.
+                </p>
+              )}
+            </div>
           </>
         )}
 
@@ -586,275 +481,6 @@ export function PublicMenuPage({ slug }: { slug: string }) {
         </div>
       </div>
 
-      {!isDemo && cartCount > 0 && !cartOpen ? (
-        <div className="fixed inset-x-0 bottom-3 z-40 mx-auto w-[calc(100%-1.5rem)] max-w-xl">
-          <button
-            type="button"
-            onClick={() => {
-              setCartOpen(true);
-              setOrderError("");
-            }}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-500/45 bg-ink-900/95 px-4 py-3 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.9)] backdrop-blur-xl transition hover:border-amber-400 active:scale-[0.995]"
-          >
-            <span className="flex items-center gap-2.5">
-              <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-300">
-                <ShoppingBag className="h-4 w-4" aria-hidden="true" />
-                <span className="absolute -right-1.5 -top-1.5 grid h-4 min-w-[16px] place-items-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-ink-950">
-                  {cartCount}
-                </span>
-              </span>
-              <span className="flex flex-col items-start leading-tight">
-                <span className="text-[12px] font-semibold text-white">
-                  {cartCount} item{cartCount === 1 ? "" : "s"}
-                </span>
-                <span className="text-[10px] font-medium text-silver-500">Tap to review your order</span>
-              </span>
-            </span>
-            <span className="flex items-center gap-1 text-[13px] font-bold text-amber-300">
-              ₹{cartTotal.toLocaleString("en-IN")}
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </span>
-          </button>
-        </div>
-      ) : null}
-
-      {cartOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4"
-          role="presentation"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setCartOpen(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="order-dialog-title"
-            className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-ink-900 shadow-2xl sm:rounded-3xl"
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-3.5 sm:px-5">
-              <div className="min-w-0">
-                <h2 id="order-dialog-title" className="font-display text-[16px] font-semibold text-white">
-                  {placed ? "Order placed" : "Your order"}
-                </h2>
-                {!placed ? (
-                  <p className="mt-0.5 truncate text-[10.5px] text-silver-500">
-                    {cartCount} item{cartCount === 1 ? "" : "s"} · {data.restaurant.name}
-                  </p>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                onClick={() => setCartOpen(false)}
-                aria-label="Close order"
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 text-silver-400 transition hover:border-white/20 hover:text-white"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            {placed ? (
-              <div className="overflow-y-auto p-5 text-center">
-                <span className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
-                  <Check className="h-6 w-6" aria-hidden="true" />
-                </span>
-                <p className="mt-3 text-[13px] font-semibold text-white">
-                  Order sent to {data.restaurant.name}
-                </p>
-                <p className="mt-1 text-[11.5px] text-silver-400">
-                  {placed.id.slice(-6).toUpperCase()} · ₹{placed.total.toLocaleString("en-IN")}
-                </p>
-                <p className="mt-2 text-[10.5px] leading-relaxed text-silver-500">
-                  The staff will call your name or phone. Pay at the counter when you collect.
-                </p>
-                <div className="mt-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-2.5 text-left">
-                  {easeChoice === "" ? (
-                    <>
-                      <p className="text-[10.5px] font-medium text-silver-300">
-                        Was ordering easy?
-                      </p>
-                      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                        {(
-                          [
-                            { key: "easy", label: "Easy", icon: ThumbsUp, tone: "text-emerald-200 border-emerald-400/25 bg-emerald-400/[0.08]" },
-                            { key: "hard", label: "Not easy", icon: ThumbsDown, tone: "text-silver-300 border-white/10 bg-white/[0.03]" },
-                          ] as const
-                        ).map((option) => (
-                          <button
-                            key={option.key}
-                            type="button"
-                            onClick={() => {
-                              setEaseChoice(option.key);
-                              void recordEvent({
-                                slug: eventSlugFor(data.restaurant, slug),
-                                restaurantId: data.restaurant.id,
-                                brandId: data.restaurant.brandId,
-                                type: "ease",
-                                rating: option.key === "easy" ? 5 : 1,
-                              });
-                            }}
-                            className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition hover:brightness-110 ${option.tone}`}
-                          >
-                            <option.icon className="h-3.5 w-3.5" aria-hidden="true" />
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  ) : (
-                    <p role="status" className="text-center text-[10.5px] text-silver-400">
-                      Thanks, noted.
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlaced(null);
-                    setCartOpen(false);
-                  }}
-                  className="mt-3 inline-flex min-h-[40px] w-full items-center justify-center rounded-xl bg-amber-500 px-3 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400"
-                >
-                  Back to the menu
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex-1 overflow-y-auto px-4 py-3 sm:px-5">
-                  <ul className="space-y-2">
-                    {cartLines.map((line) => (
-                      <li
-                        key={line.item.id}
-                        className="flex items-center gap-2.5 rounded-2xl border border-white/[0.07] bg-white/[0.025] p-2.5"
-                      >
-                        {line.item.image ? (
-                          <img
-                            src={line.item.image}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            className="h-11 w-11 shrink-0 rounded-lg object-cover ring-1 ring-white/10"
-                          />
-                        ) : null}
-                        <div className="min-w-0 flex-1">
-                          <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-white">
-                            <DietDot diet={line.item.diet} />
-                            <span className="truncate">{line.item.name}</span>
-                          </p>
-                          <p className="mt-0.5 text-[10.5px] text-silver-500">
-                            {line.item.price} × {line.qty}{" "}
-                            <span className="font-semibold text-silver-300">
-                              · ₹{line.lineTotal.toLocaleString("en-IN")}
-                            </span>
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 items-center overflow-hidden rounded-lg border border-white/10 bg-ink-950/60">
-                          <button
-                            type="button"
-                            onClick={() => setQty(line.item.id, line.qty - 1)}
-                            aria-label={`Remove one ${line.item.name}`}
-                            className="grid h-7 w-7 place-items-center text-silver-300 transition hover:bg-white/[0.06] hover:text-white"
-                          >
-                            <Minus className="h-3 w-3" aria-hidden="true" />
-                          </button>
-                          <span className="w-6 text-center text-[12px] font-bold text-white">
-                            {line.qty}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setQty(line.item.id, line.qty + 1)}
-                            aria-label={`Add another ${line.item.name}`}
-                            className="grid h-7 w-7 place-items-center bg-amber-500/15 text-amber-200 transition hover:bg-amber-500/25"
-                          >
-                            <Plus className="h-3 w-3" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-                    <label className="block">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-                        Name for staff
-                      </span>
-                      <input
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        placeholder="Your name"
-                        autoComplete="name"
-                        maxLength={80}
-                        className="mt-1.5 min-h-[42px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12.5px] text-white placeholder:text-silver-600 focus:border-amber-500/45 focus:outline-none"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-                        Phone <span className="normal-case tracking-normal text-silver-600">(optional)</span>
-                      </span>
-                      <input
-                        value={phone}
-                        onChange={(event) => setPhone(event.target.value)}
-                        placeholder="98765 43210"
-                        inputMode="tel"
-                        autoComplete="tel"
-                        maxLength={20}
-                        className="mt-1.5 min-h-[42px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12.5px] text-white placeholder:text-silver-600 focus:border-amber-500/45 focus:outline-none"
-                      />
-                    </label>
-                    <label className="block sm:col-span-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-                        Note for the kitchen <span className="normal-case tracking-normal text-silver-600">(optional)</span>
-                      </span>
-                      <input
-                        value={note}
-                        onChange={(event) => setNote(event.target.value)}
-                        placeholder="Less spicy, no onion, etc."
-                        maxLength={280}
-                        className="mt-1.5 min-h-[42px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3 text-[12.5px] text-white placeholder:text-silver-600 focus:border-amber-500/45 focus:outline-none"
-                      />
-                    </label>
-                  </div>
-
-                  {orderError ? (
-                    <p role="alert" className="mt-2.5 rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
-                      {orderError}
-                    </p>
-                  ) : null}
-                </div>
-
-                <div className="border-t border-white/[0.07] bg-ink-950/60 px-4 py-3.5 sm:px-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-                        Total
-                      </p>
-                      <p className="font-display text-xl font-bold text-white">
-                        ₹{cartTotal.toLocaleString("en-IN")}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void submitOrder()}
-                      disabled={placing || cartLines.length === 0}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 px-5 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:opacity-50"
-                    >
-                      {placing ? (
-                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      {placing ? "Sending…" : "Place order"}
-                    </button>
-                  </div>
-                  <p className="mt-2 text-[10px] leading-relaxed text-silver-500">
-                    Pay at the counter. Your name and phone are shared with staff only.
-                  </p>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      ) : null}
     </ProductShell>
   );
 }

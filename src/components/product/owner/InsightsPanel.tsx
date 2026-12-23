@@ -142,10 +142,9 @@ export function InsightsPanel({ credential, from, to }: { credential: string; fr
       icon: UtensilsCrossed,
       steps: [
         { label: "Opens", value: data.ux.menu.opens },
-        { label: "Orders", value: data.ux.menu.orders },
       ],
-      pct: data.ux.menu.orderPct,
-      pctLabel: "ordered",
+      pct: null,
+      pctLabel: "",
       note: "",
     });
   }
@@ -216,9 +215,11 @@ export function InsightsPanel({ credential, from, to }: { credential: string; fr
                             <span className="font-normal text-silver-500">· {row.note}</span>
                           ) : null}
                         </p>
-                        <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[10px] font-semibold text-silver-300">
-                          {row.pct == null ? "No data yet" : `${row.pct}% ${row.pctLabel}`}
-                        </span>
+                        {row.pctLabel ? (
+                          <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-0.5 text-[10px] font-semibold text-silver-300">
+                            {row.pct == null ? "No data yet" : `${row.pct}% ${row.pctLabel}`}
+                          </span>
+                        ) : null}
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-silver-400">
                         {row.steps.map((step, index) => (

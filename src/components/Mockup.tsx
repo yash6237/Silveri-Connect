@@ -103,9 +103,6 @@ function MenuMockup() {
           </div>
         ))}
       </div>
-      <div className="mt-auto flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/90 py-1.5 text-[9px] font-bold text-emerald-950">
-        <MessageCircle className="h-3 w-3" /> Order on WhatsApp
-      </div>
     </div>
   );
 }

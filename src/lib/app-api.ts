@@ -1859,24 +1859,6 @@ export async function getReviewTexts(
   );
 }
 
-export type PlaceOrderInput = {
-  slug: string;
-  restaurantId: string;
-  items: Array<{ id: string; qty: number }>;
-  name?: string;
-  phone?: string;
-  note?: string;
-};
-
-export async function placeOrder(
-  input: PlaceOrderInput
-): Promise<{ order: Pick<Order, "id" | "itemCount" | "total" | "status" | "ts"> }> {
-  return api("/orders", {
-    method: "POST",
-    body: JSON.stringify({ ...input, deviceId: getDeviceId() }),
-  });
-}
-
 export async function getOwnerOrders(credential: string): Promise<OrdersPayload> {
   return api(`/owner/orders${ownerQuery(credential)}`, {
     headers: ownerHeaders(credential),

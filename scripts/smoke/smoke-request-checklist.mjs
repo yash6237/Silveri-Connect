@@ -105,7 +105,8 @@ check(
   publicMenu.includes('type: "menu_view"') &&
     publicMenu.includes('type: "ease"') &&
     publicMenu.includes("eventSlugFor") &&
-    publicMenu.includes("Was ordering easy?") &&
+    publicMenu.includes("Was this menu easy to use?") &&
+    !publicMenu.includes("placeOrder") &&
     publicReview.includes('type: "ease"') &&
     publicReview.includes("Was this easy to use?")
 );

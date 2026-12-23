@@ -61,7 +61,7 @@ alone with `npm run server`, and query the database with `npm run db`.
 | `/signup?plan=&duration=` | public | Signup with the chosen plan |
 | `/confirm-email?token=` | public | One-time email confirmation (24 hours) |
 | `/review/:slug` | customer | Public review flow |
-| `/menu/:slug` | customer | Public menu (with in-menu search) |
+| `/menu/:slug` | customer | Public menu (with in-menu search). View only: customers cannot place orders |
 | `/queue/:slug` | customer | Mobile OTP, token button, live token, own history |
 | `/reward/:slug` | customer | Mobile OTP, reward request, own history |
 | `/find` | public | Brand + outlet search, sort, recent searches, nearest |
@@ -139,6 +139,8 @@ The first time the SQLite driver opens an empty database and finds the old
 
 - **Plans:** `GET /api/public/plans` and `GET/PUT /api/admin/plans` hold one price per
   duration (monthly, quarterly, half-yearly, yearly). A blank price is not shown on the website.
+  Starting prices for the longer durations are placeholders (5%, 10% and 20% below monthly);
+  change them in Plans.
 - **Signup:** the login works only after the email is confirmed and an admin approves.
   Confirmation is asked only when a mail provider is set and the mail really left.
 - **Owner lists:** `GET /api/owner/queue/users`, `GET /api/owner/reward/users`,
