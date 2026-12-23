@@ -368,6 +368,13 @@ check(
     accessCodesSrc.includes("Undo2")
 );
 check(
+  "access codes panel explains staff-code revoke vs owner email login",
+  accessCodesSrc.includes("Staff &amp; kiosk codes only") &&
+    accessCodesSrc.includes("owner&apos;s email") &&
+    accessCodesSrc.includes("All Business → Disable") &&
+    adminSrc.includes("owner email login is separate")
+);
+check(
   "store details form lives in All Business only (not module tabs)",
   /\{!businessScope \? \([\s\S]{0,220}<StoreDetailsForm/.test(adminSrc) &&
     (adminSrc.match(/<StoreDetailsForm/g) || []).length === 1 &&

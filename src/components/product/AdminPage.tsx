@@ -173,7 +173,7 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   },
   "access-codes": {
     title: "Access Codes",
-    subtitle: "Create, rotate and revoke 4-digit staff codes for each bought product combination.",
+    subtitle: "Create, rotate and revoke 4-digit staff/kiosk codes — owner email login is separate.",
   },
   "business-queue": {
     title: "Waiting Queue Businesses",

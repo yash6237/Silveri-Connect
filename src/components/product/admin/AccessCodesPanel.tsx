@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Copy, KeyRound, Loader2, RefreshCw, ShieldOff, Undo2 } from "lucide-react";
+import { Copy, Info, KeyRound, Loader2, RefreshCw, ShieldOff, Undo2 } from "lucide-react";
 import {
   copyText,
   createAccessCode,
@@ -95,6 +95,16 @@ export function AccessCodesPanel({
 
   return (
     <div className="mt-5 space-y-4">
+      <div className="flex items-start gap-2.5 rounded-xl border border-sky-400/20 bg-sky-400/[0.06] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-sky-100/80">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-300" aria-hidden="true" />
+        <p>
+          <span className="font-semibold text-sky-100">Staff &amp; kiosk codes only:</span>{" "}
+          revoking a code blocks that staff/PIN login immediately, but the business owner&apos;s email
+          and password login is separate and stays active. To block the owner&apos;s login too, use{" "}
+          <span className="font-semibold text-sky-100">All Business → Disable</span>.
+        </p>
+      </div>
+
       <section className="panel p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -102,8 +112,8 @@ export function AccessCodesPanel({
               Issue a 4-digit access code
             </h2>
             <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-silver-500">
-              Codes are hashed at rest. The value is shown once, so copy it before leaving this page.
-              A code can only open products that the business has bought.
+              Staff and kiosk codes for each bought product combination. Codes are hashed at rest,
+              the value is shown once, and a code can only open products that the business has bought.
             </p>
           </div>
           <button
