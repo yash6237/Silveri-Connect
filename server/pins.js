@@ -91,7 +91,7 @@ export async function createPin(input) {
   }
   const pin = input?.pin ? String(input.pin) : makePin();
   if (!/^\d{4}$/.test(pin)) {
-    throw Object.assign(new Error("The access code must be exactly 4 digits."), { status: 400 });
+    throw Object.assign(new Error("The assistant code must be exactly 4 digits."), { status: 400 });
   }
   const id = `pin_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   const days = input?.expiryDays;
@@ -117,10 +117,10 @@ export async function createPin(input) {
 
 export async function rotatePin(id, input) {
   const raw = await dbGet(`${PREFIX}${cleanId(id)}`);
-  if (!raw) throw Object.assign(new Error("Access code not found."), { status: 404 });
+  if (!raw) throw Object.assign(new Error("Assistant code not found."), { status: 404 });
   const pin = input?.pin ? String(input.pin) : makePin();
   if (!/^\d{4}$/.test(pin)) {
-    throw Object.assign(new Error("The access code must be exactly 4 digits."), { status: 400 });
+    throw Object.assign(new Error("The assistant code must be exactly 4 digits."), { status: 400 });
   }
   if (
     input?.expiryDays !== undefined &&
@@ -143,10 +143,35 @@ export async function rotatePin(id, input) {
   return { entry: publicView(normalize(next)), pin };
 }
 
+/** Give the same code more time. The code, its sessions and its scope stay as
+ *  they are; days are added to the current end date while it is still running. */
+export async function extendPin(id, input) {
+  const key = `${PREFIX}${cleanId(id)}`;
+  const raw = normalize(await dbGet(key));
+  const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+  if (!raw) throw fail("Assistant code not found.", 404);
+  if (raw.revokedAt) throw fail("This code was revoked. Cancel the revoke first, then extend it.", 409);
+  let expiresAt = null;
+  if (input?.until) {
+    // End of the chosen day in India, so the date shown is a full working day.
+    expiresAt = /^\d{4}-\d{2}-\d{2}$/.test(String(input.until))
+      ? Date.parse(`${input.until}T23:59:59+05:30`)
+      : NaN;
+    if (!(expiresAt > Date.now())) throw fail("Choose a date from today onwards.");
+  } else if (input?.days !== null) {
+    const days = Number(input?.days);
+    if (!Number.isInteger(days) || days < 1 || days > 365) throw fail("Choose 1 to 365 days.");
+    expiresAt = Math.max(Date.now(), raw.expiresAt || 0) + days * 86400000;
+  }
+  const next = { ...raw, expiresAt };
+  await dbSet(key, next);
+  return { entry: publicView(next), previousExpiresAt: raw.expiresAt };
+}
+
 export async function revokePin(id) {
   const key = `${PREFIX}${cleanId(id)}`;
   const raw = await dbGet(key);
-  if (!raw) throw Object.assign(new Error("Access code not found."), { status: 404 });
+  if (!raw) throw Object.assign(new Error("Assistant code not found."), { status: 404 });
   const next = {
     ...raw,
     revokedAt: new Date().toISOString(),
@@ -161,9 +186,9 @@ export async function revokePin(id) {
 export async function restorePin(id) {
   const key = `${PREFIX}${cleanId(id)}`;
   const raw = await dbGet(key);
-  if (!raw) throw Object.assign(new Error("Access code not found."), { status: 404 });
+  if (!raw) throw Object.assign(new Error("Assistant code not found."), { status: 404 });
   const current = normalize(raw);
-  if (!current) throw Object.assign(new Error("Access code not found."), { status: 404 });
+  if (!current) throw Object.assign(new Error("Assistant code not found."), { status: 404 });
   if (!current.revokedAt) return publicView(current);
   const next = {
     ...raw,
@@ -179,16 +204,16 @@ export async function restorePin(id) {
 /** Re-check a stored PIN session on every owner API call. */
 export async function checkPinSession(id, businessId, version = 0) {
   const raw = normalize(await dbGet(`${PREFIX}${cleanId(id)}`));
-  if (!raw) return { error: "This access code no longer exists.", status: 401 };
+  if (!raw) return { error: "This assistant code no longer exists.", status: 401 };
   if (raw.businessId !== String(businessId || "")) {
-    return { error: "This access code does not match this business.", status: 401 };
+    return { error: "This assistant code does not match this business.", status: 401 };
   }
-  if (raw.revokedAt) return { error: "This access code was revoked.", status: 401 };
+  if (raw.revokedAt) return { error: "This assistant code was revoked.", status: 401 };
   if (raw.expiresAt && raw.expiresAt <= Date.now()) {
-    return { error: "This access code has expired.", status: 401 };
+    return { error: "This assistant code has expired.", status: 401 };
   }
   if ((Number(raw.sessionVersion) || 0) !== (Number(version) || 0)) {
-    return { error: "This access code was changed. Sign in again.", status: 401 };
+    return { error: "This assistant code was changed. Sign in again.", status: 401 };
   }
   return { entry: publicView(raw) };
 }
@@ -208,22 +233,22 @@ export async function listPins(businessId) {
 export async function checkPin(id, pin, ip = "unknown") {
   const key = `${PREFIX}${cleanId(id)}`;
   const raw = normalize(await dbGet(key));
-  if (!raw || raw.revokedAt) return { error: "This access code is not active.", status: 401 };
+  if (!raw || raw.revokedAt) return { error: "This assistant code is not active.", status: 401 };
   if (raw.expiresAt && raw.expiresAt <= Date.now()) {
-    return { error: "This access code has expired.", status: 401 };
+    return { error: "This assistant code has expired.", status: 401 };
   }
   if (raw.lockedUntil > Date.now()) {
     return { error: "Too many failed attempts. Try again in 15 minutes.", status: 429 };
   }
   if (!/^\d{4}$/.test(String(pin || ""))) {
-    return { error: "Enter the 4-digit access code.", status: 400 };
+    return { error: "Enter the 4-digit assistant code.", status: 400 };
   }
   if (!verifyPin(pin, raw.pinHash)) {
     const failedAttempts = raw.failedAttempts + 1;
     const lockedUntil = failedAttempts >= 5 ? Date.now() + 15 * 60000 : 0;
     await dbSet(key, { ...raw, failedAttempts, lockedUntil, lastAttemptIp: String(ip).slice(0, 64) });
     if (lockedUntil) return { error: "Too many failed attempts. Try again in 15 minutes.", status: 429 };
-    return { error: "Wrong access code.", status: 401 };
+    return { error: "Wrong assistant code.", status: 401 };
   }
   await dbSet(key, { ...raw, failedAttempts: 0, lockedUntil: 0, lastUsedAt: new Date().toISOString() });
   return { entry: raw };

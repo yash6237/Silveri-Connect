@@ -339,14 +339,14 @@ check(
 );
 const reviewModalSrc = read("src/components/product/admin/ReviewTextsModal.tsx");
 const reviewEditorSrc = read("src/components/product/admin/ReviewTextsEditor.tsx");
+const linksSrc = read("src/components/product/admin/BusinessLinks.tsx");
 const accessCodesSrc = read("src/components/product/admin/AccessCodesPanel.tsx");
 check(
   "module pages scope QR tabs, links and review actions",
   adminSrc.includes("const inScope = (module: ModuleScope)") &&
     adminSrc.includes('modules.review && inScope("review")') &&
-    adminSrc.includes('modules.menu && inScope("menu")') &&
-    adminSrc.includes('modules.queue && inScope("queue")') &&
-    adminSrc.includes("purposeQrs.map") &&
+    adminSrc.includes("scope={businessScope}") &&
+    linksSrc.includes("!scope || item.id === scope") &&
     adminSrc.includes("<ReviewTextsModal") &&
     adminSrc.includes('aria-haspopup="dialog"') &&
     !adminSrc.includes("<ReviewTextsEditor")
@@ -368,11 +368,11 @@ check(
     accessCodesSrc.includes("Undo2")
 );
 check(
-  "access codes panel explains staff-code revoke vs owner email login",
-  accessCodesSrc.includes("Staff &amp; kiosk codes only") &&
-    accessCodesSrc.includes("owner&apos;s email") &&
-    accessCodesSrc.includes("All Business → Disable") &&
-    adminSrc.includes("owner email login is separate")
+  "assistant client screen explains revoke vs the owner's own login",
+  accessCodesSrc.includes("without sharing the owner&apos;s email or password") &&
+    accessCodesSrc.includes("own login is separate and keeps working") &&
+    accessCodesSrc.includes("Extend access") &&
+    adminSrc.includes('title: "Assistant Client"')
 );
 check(
   "store details form lives in All Business only (not module tabs)",
@@ -439,11 +439,12 @@ check(
 );
 check(
   "admin purpose link + QR rows use shared copy/share (no base page link)",
-  adminSrc.includes('<LinkShareActions') &&
-    adminSrc.includes("url={qrValue}") &&
+  adminSrc.includes("<BusinessLinks") &&
     !adminSrc.includes("Base page") &&
-    adminSrc.includes("url={shortLink(activeQr.code as string)}") &&
-    /purposeQrs\.map[\s\S]{0,2600}<LinkShareActions/.test(adminSrc)
+    ["Owner login link", "User review page", "User menu page", "User queue page", "User reward page"].every(
+      (label) => linksSrc.includes(label)
+    ) &&
+    ["Copy QR code", "Download QR code", "<LinkShareActions"].every((text) => linksSrc.includes(text))
 );
 check(
   "owner module tabs + QrBundle + reward link use shared copy/share",

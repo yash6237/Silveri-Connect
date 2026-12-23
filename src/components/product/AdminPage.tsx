@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { QRCodeCanvas } from "qrcode.react";
 import clsx from "clsx";
 import {
   BarChart3,
   Building2,
   Check,
   ChevronDown,
-  Copy,
   CreditCard,
-  Download,
-  ExternalLink,
+  Gift,
   KeyRound,
   ListOrdered,
   Loader2,
@@ -41,7 +38,6 @@ import {
   rejectAdminApproval,
   setAdminAccountStatus,
   unifiedLogin,
-  copyText,
   createRestaurant,
   deleteRestaurant,
   dismissRenewalRequest,
@@ -56,14 +52,9 @@ import {
   listLeads,
   listSignups,
   listRestaurants,
-  menuLink,
-  ownerLink,
-  queueLink,
   refreshPool,
-  reviewQrLink,
   savePlans,
   savePlatformSettings,
-  shortLink,
   updateRestaurant,
   type AdminOverview,
   type Payment,
@@ -72,7 +63,6 @@ import {
   type RenewalRequest,
   type Restaurant,
 } from "../../lib/app-api";
-import { slugify } from "../../lib/review";
 import {
   findLinkedGroups,
   groupLabelsByBusiness,
@@ -91,9 +81,10 @@ import { StoreDetailsForm } from "./admin/StoreDetailsForm";
 import { UsersPanel } from "./admin/UsersPanel";
 import { SignupsPanel } from "./admin/SignupsPanel";
 import { ReviewsPanel } from "./admin/ReviewsPanel";
+import { AdminRewardsPanel } from "./admin/AdminRewardsPanel";
+import { BusinessLinks } from "./admin/BusinessLinks";
 import { ModuleActivityPanel } from "./admin/ModuleActivityPanel";
 import { ClientProfilePanel } from "./admin/ClientProfilePanel";
-import { LinkShareActions } from "./LinkShareActions";
 import { LeadsPanel } from "./admin/LeadsPanel";
 import { AccessCodesPanel } from "./admin/AccessCodesPanel";
 import { downloadCsv } from "../../lib/csv";
@@ -101,6 +92,7 @@ import { ActivityFeed, RecentScans, ScanSummaryCards } from "./admin/AdminReport
 import { RatingDonut } from "./admin/RatingDonut";
 import { StatCard } from "../ui/StatCard";
 import { DataTable } from "../ui/DataTable";
+import { BusinessMultiSelect } from "../ui/BusinessMultiSelect";
 import { QuickRangePicker } from "../ui/QuickRangePicker";
 import { FILTER_CONTROL, FilterSelect, ListLayout } from "../ui/ListLayout";
 import { getAdminQueue, type AdminQueueRow } from "../../lib/app-api";
@@ -118,11 +110,18 @@ const TOKEN_KEY = "silveri_admin_token";
 
 type BusinessFilters = {
   search: string;
+  businessIds: string[];
   status: "all" | "active" | "disabled" | "expired";
   plan: string;
   sort: BusinessSort;
 };
-const NO_BUSINESS_FILTERS: BusinessFilters = { search: "", status: "all", plan: "all", sort: "newest" };
+const NO_BUSINESS_FILTERS: BusinessFilters = {
+  search: "",
+  businessIds: [],
+  status: "all",
+  plan: "all",
+  sort: "newest",
+};
 
 function safeApprovalBody(body: Record<string, unknown> | undefined): string {
   return JSON.stringify(
@@ -143,6 +142,8 @@ type AdminView =
   | "business-review-activity"
   | "business-menu"
   | "business-menu-activity"
+  | "business-rewards"
+  | "business-rewards-activity"
   | "users-all"
   | "signups"
   | "leads"
@@ -181,8 +182,8 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
     subtitle: "Create a client, choose modules and start their plan.",
   },
   "access-codes": {
-    title: "Access Codes",
-    subtitle: "Create, rotate and revoke 4-digit staff/kiosk codes — owner email login is separate.",
+    title: "Assistant Client",
+    subtitle: "Give a manager access without sharing the owner's email or password.",
   },
   "business-queue": {
     title: "Waiting Queue Businesses",
@@ -207,6 +208,14 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
   "business-menu-activity": {
     title: "Menu activity",
     subtitle: "Menu publishes and image uploads across every business.",
+  },
+  "business-rewards": {
+    title: "Digital Rewards",
+    subtitle: "Rewards customers asked for, across every business.",
+  },
+  "business-rewards-activity": {
+    title: "Rewards activity",
+    subtitle: "Reward requests and decisions across every business.",
   },
   "users-all": {
     title: "All Users",
@@ -352,15 +361,6 @@ function moduleMetric(rest: Restaurant, scope: ModuleScope): string {
     : `Queue closed · ${rest.queue?.counter ?? 0} served${day}`;
 }
 
-function downloadQr(canvasId: string, name: string) {
-  const canvas = document.getElementById(canvasId) as HTMLCanvasElement | null;
-  if (!canvas) return;
-  const link = document.createElement("a");
-  link.download = `${slugify(name)}-qr.png`;
-  link.href = canvas.toDataURL("image/png");
-  link.click();
-}
-
 /* Thin adapter kept for existing call sites; the visual card lives in the
  * shared StatCard primitive so every count has loading/empty/error states. */
 function Stat({
@@ -423,10 +423,7 @@ function AdminConsole() {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [profileId, setProfileId] = useState("");
-  const [activeQrId, setActiveQrId] = useState("");
-  const [qrPurpose, setQrPurpose] = useState<"review" | "menu" | "queue">("review");
   const [copied, setCopied] = useState("");
-  const [qrLabel, setQrLabel] = useState("");
   const [textsFor, setTextsFor] = useState("");
   const [mailFor, setMailFor] = useState<{ business: Restaurant; status: "soon" | "expired" } | null>(null);
   const [notice, setNotice] = useState("");
@@ -580,7 +577,7 @@ function AdminConsole() {
   );
 
   useEffect(() => {
-    if (!token || view !== "business-queue") return;
+    if (!token || view !== "business-queue-activity") return;
     let alive = true;
     (async () => {
       try {
@@ -810,7 +807,6 @@ function AdminConsole() {
         ownerPassword: "",
       });
       setSelectedId(created.id);
-      setActiveQrId(created.qrs?.[0]?.id ?? "");
       setView("business-all");
       setPage(1);
       setRestaurants((prev) => [created, ...prev.filter((rest) => rest.id !== created.id)]);
@@ -841,7 +837,6 @@ function AdminConsole() {
       setRestaurants((prev) => prev.filter((item) => item.id !== rest.id));
       if (selectedId === rest.id) {
         setSelectedId("");
-        setActiveQrId("");
       }
       if (textsFor === rest.id) setTextsFor("");
       if (editing?.id === rest.id) setEditing(null);
@@ -1021,25 +1016,19 @@ function AdminConsole() {
     await loadPayments(businessId);
   };
 
-  const handleAddQr = async (rest: Restaurant, forPurpose: "review" | "menu" | "queue") => {
+  const handleAddQr = async (rest: Restaurant, label: string, forPurpose: "review" | "menu" | "queue") => {
     setBusy(true);
     setError("");
     try {
-      const { restaurant: updated, qr } = await addQr(token, rest.id, qrLabel.trim(), forPurpose);
-      setQrLabel("");
-      setSelectedId(updated.id);
-      setActiveQrId(qr.id);
+      const { restaurant: updated } = await addQr(token, rest.id, label, forPurpose);
       setRestaurants((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add QR.");
+      return false;
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleCopy = async (text: string, key: string) => {
-    const ok = await copyText(text);
-    if (ok) flash(key);
   };
 
   const handleRefreshPool = async (rest: Restaurant) => {
@@ -1091,10 +1080,11 @@ function AdminConsole() {
   const isBusinessList = view === "business-all" || businessScope !== null;
 
   const visibleBusinesses = useMemo(() => {
-    const { status: statusFilter, plan: planFilter, sort: sortBy } = listApplied;
+    const { businessIds, status: statusFilter, plan: planFilter, sort: sortBy } = listApplied;
     const query = listApplied.search.trim().toLowerCase();
     const list = restaurants.filter((rest) => {
       if (businessScope && !rest.modules?.[businessScope]) return false;
+      if (businessIds.length && !businessIds.includes(rest.id)) return false;
       if (query) {
         const haystack = [
           rest.name,
@@ -1419,7 +1409,7 @@ function AdminConsole() {
         { id: "business-all", label: "All Business", icon: Store },
         { id: "business-add", label: "Add Business", icon: PlusCircle },
         ...(isSuperAdmin
-          ? [{ id: "access-codes" as const, label: "Access Codes", icon: KeyRound }]
+          ? [{ id: "access-codes" as const, label: "Assistant Client", icon: KeyRound }]
           : []),
         {
           id: "business-queue",
@@ -1446,6 +1436,15 @@ function AdminConsole() {
           children: [
             { id: "business-menu", label: "Businesses" },
             { id: "business-menu-activity", label: "Activity log" },
+          ],
+        },
+        {
+          id: "business-rewards",
+          label: "Digital Rewards",
+          icon: Gift,
+          children: [
+            { id: "business-rewards", label: "Businesses" },
+            { id: "business-rewards-activity", label: "Activity log" },
           ],
         },
       ],
@@ -2218,110 +2217,6 @@ function AdminConsole() {
 
       {isBusinessList ? (
         <div className="mt-5 space-y-4">
-          {businessScope === "queue" ? (
-            <section className="panel p-4">
-              <div className="mb-3">
-                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                  Waiting guests (live)
-                </h2>
-                <p className="mt-0.5 text-[11px] text-silver-500">
-                  Guest tokens across all businesses using the waiting-queue module.
-                </p>
-              </div>
-              <DataTable<AdminQueueRow>
-                rows={queueRows}
-                loading={queueLoading}
-                error={dataError}
-                empty="No guests in the selected date range."
-                rowKey={(row, index) => `${row.day}:${row.id}:${index}`}
-                columns={[
-                  { key: "business", header: "Business", cell: (row) => row.businessName },
-                  { key: "guest", header: "Guest", cell: (row) => row.name || "—" },
-                  { key: "phone", header: "Phone", cell: (row) => row.phone || "—" },
-                  { key: "token", header: "Token", cell: (row) => row.token ?? "—" },
-                  { key: "party", header: "Party", cell: (row) => row.partySize ?? "—" },
-                  { key: "status", header: "Status", cell: (row) => row.status },
-                  { key: "joined", header: "Joined", cell: (row) => row.joinedAt || "—" },
-                ]}
-                dateFilter={{
-                  from: queueFrom,
-                  to: queueTo,
-                  onFromChange: setQueueFrom,
-                  onToChange: setQueueTo,
-                  onApply: () => {
-                    setQueueApplied({ from: queueFrom, to: queueTo });
-                    setQueuePage(1);
-                  },
-                  onReset: () => {
-                    setQueueFrom("");
-                    setQueueTo("");
-                    setQueueApplied({ from: "", to: "" });
-                    setQueuePage(1);
-                  },
-                }}
-                pagination={{
-                  page: queuePage,
-                  pageSize: queuePageSize,
-                  total: queueTotal,
-                  onPageChange: setQueuePage,
-                }}
-                toolbar={
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="text-[11px] text-silver-400">
-                      Rows
-                      <select
-                        value={queuePageSize}
-                        onChange={(event) => {
-                          setQueuePageSize(Number(event.target.value));
-                          setQueuePage(1);
-                        }}
-                        className="ml-1 min-h-[32px] rounded-lg border border-white/15 bg-ink-950/70 px-2 text-[11px] text-white"
-                        aria-label="Waiting guests rows per page"
-                      >
-                        {[10, 20, 50, 100].map((size) => (
-                          <option key={size} value={size}>{size}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const data = await getAdminQueue(token, {
-                          from: queueApplied.from || undefined,
-                          to: queueApplied.to || undefined,
-                          page: 1,
-                          pageSize: 1000,
-                        });
-                        downloadCsv("silveri-waiting-guests", data.rows || [], [
-                          { header: "Day", value: (row) => row.day },
-                          { header: "Business", value: (row) => row.businessName },
-                          { header: "Business ID", value: (row) => row.businessId },
-                          { header: "Guest", value: (row) => row.name },
-                          { header: "Phone", value: (row) => row.phone },
-                          { header: "Token", value: (row) => row.token ?? "" },
-                          { header: "Party size", value: (row) => row.partySize ?? "" },
-                          { header: "Status", value: (row) => row.status },
-                          { header: "Joined", value: (row) => row.joinedAt },
-                          { header: "Device ID", value: (row) => row.deviceId ?? "" },
-                          { header: "IP", value: (row) => row.ip ?? "" },
-                          { header: "User agent", value: (row) => row.userAgent ?? "" },
-                        ]);
-                        pushSuccess("Waiting guests exported.");
-                      } catch (err) {
-                        pushError(err instanceof Error ? err.message : "Export failed.");
-                      }
-                    }}
-                    className="inline-flex min-h-[32px] items-center rounded-lg border border-white/15 px-2.5 py-1.5 text-[10.5px] font-semibold text-silver-200 transition hover:border-white/30 hover:text-white"
-                  >
-                    Export all CSV
-                    </button>
-                  </div>
-                }
-              />
-            </section>
-          ) : null}
-
           {view === "business-all" ? (
             <LinkedBusinessEditor
               token={token}
@@ -2387,6 +2282,11 @@ function AdminConsole() {
                     className={FILTER_CONTROL}
                   />
                 </label>
+                <BusinessMultiSelect
+                  businesses={scopedBusinesses}
+                  value={listDraft.businessIds}
+                  onChange={(businessIds) => setListDraft((value) => ({ ...value, businessIds }))}
+                />
                 <FilterSelect
                   label="Filter by status"
                   value={listDraft.status}
@@ -2463,38 +2363,6 @@ function AdminConsole() {
                   // full three-way bundle.
                   const inScope = (module: ModuleScope) =>
                     !businessScope || businessScope === module;
-                  const purposes = [
-                    modules.review && inScope("review")
-                      ? { id: "review" as const, label: "Review" }
-                      : null,
-                    modules.menu && inScope("menu")
-                      ? { id: "menu" as const, label: "Menu" }
-                      : null,
-                    modules.queue && inScope("queue")
-                      ? { id: "queue" as const, label: "Queue" }
-                      : null,
-                  ].filter(Boolean) as Array<{ id: "review" | "menu" | "queue"; label: string }>;
-                  const purpose = purposes.some((item) => item.id === qrPurpose)
-                    ? qrPurpose
-                    : purposes[0]?.id ?? businessScope ?? "review";
-                  const purposeQrs = (rest.qrs ?? []).filter(
-                    (qr) => (qr.purpose ?? "review") === purpose
-                  );
-                  const purposeEnabled =
-                    purpose === "review"
-                      ? Boolean(modules.review)
-                      : purpose === "menu"
-                        ? Boolean(modules.menu)
-                        : Boolean(modules.queue);
-                  const activeQr =
-                    purposeQrs.find((qr) => qr.id === activeQrId) ?? purposeQrs[0] ?? null;
-                  const storeRef = rest.storeCode || rest.slug;
-                  const activeUrl = reviewQrLink(storeRef, rest.id, activeQr?.id ?? "");
-                  const menuUrl = menuLink(storeRef);
-                  const queueUrl = queueLink(storeRef);
-                  const own = rest.ownerToken ? ownerLink(rest.ownerToken) : "";
-                  const qrValue =
-                    purpose === "menu" ? menuUrl : purpose === "queue" ? queueUrl : activeUrl;
                   return (
                     <li key={rest.id} className="rounded-2xl border border-white/10 bg-ink-900/60">
                       <div
@@ -2610,11 +2478,9 @@ function AdminConsole() {
                             onClick={() => {
                               if (isOpen) {
                                 setSelectedId("");
-                                setActiveQrId("");
                                 setTextsFor("");
                               } else {
                                 setSelectedId(rest.id);
-                                setActiveQrId(rest.qrs?.[0]?.id ?? "");
                               }
                             }}
                             className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/30 hover:text-white"
@@ -2659,262 +2525,42 @@ function AdminConsole() {
 
                       {isOpen ? (
                         <div className="border-t border-white/[0.08] p-3.5">
-                          <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
-                            <div className="flex flex-col items-center gap-2">
-                              {purposes.length > 1 ? (
-                                <div className="flex rounded-lg border border-white/10 bg-ink-950/60 p-0.5">
-                                  {purposes.map((item) => (
-                                    <button
-                                      key={item.id}
-                                      type="button"
-                                      onClick={() => setQrPurpose(item.id)}
-                                      aria-pressed={purpose === item.id}
-                                      className={clsx(
-                                        "inline-flex min-h-[26px] items-center rounded-md px-2 text-[9.5px] font-semibold transition",
-                                        purpose === item.id
-                                          ? "bg-amber-500 text-ink-950"
-                                          : "text-silver-400 hover:text-silver-200"
-                                      )}
-                                    >
-                                      {item.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              ) : null}
-                              <div className="rounded-xl border border-white/10 bg-white p-2">
-                                <QRCodeCanvas
-                                  id={`admin-main-qr-${rest.id}`}
-                                  value={qrValue}
-                                  size={1024}
-                                  level="M"
-                                  marginSize={2}
-                                  bgColor="#ffffff"
-                                  fgColor="#080604"
-                                  className="block"
-                                  style={{ width: 118, height: 118 }}
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  downloadQr(
-                                    `admin-main-qr-${rest.id}`,
-                                    `${rest.name} ${purpose}`
-                                  )
-                                }
-                                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-amber-500 px-2.5 text-[10.5px] font-bold text-ink-950 transition hover:bg-amber-400"
-                              >
-                                <Download className="h-3 w-3" aria-hidden="true" /> Download{" "}
-                                {purpose} QR
-                              </button>
-                            </div>
-
-                            <div className="min-w-0 space-y-2.5">
-                              <div>
-                                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                                  {purpose === "review" ? "Review link" : purpose === "menu" ? "Menu link" : "Queue link"}
-                                  {activeQr?.label ? ` · ${activeQr.label}` : ""}
-                                </p>
-                                <div className="mt-1 flex flex-wrap items-center gap-2">
-                                  <p className="min-w-0 flex-1 break-all text-[11px] text-silver-300">
-                                    {qrValue}
-                                  </p>
-                                  <LinkShareActions
-                                    url={qrValue}
-                                    title={`${rest.name} · ${
-                                      purpose === "review"
-                                        ? activeQr?.label || "Review"
-                                        : purpose === "menu"
-                                          ? "Menu"
-                                          : "Queue"
-                                    }`}
-                                    text={
-                                      purpose === "review"
-                                        ? `Leave a review for ${rest.name}`
-                                        : purpose === "menu"
-                                          ? `View the menu for ${rest.name}`
-                                          : `Join the waiting queue at ${rest.name}`
-                                    }
-                                    copyLabel="Copy link"
-                                  />
-                                </div>
-                              </div>
-
-                              {activeQr?.code ? (
-                                <div>
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                                    Short link · prints shorter, resolves to {activeQr.purpose ?? "review"}
-                                  </p>
-                                  <div className="mt-1 flex flex-wrap items-center gap-2">
-                                    <p className="min-w-0 flex-1 break-all font-mono text-[11px] text-amber-200">
-                                      {shortLink(activeQr.code)}
-                                    </p>
-                                    <LinkShareActions
-                                      url={shortLink(activeQr.code as string)}
-                                      title={`${rest.name} short link`}
-                                      text={
-                                        purpose === "menu"
-                                          ? `View the menu for ${rest.name}`
-                                          : purpose === "queue"
-                                            ? `Join the waiting queue at ${rest.name}`
-                                            : `Leave a review for ${rest.name}`
-                                      }
-                                      copyLabel="Copy"
-                                    />
-                                  </div>
-                                </div>
-                              ) : null}
-
-                              <div className="flex flex-wrap gap-1.5">
-                                {modules.menu && inScope("menu") ? (
-                                  <a
-                                    href={menuUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
-                                  >
-                                    <ExternalLink className="h-3 w-3" aria-hidden="true" /> Menu page
-                                  </a>
-                                ) : null}
-                                {modules.queue && inScope("queue") ? (
-                                  <a
-                                    href={queueUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
-                                  >
-                                    <ExternalLink className="h-3 w-3" aria-hidden="true" /> Queue page
-                                  </a>
-                                ) : null}
-                                {own ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopy(own, `own-${rest.id}`)}
-                                    className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-white/10 px-2 text-[10.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
-                                  >
-                                    {copied === `own-${rest.id}` ? <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
-                                    Owner link
-                                  </button>
-                                ) : null}
-                                {rest.owner?.email ? (
-                                  <span className="inline-flex min-h-[30px] items-center rounded-md border border-white/[0.08] px-2 text-[10px] text-silver-500">
-                                    {rest.owner.email}
-                                  </span>
-                                ) : null}
-                              </div>
-
-                              {purposeEnabled ? (
-                                <div className="rounded-xl border border-white/[0.08] bg-ink-950/50 p-2.5">
-                                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-silver-500">
-                                    QR codes ({purposeQrs.length})
-                                  </p>
-                                  <ul className="mt-1.5 space-y-1">
-                                    {purposeQrs.map((qr) => {
-                                      const isActive = qr.id === activeQr?.id;
-                                      const qrUrl =
-                                        purpose === "menu"
-                                          ? menuUrl
-                                          : purpose === "queue"
-                                            ? queueUrl
-                                            : reviewQrLink(storeRef, rest.id, qr.id);
-                                      return (
-                                        <li
-                                          key={qr.id}
-                                          className={clsx(
-                                            "flex items-center gap-1 rounded-lg border pr-1 transition",
-                                            isActive
-                                              ? "border-amber-500/40 bg-amber-500/[0.08]"
-                                              : "border-transparent hover:border-white/10 hover:bg-white/[0.03]"
-                                          )}
-                                        >
-                                          <button
-                                            type="button"
-                                            onClick={() => setActiveQrId(qr.id)}
-                                            aria-pressed={isActive}
-                                            className={clsx(
-                                              "flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left text-[11px]",
-                                              isActive ? "text-amber-200" : "text-silver-300"
-                                            )}
-                                          >
-                                            <span className="truncate">{qr.label}</span>
-                                            <span className="shrink-0 text-[10px] text-silver-500">
-                                              {qr.stats?.scans ?? 0} scans · {qr.stats?.clicks ?? 0} clicks
-                                            </span>
-                                          </button>
-                                          <LinkShareActions
-                                            url={qrUrl}
-                                            title={`${rest.name} · ${qr.label || purpose}`}
-                                            text={
-                                              purpose === "menu"
-                                                ? `View the menu for ${rest.name}`
-                                                : purpose === "queue"
-                                                  ? `Join the waiting queue at ${rest.name}`
-                                                  : `Leave a review for ${rest.name}`
-                                            }
-                                            copyLabel="Copy link"
-                                            showLabels={false}
-                                          />
-                                        </li>
-                                      );
-                                    })}
-                                  </ul>
-                                  <div className="mt-2 flex gap-1.5">
-                                    <input
-                                      value={qrLabel}
-                                      onChange={(event) => setQrLabel(event.target.value)}
-                                      placeholder={
-                                        purpose === "review"
-                                          ? "Table 4 / Counter"
-                                          : purpose === "menu"
-                                            ? "Table menu QR"
-                                            : "Counter queue QR"
-                                      }
-                                      className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/80 px-2.5 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => handleAddQr(rest, purpose)}
-                                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15 disabled:opacity-50"
-                                    >
-                                      <Plus className="h-3 w-3" aria-hidden="true" /> Add
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : null}
-
-                              <div className="flex flex-wrap gap-1.5">
-                                {modules.review && inScope("review") ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      aria-haspopup="dialog"
-                                      onClick={() => setTextsFor(rest.id)}
-                                      className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:bg-white/[0.05]"
-                                    >
-                                      Edit review texts
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() => void handleRefreshPool(rest)}
-                                      className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:bg-white/[0.05] disabled:opacity-50"
-                                    >
-                                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                                      {copied === `pool-${rest.id}` ? "Refreshed" : "Refresh AI"}
-                                    </button>
-                                  </>
-                                ) : null}
+                          <BusinessLinks
+                            business={rest}
+                            scope={businessScope}
+                            busy={busy}
+                            onAddQr={(label, purpose) => handleAddQr(rest, label, purpose)}
+                          />
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {modules.review && inScope("review") ? (
+                              <>
+                                <button
+                                  type="button"
+                                  aria-haspopup="dialog"
+                                  onClick={() => setTextsFor(rest.id)}
+                                  className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:bg-white/[0.05]"
+                                >
+                                  Edit review texts
+                                </button>
                                 <button
                                   type="button"
                                   disabled={busy}
-                                  onClick={() => void handleDelete(rest)}
-                                  className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-red-500/25 px-2.5 text-[10.5px] font-semibold text-red-300/90 transition hover:border-red-500/45 hover:bg-red-500/10 disabled:opacity-50"
+                                  onClick={() => void handleRefreshPool(rest)}
+                                  className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] px-2.5 text-[10.5px] font-semibold text-silver-300 transition hover:border-white/25 hover:bg-white/[0.05] disabled:opacity-50"
                                 >
-                                  <Trash2 className="h-3 w-3" aria-hidden="true" /> Delete
+                                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                                  {copied === `pool-${rest.id}` ? "Refreshed" : "Refresh AI"}
                                 </button>
-                              </div>
-                            </div>
+                              </>
+                            ) : null}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleDelete(rest)}
+                              className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg border border-red-500/25 px-2.5 text-[10.5px] font-semibold text-red-300/90 transition hover:border-red-500/45 hover:bg-red-500/10 disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3 w-3" aria-hidden="true" /> Delete
+                            </button>
                           </div>
 
                           {!businessScope ? (
@@ -3177,7 +2823,10 @@ function AdminConsole() {
           {/* Upper half: activity feed + last scan, side by side. */}
           <div className="mt-4 grid items-start gap-4 xl:grid-cols-2">
             <ActivityFeed rows={activity} loading={!adminSummary && !dataError} error={dataError} />
-            <RecentScans rows={scans} />
+            <RecentScans
+              rows={scans}
+              names={Object.fromEntries(restaurants.map((rest) => [rest.id, rest.name]))}
+            />
           </div>
 
           {/* Lower half: rating breakdown + scan snapshot, side by side. */}
@@ -3801,12 +3450,121 @@ function AdminConsole() {
         />
       ) : null}
 
+      {view === "business-rewards" ? <AdminRewardsPanel token={token} restaurants={restaurants} /> : null}
+
+      {view === "business-rewards-activity" ? (
+        <ModuleActivityPanel key="reward" token={token} module="reward" restaurants={restaurants} />
+      ) : null}
+
       {view === "business-menu-activity" ? (
         <ModuleActivityPanel key="menu" token={token} module="menu" restaurants={restaurants} />
       ) : null}
 
       {view === "business-queue-activity" ? (
-        <ModuleActivityPanel key="queue" token={token} module="queue" restaurants={restaurants} />
+        <div className="space-y-4">
+          <ModuleActivityPanel key="queue" token={token} module="queue" restaurants={restaurants} />
+          <section className="panel p-4">
+            <div className="mb-3">
+              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
+                Guest tokens
+              </h2>
+              <p className="mt-0.5 text-[11px] text-silver-500">
+                Guest tokens across all businesses using the waiting-queue module.
+              </p>
+            </div>
+            <DataTable<AdminQueueRow>
+              rows={queueRows}
+              loading={queueLoading}
+              error={dataError}
+              empty="No guests in the selected date range."
+              rowKey={(row, index) => `${row.day}:${row.id}:${index}`}
+              columns={[
+                { key: "business", header: "Business", cell: (row) => row.businessName },
+                { key: "guest", header: "Guest", cell: (row) => row.name || "—" },
+                { key: "phone", header: "Phone", cell: (row) => row.phone || "—" },
+                { key: "token", header: "Token", cell: (row) => row.token ?? "—" },
+                { key: "party", header: "Party", cell: (row) => row.partySize ?? "—" },
+                { key: "status", header: "Status", cell: (row) => row.status },
+                { key: "joined", header: "Joined", cell: (row) => row.joinedAt || "—" },
+              ]}
+              dateFilter={{
+                from: queueFrom,
+                to: queueTo,
+                onFromChange: setQueueFrom,
+                onToChange: setQueueTo,
+                onApply: () => {
+                  setQueueApplied({ from: queueFrom, to: queueTo });
+                  setQueuePage(1);
+                },
+                onReset: () => {
+                  setQueueFrom("");
+                  setQueueTo("");
+                  setQueueApplied({ from: "", to: "" });
+                  setQueuePage(1);
+                },
+              }}
+              pagination={{
+                page: queuePage,
+                pageSize: queuePageSize,
+                total: queueTotal,
+                onPageChange: setQueuePage,
+              }}
+              toolbar={
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-[11px] text-silver-400">
+                    Rows
+                    <select
+                      value={queuePageSize}
+                      onChange={(event) => {
+                        setQueuePageSize(Number(event.target.value));
+                        setQueuePage(1);
+                      }}
+                      className="ml-1 min-h-[32px] rounded-lg border border-white/15 bg-ink-950/70 px-2 text-[11px] text-white"
+                      aria-label="Waiting guests rows per page"
+                    >
+                      {[10, 20, 50, 100].map((size) => (
+                        <option key={size} value={size}>{size}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const data = await getAdminQueue(token, {
+                        from: queueApplied.from || undefined,
+                        to: queueApplied.to || undefined,
+                        page: 1,
+                        pageSize: 1000,
+                      });
+                      downloadCsv("silveri-waiting-guests", data.rows || [], [
+                        { header: "Day", value: (row) => row.day },
+                        { header: "Business", value: (row) => row.businessName },
+                        { header: "Business ID", value: (row) => row.businessId },
+                        { header: "Guest", value: (row) => row.name },
+                        { header: "Phone", value: (row) => row.phone },
+                        { header: "Token", value: (row) => row.token ?? "" },
+                        { header: "Party size", value: (row) => row.partySize ?? "" },
+                        { header: "Status", value: (row) => row.status },
+                        { header: "Joined", value: (row) => row.joinedAt },
+                        { header: "Device ID", value: (row) => row.deviceId ?? "" },
+                        { header: "IP", value: (row) => row.ip ?? "" },
+                        { header: "User agent", value: (row) => row.userAgent ?? "" },
+                      ]);
+                      pushSuccess("Waiting guests exported.");
+                    } catch (err) {
+                      pushError(err instanceof Error ? err.message : "Export failed.");
+                    }
+                  }}
+                  className="inline-flex min-h-[32px] items-center rounded-lg border border-white/15 px-2.5 py-1.5 text-[10.5px] font-semibold text-silver-200 transition hover:border-white/30 hover:text-white"
+                >
+                  Export all CSV
+                  </button>
+                </div>
+              }
+            />
+          </section>
+        </div>
       ) : null}
 
       {view === "business-review-activity" ? (

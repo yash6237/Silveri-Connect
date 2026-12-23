@@ -27,7 +27,7 @@ import {
 } from "./events.js";
 import { buildReviewPool, categoryPool, fallbackPool } from "./reviews.js";
 import { ensurePlans, findPlan, listPlans, readPlanDoc, savePlans } from "./plans.js";
-import { createPin, rotatePin, revokePin, restorePin, listPins, checkPin, checkPinSession } from "./pins.js";
+import { createPin, extendPin, rotatePin, revokePin, restorePin, listPins, checkPin, checkPinSession } from "./pins.js";
 import { TEST_LOGINS, TEST_OWNER_PASSWORD, TEST_CUSTOMER_PHONE, testLoginById } from "./test-logins.js";
 import { buildSitemap } from "./sitemap.js";
 import {
@@ -762,7 +762,7 @@ app.use("/api/owner", async (req, res, next) => {
   }
   if (publicAuthPath) {
     if (isPinSession) {
-      res.status(403).json({ error: "This access code cannot manage account settings." });
+      res.status(403).json({ error: "This assistant code cannot manage account settings." });
       return;
     }
     next();
@@ -782,17 +782,17 @@ app.use("/api/owner", async (req, res, next) => {
   const pinScope = pinScopeOf(req);
   if (pinScope) {
     if (PIN_DENIED_PATHS.some((path) => req.path === path || req.path.startsWith(`${path}/`))) {
-      res.status(403).json({ error: "This access code cannot manage account settings." });
+      res.status(403).json({ error: "This assistant code cannot manage account settings." });
       return;
     }
     const product = pinProductForPath(req.path);
     if (product && !pinScope.includes(product)) {
       const label = { review: "QR Review", menu: "Digital Menu", queue: "Waiting Queue", rewards: "Digital Reward" }[product];
-      res.status(403).json({ error: `This access code does not include ${label}.` });
+      res.status(403).json({ error: `This assistant code does not include ${label}.` });
       return;
     }
     if (req.path === "/scans" && !pinScope.some((id) => id === "review" || id === "menu")) {
-      res.status(403).json({ error: "This access code does not include scan insights." });
+      res.status(403).json({ error: "This assistant code does not include scan insights." });
       return;
     }
     req.pinScope = pinScope;
@@ -875,7 +875,7 @@ function makeKeyedRateLimit(maxRequests, keyOf, windowMs = 60_000) {
       res
         .set("Retry-After", String(Math.max(1, Math.ceil((entry.reset - now) / 1000))))
         .status(429)
-        .json({ error: "Too many attempts for this access code. Try again in a minute." });
+        .json({ error: "Too many attempts for this assistant code. Try again in a minute." });
       return;
     }
     next();
@@ -2815,7 +2815,7 @@ app.post("/api/admin/pins", requireAdmin, async (req, res) => {
     await logActivity({ type: "pin_created", actorId: "admin", actorRole: "admin", businessId: result.entry.businessId, message: "Staff login code created", meta: { pinId: result.entry.id, scope: result.entry.scope } });
     res.status(201).json(result);
   } catch (err) {
-    res.status(err.status || 400).json({ error: err.message || "Could not create access code." });
+    res.status(err.status || 400).json({ error: err.message || "Could not create assistant code." });
   }
 });
 
@@ -2836,7 +2836,27 @@ app.put("/api/admin/pins/:id/rotate", requireAdmin, async (req, res) => {
     });
     res.json(result);
   } catch (err) {
-    res.status(err.status || 400).json({ error: err.message || "Could not rotate access code." });
+    res.status(err.status || 400).json({ error: err.message || "Could not rotate assistant code." });
+  }
+});
+
+app.post("/api/admin/pins/:id/extend", requireAdmin, async (req, res) => {
+  try {
+    const { entry, previousExpiresAt } = await extendPin(req.params.id, req.body || {});
+    const day = (value) =>
+      value ? new Intl.DateTimeFormat("en-IN", { timeZone: QUEUE_TZ, dateStyle: "medium" }).format(value) : "No expiry";
+    await logActivity({
+      type: "pin_extended",
+      businessId: entry.businessId,
+      message: `Assistant access extended${entry.label ? `: ${entry.label}` : ""}`,
+      meta: {
+        pinId: entry.id,
+        changes: [{ field: "Expiry", before: day(previousExpiresAt), after: day(entry.expiresAt) }],
+      },
+    });
+    res.json({ entry });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || "Could not extend access." });
   }
 });
 
@@ -2853,7 +2873,7 @@ app.post("/api/admin/pins/:id/revoke", requireAdmin, async (req, res) => {
     });
     res.json({ entry });
   } catch (err) {
-    res.status(err.status || 400).json({ error: err.message || "Could not revoke access code." });
+    res.status(err.status || 400).json({ error: err.message || "Could not revoke assistant code." });
   }
 });
 
@@ -2870,7 +2890,7 @@ app.post("/api/admin/pins/:id/restore", requireAdmin, async (req, res) => {
     });
     res.json({ entry });
   } catch (err) {
-    res.status(err.status || 400).json({ error: err.message || "Could not restore access code." });
+    res.status(err.status || 400).json({ error: err.message || "Could not restore assistant code." });
   }
 });
 
@@ -3073,7 +3093,7 @@ app.post("/api/client/pin-login", rateLimit, pinRateLimit, async (req, res) => {
   const allowed = new Set(business.features || []);
   const products = entry.products.filter((product) => allowed.has(product));
   if (!products.length) {
-    res.status(403).json({ error: "This business has not enabled the module for this access code." });
+    res.status(403).json({ error: "This business has not enabled the module for this assistant code." });
     return;
   }
   const token = signToken({
@@ -6886,7 +6906,7 @@ function rewardOwnerUnavailable(req, res, business) {
   }
   const scope = pinScopeOf(req);
   if (scope && !scope.includes("rewards")) {
-    res.status(403).json({ error: "This access code does not include Digital Reward." });
+    res.status(403).json({ error: "This assistant code does not include Digital Reward." });
     return true;
   }
   return false;
@@ -7622,6 +7642,62 @@ app.post("/api/owner/reward/qr", requireEntitlement("rewards", "manage"), async 
     maxClaims: maxClaims || null,
     active: true,
     url: `/reward/${encodeURIComponent(business.slug)}?q=${encodeURIComponent(token)}`,
+  });
+});
+
+/** Rewards of every business that has the product, for the admin console. */
+app.get("/api/admin/rewards", requireAdmin, async (req, res) => {
+  const validDay = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : "");
+  const from = validDay(req.query.from);
+  const to = validDay(req.query.to);
+  const status = String(req.query.status || "");
+  const wanted = new Set(String(req.query.businessIds || "").split(",").filter(Boolean));
+  const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 25));
+  const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+  const businesses = (await listBusinesses()).filter(
+    (business) => rewardEnabled(business) && (!wanted.size || wanted.has(business.id))
+  );
+  const claims = (
+    await Promise.all(
+      businesses.map(async (business) => {
+        const keys = await dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`);
+        const rows = await Promise.all(keys.map((key) => dbGet(key)));
+        return rows.filter(Boolean).map((claim) => ({ claim, businessName: business.name }));
+      })
+    )
+  )
+    .flat()
+    .filter(({ claim }) => {
+      const day = String(claim.createdAt || claim.requestedAt || "").slice(0, 10);
+      return (!from || day >= from) && (!to || day <= to);
+    });
+  const approved = claims.filter(({ claim }) => claim.status === "approved");
+  const matching = claims
+    .filter(({ claim }) => !status || claim.status === status)
+    .sort((x, y) => String(y.claim.createdAt).localeCompare(String(x.claim.createdAt)));
+  const rows = await Promise.all(
+    matching.slice((page - 1) * pageSize, page * pageSize).map(async ({ claim, businessName }) => ({
+      id: claim.id,
+      businessId: claim.businessId,
+      businessName,
+      name: (await dbGet(`${CUSTOMER_AUTH_PREFIX}${claim.customerId}`))?.name || "",
+      mobileMasked: claim.mobileMasked || "",
+      points: Number(claim.points) || 0,
+      status: claim.status,
+      createdAt: claim.createdAt || claim.requestedAt || "",
+    }))
+  );
+  res.json({
+    summary: {
+      businesses: businesses.length,
+      pending: claims.filter(({ claim }) => claim.status === "pending_approval").length,
+      approved: approved.length,
+      points: approved.reduce((sum, { claim }) => sum + (Number(claim.points) || 0), 0),
+    },
+    rows,
+    total: matching.length,
+    page,
+    pageSize,
   });
 });
 

@@ -47,6 +47,8 @@ type Props<T> = {
   hideSearch?: boolean;
   csv?: { filename: string; columns: CsvColumn<T>[]; rows?: T[] };
   toolbar?: ReactNode;
+  /** Dashboard boxes: fixed height, rows scroll under a sticky header. */
+  scroll?: boolean;
 };
 
 export function DataTable<T>({
@@ -62,6 +64,7 @@ export function DataTable<T>({
   hideSearch = false,
   csv,
   toolbar,
+  scroll = false,
 }: Props<T>) {
   const totalPages = pagination ? Math.max(1, Math.ceil(pagination.total / pagination.pageSize)) : 1;
   const csvRows = csv?.rows ?? rows;
@@ -137,9 +140,16 @@ export function DataTable<T>({
       ) : rows.length === 0 ? (
         <div className="rounded-lg border border-dashed border-white/15 p-6 text-center text-sm text-silver-400">{empty}</div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-white/10">
+        <div
+          className={`rounded-xl border border-white/10 ${scroll ? "max-h-[420px] overflow-auto" : "overflow-x-auto"}`}
+          tabIndex={scroll ? 0 : undefined}
+        >
           <table className="w-full min-w-[42rem] text-left text-sm">
-            <thead className="bg-white/5 text-[10px] uppercase tracking-wider text-silver-400">
+            <thead
+              className={`text-[10px] uppercase tracking-wider text-silver-400 ${
+                scroll ? "sticky top-0 z-10 bg-ink-900" : "bg-white/5"
+              }`}
+            >
               <tr>
                 {columns.map((column) => (
                   <th key={column.key} scope="col" className={`px-3 py-2 font-semibold ${column.className || ""}`}>{column.header}</th>

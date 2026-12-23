@@ -147,6 +147,7 @@ try {
   results.push(run("smoke-dec13.mjs"));
   results.push(run("smoke-owner-history.mjs"));
   results.push(run("smoke-activity-log.mjs"));
+  results.push(run("smoke-client-changes.mjs"));
   results.push(run("smoke-linked-businesses.mjs"));
   results.push(run("smoke-console-subtabs.mjs"));
   results.push(run("smoke-admin-roles.mjs"));

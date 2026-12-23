@@ -97,6 +97,7 @@ export function ActivityFeed({
         rowKey={(row, index) => text(row, "id") || `${text(row, "type")}-${index}`}
         loading={loading}
         error={error}
+        scroll
         empty="No activity recorded yet."
         csv={{
           filename: "silveri-activity",
@@ -113,7 +114,7 @@ export function ActivityFeed({
   );
 }
 
-export function RecentScans({ rows }: { rows: ScanEvent[] }) {
+export function RecentScans({ rows, names }: { rows: ScanEvent[]; names: Record<string, string> }) {
   const columns: DataColumn<ScanEvent>[] = [
     {
       key: "when",
@@ -132,7 +133,7 @@ export function RecentScans({ rows }: { rows: ScanEvent[] }) {
     {
       key: "business",
       header: "Business",
-      cell: (row) => <span className="text-[11.5px] text-silver-300">{row.businessId || "—"}</span>,
+      cell: (row) => <span className="text-[11.5px] text-silver-300">{names[row.businessId] || "—"}</span>,
     },
   ];
   return (
@@ -144,6 +145,7 @@ export function RecentScans({ rows }: { rows: ScanEvent[] }) {
         rows={rows.slice(0, 20)}
         columns={columns}
         rowKey={(row) => row.id}
+        scroll
         empty="No scans recorded yet."
       />
     </section>

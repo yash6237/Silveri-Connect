@@ -201,7 +201,7 @@ export function LoginPage() {
   const submitAccessCode = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!/^\d{4}$/.test(codePin)) {
-      setCodeError("Enter the exact 4-digit access code.");
+      setCodeError("Enter the 4-digit assistant code.");
       return;
     }
     setCodeBusy(true);
@@ -415,7 +415,7 @@ export function LoginPage() {
           <form onSubmit={submitAccessCode} className="mt-5 space-y-3">
             <label className="block">
               <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Access code ID
+                Assistant code ID
               </span>
               <div className="relative mt-1.5">
                 <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-500" aria-hidden="true" />

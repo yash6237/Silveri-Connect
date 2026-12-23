@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
-import { Copy, Info, KeyRound, Loader2, RefreshCw, ShieldOff, Undo2 } from "lucide-react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { CalendarPlus, Copy, Info, KeyRound, Loader2, RefreshCw, ShieldOff, Undo2 } from "lucide-react";
 import {
   copyText,
   createAccessCode,
   createSeedCredentials,
+  extendAccessCode,
   listAccessCodes,
   restoreAccessCode,
   rotateAccessCode,
@@ -36,6 +37,7 @@ export function AccessCodesPanel({
   const [message, setMessage] = useState("");
   const [oneTimePin, setOneTimePin] = useState("");
   const [copied, setCopied] = useState(false);
+  const [extending, setExtending] = useState("");
   const [seedBusy, setSeedBusy] = useState(false);
   const [seedError, setSeedError] = useState("");
   const [seedResult, setSeedResult] = useState<{ email: string; password: string } | null>(null);
@@ -46,7 +48,7 @@ export function AccessCodesPanel({
     try {
       setCodes(await listAccessCodes(token, businessId || undefined));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load access codes.");
+      setError(err instanceof Error ? err.message : "Could not load assistants.");
     } finally {
       setLoading(false);
     }
@@ -87,7 +89,7 @@ export function AccessCodesPanel({
       );
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update the access code.");
+      setError(err instanceof Error ? err.message : "Could not update this assistant.");
     } finally {
       setBusy(false);
     }
@@ -100,10 +102,10 @@ export function AccessCodesPanel({
       <div className="flex items-start gap-2.5 rounded-xl border border-sky-400/20 bg-sky-400/[0.06] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-sky-100/80">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-300" aria-hidden="true" />
         <p>
-          <span className="font-semibold text-sky-100">Staff &amp; kiosk codes only:</span>{" "}
-          revoking a code blocks that staff/PIN login immediately, but the business owner&apos;s email
-          and password login is separate and stays active. To block the owner&apos;s login too, use{" "}
-          <span className="font-semibold text-sky-100">All Business → Disable</span>.
+          <span className="font-semibold text-sky-100">
+            Give a manager access without sharing the owner&apos;s email or password.
+          </span>{" "}
+          Revoking stops that assistant at once. The owner&apos;s own login is separate and keeps working.
         </p>
       </div>
 
@@ -111,11 +113,11 @@ export function AccessCodesPanel({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-              Issue a 4-digit access code
+              Add an assistant
             </h2>
             <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-silver-500">
-              Staff and kiosk codes for each bought product combination. Codes are hashed at rest,
-              the value is shown once, and a code can only open products that the business has bought.
+              The assistant signs in with a code ID and a 4-digit code, and sees only the products you
+              choose here. The 4-digit code is shown once.
             </p>
           </div>
           <button
@@ -168,11 +170,11 @@ export function AccessCodesPanel({
             </select>
           </label>
           <label className="block">
-            <span className="text-[10px] uppercase tracking-wider text-silver-500">Label</span>
+            <span className="text-[10px] uppercase tracking-wider text-silver-500">Assistant name</span>
             <input
               value={label}
               onChange={(event) => setLabel(event.target.value)}
-              placeholder="Counter tablet"
+              placeholder="Manager name"
               className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
             />
           </label>
@@ -194,7 +196,7 @@ export function AccessCodesPanel({
           className="mt-4 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 text-[11.5px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />}
-          Create access code
+          Create assistant code
         </button>
       </section>
 
@@ -229,7 +231,7 @@ export function AccessCodesPanel({
       <section className="panel overflow-hidden">
         <div className="border-b border-white/10 px-5 py-3">
           <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-            Issued codes {businessId ? "" : "(all businesses)"}
+            Assistants {businessId ? "" : "(all businesses)"}
           </h2>
         </div>
         <div className="overflow-x-auto">
@@ -238,8 +240,8 @@ export function AccessCodesPanel({
               <tr>
                 <th className="px-5 py-2.5">Code ID</th>
                 <th className="px-3 py-2.5">Business</th>
-                <th className="px-3 py-2.5">Scope</th>
-                <th className="px-3 py-2.5">Label</th>
+                <th className="px-3 py-2.5">Products</th>
+                <th className="px-3 py-2.5">Assistant</th>
                 <th className="px-3 py-2.5">Expires</th>
                 <th className="px-3 py-2.5">Last used</th>
                 <th className="px-3 py-2.5">State</th>
@@ -253,10 +255,11 @@ export function AccessCodesPanel({
                 const revoked = Boolean(code.revokedAt);
                 const state = revoked ? "Revoked" : expired ? "Expired" : locked ? "Locked" : "Active";
                 return (
-                  <tr key={code.id} className="text-silver-300">
+                  <Fragment key={code.id}>
+                  <tr className="text-silver-300">
                     <td className="px-5 py-2.5 font-mono text-[10.5px] text-white">{code.id}</td>
                     <td className="max-w-[160px] truncate px-3 py-2.5">{businesses.find((item) => item.id === code.businessId)?.name || code.businessId}</td>
-                    <td className="px-3 py-2.5">{code.scope}</td>
+                    <td className="px-3 py-2.5">{CLIENT_COMBOS.find((combo) => combo.id === code.scope)?.label || code.scope}</td>
                     <td className="max-w-[140px] truncate px-3 py-2.5">{code.label || "—"}</td>
                     <td className="px-3 py-2.5">{code.expiresAt === null ? "Never" : new Date(code.expiresAt).toLocaleDateString()}</td>
                     <td className="px-3 py-2.5">{code.lastUsedAt ? new Date(code.lastUsedAt).toLocaleString() : "Never"}</td>
@@ -288,11 +291,21 @@ export function AccessCodesPanel({
                           <>
                             <button
                               type="button"
+                              disabled={busy || code.expiresAt === null}
+                              title={code.expiresAt === null ? "This code has no expiry" : undefined}
+                              aria-expanded={extending === code.id}
+                              onClick={() => setExtending((id) => (id === code.id ? "" : code.id))}
+                              className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-amber-400/30 px-2 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/10 disabled:opacity-40"
+                            >
+                              <CalendarPlus className="h-3 w-3" aria-hidden="true" /> Extend access
+                            </button>
+                            <button
+                              type="button"
                               disabled={busy}
                               onClick={() => void run(() => rotateAccessCode(token, code.id, { expiryDays: days }))}
                               className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-white/15 px-2 text-[10.5px] font-semibold text-silver-200 transition hover:text-white disabled:opacity-40"
                             >
-                              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Rotate
+                              <RefreshCw className="h-3 w-3" aria-hidden="true" /> New code
                             </button>
                             <button
                               type="button"
@@ -307,10 +320,31 @@ export function AccessCodesPanel({
                       </div>
                     </td>
                   </tr>
+                  {extending === code.id ? (
+                    <tr>
+                      <td colSpan={8} className="bg-white/[0.02] px-5 py-3">
+                        <ExtendAccess
+                          busy={busy}
+                          onExtend={(input) =>
+                            void run(async () => {
+                              const { entry } = await extendAccessCode(token, code.id, input);
+                              setExtending("");
+                              setMessage(
+                                entry.expiresAt === null
+                                  ? "Access now has no expiry. The code is the same."
+                                  : `Access extended to ${new Date(entry.expiresAt).toLocaleDateString()}. The code is the same.`
+                              );
+                            })
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ) : null}
+                  </Fragment>
                 );
               })}
               {!codes.length && !loading ? (
-                <tr><td colSpan={8} className="px-5 py-6 text-center text-silver-600">No access codes yet.</td></tr>
+                <tr><td colSpan={8} className="px-5 py-6 text-center text-silver-600">No assistants yet.</td></tr>
               ) : null}
             </tbody>
           </table>
@@ -369,6 +403,43 @@ export function AccessCodesPanel({
           </div>
         ) : null}
       </section>
+    </div>
+  );
+}
+
+function ExtendAccess({
+  busy,
+  onExtend,
+}: {
+  busy: boolean;
+  onExtend: (input: { days: number | null } | { until: string }) => void;
+}) {
+  const [until, setUntil] = useState("");
+  const button =
+    "min-h-[32px] rounded-lg border border-white/15 px-3 text-[11px] font-semibold text-silver-200 transition hover:border-amber-400/40 hover:text-white disabled:opacity-40";
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[11px] text-silver-400">
+      <span>Same code, more time:</span>
+      {[7, 30, 90].map((days) => (
+        <button key={days} type="button" disabled={busy} onClick={() => onExtend({ days })} className={button}>
+          {days} days
+        </button>
+      ))}
+      <button type="button" disabled={busy} onClick={() => onExtend({ days: null })} className={button}>
+        No expiry
+      </button>
+      <span>or until</span>
+      <input
+        type="date"
+        aria-label="Extend until"
+        value={until}
+        min={new Date().toISOString().slice(0, 10)}
+        onChange={(event) => setUntil(event.target.value)}
+        className="min-h-[32px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11px] text-white"
+      />
+      <button type="button" disabled={busy || !until} onClick={() => onExtend({ until })} className={button}>
+        Set date
+      </button>
     </div>
   );
 }

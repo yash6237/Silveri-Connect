@@ -14,6 +14,8 @@ export type LinkShareActionsProps = {
   copyLabel?: string;
   /** Icon-only buttons when false (for dense rows/cards). */
   showLabels?: boolean;
+  /** Hide the copy button where another copy action already exists. */
+  showCopy?: boolean;
   className?: string;
 };
 
@@ -30,6 +32,7 @@ export function LinkShareActions({
   text,
   copyLabel = "Copy link",
   showLabels = true,
+  showCopy = true,
   className,
 }: LinkShareActionsProps) {
   const [copied, setCopied] = useState<"" | "copy" | "more">("");
@@ -106,23 +109,25 @@ export function LinkShareActions({
       className={clsx("relative inline-flex items-center gap-1.5", className)}
       data-link-actions
     >
-      <button
-        type="button"
-        onClick={() => void copy()}
-        aria-label={copied === "copy" ? "Link copied" : `Copy ${title} link`}
-        className={clsx(
-          iconButton,
-          copied === "copy" ? active : idle,
-          showLabels ? "gap-1 px-2.5" : "w-8 px-0"
-        )}
-      >
-        {copied === "copy" ? (
-          <Check className="h-3 w-3" aria-hidden="true" />
-        ) : (
-          <Copy className="h-3 w-3" aria-hidden="true" />
-        )}
-        {showLabels ? (copied === "copy" ? "Copied" : copyLabel) : null}
-      </button>
+      {showCopy ? (
+        <button
+          type="button"
+          onClick={() => void copy()}
+          aria-label={copied === "copy" ? "Link copied" : `Copy ${title} link`}
+          className={clsx(
+            iconButton,
+            copied === "copy" ? active : idle,
+            showLabels ? "gap-1 px-2.5" : "w-8 px-0"
+          )}
+        >
+          {copied === "copy" ? (
+            <Check className="h-3 w-3" aria-hidden="true" />
+          ) : (
+            <Copy className="h-3 w-3" aria-hidden="true" />
+          )}
+          {showLabels ? (copied === "copy" ? "Copied" : copyLabel) : null}
+        </button>
+      ) : null}
 
       <button
         type="button"

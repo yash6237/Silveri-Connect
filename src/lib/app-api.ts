@@ -1420,6 +1420,19 @@ export async function rotateAccessCode(
   });
 }
 
+/** `days: null` means no expiry; `until` is a YYYY-MM-DD date. */
+export async function extendAccessCode(
+  token: string,
+  id: string,
+  input: { days: number | null } | { until: string }
+): Promise<{ entry: AccessCode }> {
+  return api(`/admin/pins/${encodeURIComponent(id)}/extend`, {
+    method: "POST",
+    headers: adminHeaders(token),
+    body: JSON.stringify(input),
+  });
+}
+
 export async function revokeAccessCode(token: string, id: string): Promise<{ entry: AccessCode }> {
   return api(`/admin/pins/${encodeURIComponent(id)}/revoke`, {
     method: "POST",
@@ -2318,7 +2331,7 @@ export async function queryAdminActivity(
   token: string,
   filters: {
     module: AdminActivityModule;
-    businessId?: string;
+    businessIds?: string[];
     role?: string;
     from?: string;
     to?: string;
@@ -2331,11 +2344,40 @@ export async function queryAdminActivity(
     page: String(filters.page),
     pageSize: String(filters.pageSize),
   });
-  if (filters.businessId) query.set("businessIds", filters.businessId);
+  if (filters.businessIds?.length) query.set("businessIds", filters.businessIds.join(","));
   if (filters.role) query.set("role", filters.role);
   if (filters.from) query.set("from", filters.from);
   if (filters.to) query.set("to", filters.to);
   return api(`/admin/activity?${query.toString()}`, { headers: adminHeaders(token) });
+}
+
+export type AdminRewardRow = {
+  id: string;
+  businessId: string;
+  businessName: string;
+  name: string;
+  mobileMasked: string;
+  points: number;
+  status: string;
+  createdAt: string;
+};
+
+export type AdminRewards = {
+  summary: { businesses: number; pending: number; approved: number; points: number };
+  rows: AdminRewardRow[];
+  total: number;
+};
+
+export async function listAdminRewards(
+  token: string,
+  filters: { businessIds: string[]; status: string; from: string; to: string; page: number; pageSize: number }
+): Promise<AdminRewards> {
+  const query = new URLSearchParams({ page: String(filters.page), pageSize: String(filters.pageSize) });
+  if (filters.businessIds.length) query.set("businessIds", filters.businessIds.join(","));
+  if (filters.status) query.set("status", filters.status);
+  if (filters.from) query.set("from", filters.from);
+  if (filters.to) query.set("to", filters.to);
+  return api(`/admin/rewards?${query.toString()}`, { headers: adminHeaders(token) });
 }
 
 export async function listActivity(token: string, limit = 60): Promise<{ activity: Array<any> }> {

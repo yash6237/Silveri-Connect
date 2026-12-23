@@ -5,12 +5,13 @@ import {
   type AdminActivityRow,
   type Restaurant,
 } from "../../../lib/app-api";
+import { BusinessMultiSelect } from "../../ui/BusinessMultiSelect";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
 import { FilterDates, FilterSelect, ListLayout } from "../../ui/ListLayout";
 import { ACTIVITY_ROLE_OPTIONS, ActivityChanges, activityRoleLabel } from "../ActivityChanges";
 
 const PAGE_SIZE = 25;
-const NO_FILTERS = { businessId: "", role: "", from: "", to: "" };
+const NO_FILTERS = { businessIds: [] as string[], role: "", from: "", to: "" };
 
 const TITLE: Record<AdminActivityModule, string> = {
   review: "QR Review activity",
@@ -128,14 +129,10 @@ export function ModuleActivityPanel({
         }}
         filters={
           <>
-            <FilterSelect
-              label="Business"
-              value={draft.businessId}
-              onChange={(businessId) => setDraft((value) => ({ ...value, businessId }))}
-              options={[
-                { value: "", label: "All businesses" },
-                ...restaurants.map((rest) => ({ value: rest.id, label: rest.name })),
-              ]}
+            <BusinessMultiSelect
+              businesses={restaurants}
+              value={draft.businessIds}
+              onChange={(businessIds) => setDraft((value) => ({ ...value, businessIds }))}
             />
             <FilterSelect
               label="Who"
