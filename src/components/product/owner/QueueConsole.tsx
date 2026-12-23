@@ -2,14 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
 import {
   ArrowRight,
+  CalendarDays,
   Check,
+  Clock,
   Loader2,
   Pause,
   Play,
   RefreshCw,
   RotateCcw,
   Search,
+  Ticket,
   Undo2,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -27,6 +31,7 @@ import {
   type QueueEntry,
 } from "../../../lib/app-api";
 import { useConfirm } from "../../ui/ConfirmDialog";
+import { StatCard } from "../../ui/StatCard";
 
 function time(iso?: string | null): string {
   if (!iso) return "—";
@@ -40,11 +45,11 @@ function statusLabel(entry: QueueEntry): string {
     booked: "Waiting",
     waiting: "Waiting",
     notified: "Called",
-    serving: "At counter",
+    serving: "Called",
     visited: "Visited",
-    no_show: "No-show",
+    no_show: "Not visited",
     done: "Visited",
-    skipped: "Skipped",
+    skipped: "Not visited",
     cancelled: "Cancelled",
   };
   return entry.statusLabel || labels[entry.status] || entry.status;
@@ -238,6 +243,12 @@ export function QueueConsole({ credential }: { credential: string }) {
 
   return (
     <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <StatCard label="Today's tokens" value={data.stats.total} icon={Ticket} />
+        <StatCard label="Waiting" value={data.stats.waiting} icon={Clock} />
+        <StatCard label="Visited today" value={data.stats.served} icon={UserCheck} tone="text-emerald-400" />
+        <StatCard label="Visitors this month" value={data.monthTotal} icon={CalendarDays} />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span
@@ -252,8 +263,7 @@ export function QueueConsole({ credential }: { credential: string }) {
             {data.open ? "Accepting customers" : "Paused"}
           </span>
           <span className="text-[10.5px] text-silver-500">
-            {data.stats.waiting} waiting · {data.stats.served} visited · {data.stats.noShow} no-show ·{" "}
-            {data.stats.cancelled} cancelled · {data.stats.total} today
+            {data.stats.noShow} not visited · {data.stats.cancelled} cancelled
           </span>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -409,14 +419,14 @@ export function QueueConsole({ credential }: { credential: string }) {
                 <Check className="h-4 w-4" aria-hidden="true" /> Visited
               </button>
             ) : null}
-            {data.current ? actionButton(data.current, "no_show", "No-show", X, true) : null}
+            {data.current ? actionButton(data.current, "no_show", "Not visited", X, true) : null}
           </div>
           {data.current?.partySize && data.current.partySize > 1 ? (
             <p className="mt-2 text-[10px] text-silver-500">Party of {data.current.partySize}</p>
           ) : null}
           {data.current && data.waiting.length > 0 ? (
             <p className="mt-2 text-[10px] leading-relaxed text-silver-500">
-              Mark this token visited or no-show before calling the next one.
+              Mark this token Visited or Not visited before calling the next one.
             </p>
           ) : null}
         </section>

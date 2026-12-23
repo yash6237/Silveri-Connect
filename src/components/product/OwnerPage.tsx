@@ -3,13 +3,11 @@ import {
   BarChart3,
   Building2,
   Check,
-  ExternalLink,
   History,
   ListOrdered,
   Loader2,
   LogOut,
   QrCode,
-  RefreshCw,
   Sparkles,
   Star,
   UtensilsCrossed,
@@ -19,25 +17,23 @@ import clsx from "clsx";
 import {
   getOwnerRestaurant,
   getOwnerStores,
-  menuLink,
-  publicLink,
-  queueLink,
   requestRenewal,
-  rewardLink,
   switchOwnerStore,
   type OwnerStore,
   type Restaurant,
 } from "../../lib/app-api";
-import { pinScopeFromToken, scopeFromFeatures } from "../../lib/entitlements";
+import { pinScopeFromToken, scopeFromFeatures, type ProductKey } from "../../lib/entitlements";
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { BusinessLogo } from "./BusinessLogo";
-import { LinkShareActions } from "./LinkShareActions";
 import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
 import { MenuManager } from "./owner/MenuManager";
 import { CustomersPanel } from "./owner/CustomersPanel";
 import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
 import { QueueConsole } from "./owner/QueueConsole";
+import { QueueUsers } from "./owner/QueueUsers";
+import { SingleOwnerPage } from "./owner/SingleOwnerPage";
+import { TabLinkCard } from "./owner/TabLinkCard";
 import { RewardConsole } from "./owner/RewardConsole";
 import { InsightsPanel } from "./owner/InsightsPanel";
 import { HistoryPanel } from "./owner/HistoryPanel";
@@ -49,7 +45,6 @@ import { OwnerReviewsPanel } from "./owner/OwnerReviewsPanel";
 import { OwnerPlanPanel } from "./owner/OwnerPlanPanel";
 import { ConfirmProvider } from "../ui/ConfirmDialog";
 import { ToastProvider } from "../ui/Toast";
-import { StatCard } from "../ui/StatCard";
 
 const EVENT_LABEL: Record<string, string> = {
   scan: "QR scan",
@@ -68,14 +63,51 @@ type Tab =
   | "texts"
   | "texts-categories"
   | "review-feedback"
+  | "review-activity"
+  | "menu-categories"
   | "menu"
+  | "menu-activity"
   | "queue"
+  | "queue-users"
+  | "queue-waiting"
+  | "queue-activity"
   | "rewards"
+  | "rewards-activity"
   | "customers"
-  | "customers-queue"
   | "history"
   | "profile";
-type ReviewSubtab = "texts" | "categories" | "feedback";
+
+/** Child pages of every product: the sidebar and the in-page tabs both use this list. */
+const SECTIONS: Record<ProductKey, Array<{ id: Tab; label: string }>> = {
+  review: [
+    { id: "texts", label: "Review texts" },
+    { id: "texts-categories", label: "Categories" },
+    { id: "review-feedback", label: "User reviews" },
+    { id: "review-activity", label: "Activity log" },
+  ],
+  menu: [
+    { id: "menu-categories", label: "Category" },
+    { id: "menu", label: "Menu items" },
+    { id: "menu-activity", label: "Activity log" },
+  ],
+  queue: [
+    { id: "queue", label: "Live queue" },
+    { id: "queue-users", label: "Queue users" },
+    { id: "queue-waiting", label: "Waiting list" },
+    { id: "queue-activity", label: "Activity log" },
+  ],
+  rewards: [
+    { id: "rewards", label: "User rewards" },
+    { id: "rewards-activity", label: "Activity log" },
+  ],
+};
+const PRODUCTS = Object.keys(SECTIONS) as ProductKey[];
+const PRODUCT_NAV: Record<ProductKey, { label: string; icon: typeof QrCode }> = {
+  review: { label: "Custom review", icon: QrCode },
+  menu: { label: "Digital Menu", icon: UtensilsCrossed },
+  queue: { label: "Waiting Queue", icon: ListOrdered },
+  rewards: { label: "Digital Rewards", icon: Sparkles },
+};
 
 const SECTION_LABEL: Record<Tab, string> = {
   overview: "Dashboard",
@@ -83,11 +115,17 @@ const SECTION_LABEL: Record<Tab, string> = {
   texts: "Review texts",
   "texts-categories": "Review categories",
   "review-feedback": "User reviews",
-  menu: "Digital Menu",
-  queue: "Waiting Queue",
-  rewards: "Digital Rewards",
-  customers: "Customers",
-  "customers-queue": "Waiting list",
+  "review-activity": "Review activity log",
+  "menu-categories": "Menu category",
+  menu: "Menu items",
+  "menu-activity": "Menu activity log",
+  queue: "Live queue",
+  "queue-users": "Queue users",
+  "queue-waiting": "Waiting list",
+  "queue-activity": "Queue activity log",
+  rewards: "User rewards",
+  "rewards-activity": "Rewards activity log",
+  customers: "Customer review",
   history: "History",
   profile: "My Profile",
 };
@@ -116,47 +154,6 @@ function ratingTotals(stats: Restaurant["stats"] | undefined) {
   return { positive, negative, total, average: total ? weighted / total : 0 };
 }
 
-/** One link row, repeated identically on every module tab. */
-function TabLinkCard({
-  label,
-  description,
-  url,
-  title,
-  text,
-  openLabel,
-}: {
-  label: string;
-  description: string;
-  url: string;
-  title: string;
-  text?: string;
-  openLabel: string;
-}) {
-  return (
-    <section
-      data-tab-link
-      className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
-    >
-      <div className="min-w-0">
-        <p className="text-[11px] font-semibold text-white">{label}</p>
-        <p className="mt-0.5 text-[10.5px] text-silver-500">{description}</p>
-        <p className="mt-0.5 break-all text-[10px] text-silver-600">{url}</p>
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 self-end sm:self-auto">
-        <LinkShareActions url={url} title={title} text={text} copyLabel="Copy link" />
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
-        >
-          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> {openLabel}
-        </a>
-      </div>
-    </section>
-  );
-}
-
 export function OwnerPage({ token }: { token: string }) {
   const [credential, setCredential] = useState(() => {
     if (token) return token;
@@ -181,9 +178,6 @@ export function OwnerPage({ token }: { token: string }) {
     }
     return "overview";
   });
-  // Review texts/categories are sidebar child tabs, so the active tab is the
-  // single source of truth instead of a second local state.
-  const reviewSubtab: ReviewSubtab = tab === "texts-categories" ? "categories" : tab === "review-feedback" ? "feedback" : "texts";
   const [filters, setFilters] = useState({ from: "", to: "" });
   const [applied, setApplied] = useState({ from: "", to: "" });
   const [renewBusy, setRenewBusy] = useState(false);
@@ -371,22 +365,14 @@ export function OwnerPage({ token }: { token: string }) {
   const clientScope = scopeFromFeatures(features, modules, pinScope);
   const featureAllowed = (key: "review" | "menu" | "queue" | "rewards") => clientScope[key];
   const storeRef = restaurant.storeCode || restaurant.slug || "";
-  const activeTabAllowed =
-    tab === "overview" ||
-    tab === "my-plan" ||
-    tab === "customers-queue" ||
-    tab === "history" ||
-    tab === "profile"
-      ? true
-      : tab === "texts" || tab === "texts-categories" || tab === "review-feedback" || tab === "customers"
-        ? featureAllowed("review")
-        : tab === "menu"
-          ? featureAllowed("menu")
-          : tab === "queue"
-            ? featureAllowed("queue")
-            : tab === "rewards"
-              ? featureAllowed("rewards")
-              : true;
+  const products = PRODUCTS.filter(featureAllowed);
+  if (restaurant.subscription?.tier === "single") {
+    return <SingleOwnerPage credential={credential} restaurant={restaurant} product={products[0]} onSignOut={signOut} />;
+  }
+  const activeProduct = PRODUCTS.find((key) => SECTIONS[key].some((section) => section.id === tab));
+  const activeTabAllowed = activeProduct
+    ? featureAllowed(activeProduct)
+    : tab !== "customers" || featureAllowed("review");
   const events = (restaurant.recent ?? []).slice(0, 12);
   const feedback = (restaurant.feedback ?? []).slice(0, 8);
 
@@ -407,56 +393,13 @@ export function OwnerPage({ token }: { token: string }) {
     {
       label: "My business",
       items: [
-        ...(featureAllowed("review")
-          ? [
-              {
-                id: "texts",
-                label: "Custom review",
-                icon: QrCode,
-                children: [
-                  { id: "texts", label: "Review texts" },
-                  { id: "texts-categories", label: "Categories" },
-                  { id: "review-feedback", label: "User reviews" },
-                ],
-              },
-            ]
-          : []),
-        ...(featureAllowed("menu")
-          ? [
-              {
-                id: "menu",
-                label: "Digital Menu",
-                icon: UtensilsCrossed,
-              },
-            ]
-          : []),
-        ...(featureAllowed("queue")
-          ? [
-              {
-                id: "queue",
-                label: "Waiting Queue",
-                icon: ListOrdered,
-              },
-            ]
-          : []),
-        ...(featureAllowed("rewards")
-          ? [
-              {
-                id: "rewards",
-                label: "Digital Rewards",
-                icon: Sparkles,
-                children: [{ id: "rewards", label: "Rewards overview" }],
-              },
-            ]
-          : []),
-        ...(featureAllowed("review")
-          ? [{ id: "customers", label: "Customer review", icon: Users, children: [
-          { id: "customers", label: "Customer review" },
-          ...(featureAllowed("queue") ? [{ id: "customers-queue", label: "Waiting list" }] : []),
-        ] }]
-          : featureAllowed("queue")
-            ? [{ id: "customers-queue", label: "Waiting list", icon: Users }]
-            : []),
+        ...products.map((key) => ({
+          id: SECTIONS[key][0].id,
+          label: PRODUCT_NAV[key].label,
+          icon: PRODUCT_NAV[key].icon,
+          children: SECTIONS[key],
+        })),
+        ...(featureAllowed("review") ? [{ id: "customers", label: "Customer review", icon: Users }] : []),
         { id: "profile", label: "My Profile", icon: Building2 },
       ],
     },
@@ -569,11 +512,11 @@ export function OwnerPage({ token }: { token: string }) {
         <>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[11px] text-silver-500">
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5">
+              {featureAllowed("review") ? <><span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] px-2.5 py-1.5">
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
                 {summary.total ? `${summary.average.toFixed(2)} average` : "No ratings yet"}
               </span>
-              <span>{summary.positive} positive · {summary.negative} negative</span>
+              <span>{summary.positive} positive · {summary.negative} negative</span></> : null}
             </div>
             <QuickRangePicker
               from={filters.from}
@@ -589,27 +532,7 @@ export function OwnerPage({ token }: { token: string }) {
             />
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {[
-              { label: "QR scans", value: stats?.scans ?? 0, icon: QrCode, tone: "text-amber-400" },
-              { label: "Button clicks", value: stats?.clicks ?? 0, icon: BarChart3, tone: "text-amber-400" },
-              { label: "Positive (3–5★)", value: summary.positive, icon: Check, tone: "text-emerald-400" },
-              { label: "Negative (1–2★)", value: summary.negative, icon: Star, tone: "text-red-400" },
-            ].map((item) => (
-              <StatCard
-                key={item.label}
-                label={item.label}
-                value={item.value}
-                icon={item.icon}
-                tone={item.tone}
-                loading={busy && !restaurant}
-                error={error}
-                empty="0"
-              />
-            ))}
-          </div>
-
-          <InsightsPanel credential={credential} />
+          <InsightsPanel credential={credential} from={applied.from} to={applied.to} />
 
           {/* Upper half: activity feed + latest scans, side by side. */}
           <div className="mt-5 grid items-start gap-5 lg:grid-cols-[1fr_1fr]">
@@ -743,7 +666,7 @@ export function OwnerPage({ token }: { token: string }) {
                 </ul>
               )}
             </section>
-            <RatingDonut byRating={stats?.byRating} />
+            {featureAllowed("review") ? <RatingDonut byRating={stats?.byRating} /> : null}
           </div>
 
 
@@ -771,11 +694,7 @@ export function OwnerPage({ token }: { token: string }) {
         </>
       ) : tab === "customers" ? (
         <div className="space-y-4">
-          <CustomersPanel credential={credential} mode="reviews" />
-        </div>
-      ) : tab === "customers-queue" ? (
-        <div className="space-y-4">
-          <CustomersPanel credential={credential} mode="queue" />
+          <CustomersPanel credential={credential} />
         </div>
       ) : tab === "profile" ? (
         <OwnerProfilePanel
@@ -785,119 +704,42 @@ export function OwnerPage({ token }: { token: string }) {
         />
       ) : tab === "my-plan" ? (
         <OwnerPlanPanel restaurant={restaurant} />
-      ) : tab === "texts" || tab === "texts-categories" || tab === "review-feedback" ? (
-        <div className="mt-4 space-y-3">
-          <TabLinkCard
-            label="Review page link"
-            description="Public review page for this outlet"
-            url={publicLink(storeRef)}
-            title={`${restaurant.name} review page`}
-            text={`Leave a review for ${restaurant.name}`}
-            openLabel="Open review"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <HoverTabs
-              label="Review sections"
-              options={[
-                { id: "texts" as const, label: "Review texts" },
-                { id: "categories" as const, label: "Categories" },
-                { id: "feedback" as const, label: "User reviews" },
-              ]}
-              value={reviewSubtab}
-              onChange={(option) =>
-                setTab(option === "texts" ? "texts" : option === "categories" ? "texts-categories" : "review-feedback")
-              }
-            />
-            {reviewSubtab === "texts" ? (
-              <button
-                type="button"
-                onClick={() =>
-                  load(credential, applied)
-                    .then(setRestaurant)
-                    .catch((err) => setError(err instanceof Error ? err.message : "Refresh failed."))
-                }
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition-transform duration-150 hover:border-white/20 hover:text-amber-300 active:scale-90"
-              >
-                <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
-              </button>
-            ) : null}
-          </div>
-          {reviewSubtab === "texts" ? (
-            <ReviewTextsEditor scope="owner" credential={credential} />
-          ) : reviewSubtab === "categories" ? (
-            <OwnerCategoriesPanel credential={credential} />
-          ) : (
-            <OwnerReviewsPanel credential={credential} />
-          )}
-          <div className="mt-4">
-            <HistoryPanel key="review-scan-log" credential={credential} modules={modules} kindFilter="scan" />
-          </div>
-        </div>
-      ) : tab === "rewards" ? (
-        <div className="mt-4 space-y-3">
-          <TabLinkCard
-            label="Rewards page link"
-            description="Public rewards page for this outlet"
-            url={rewardLink(storeRef)}
-            title={`${restaurant.name} rewards`}
-            text={`Collect rewards at ${restaurant.name}`}
-            openLabel="Open rewards"
-          />
-          <RewardConsole credential={credential} />
-        </div>
       ) : tab === "history" ? (
-        <HistoryPanel key="history" credential={credential} modules={modules} />
-      ) : tab === "menu" ? (
-        <div className="mt-4 space-y-4">
-          <TabLinkCard
-            label="Menu link"
-            description="Digital menu page for this outlet"
-            url={menuLink(storeRef)}
-            title={`${restaurant.name} menu`}
-            text={`View the menu for ${restaurant.name}`}
-            openLabel="Open menu"
-          />
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                load(credential, applied)
-                  .then(setRestaurant)
-                  .catch((err) => setError(err instanceof Error ? err.message : "Refresh failed."))
-              }
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition-transform duration-150 hover:border-white/20 hover:text-amber-300 active:scale-90"
-            >
-              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
-            </button>
-          </div>
-          <MenuManager credential={credential} />
+        <div className="mt-4">
+          <HistoryPanel key="history" credential={credential} />
         </div>
-      ) : (
+      ) : activeProduct ? (
         <div className="mt-4 space-y-4">
-          <TabLinkCard
-            label="Queue link"
-            description="Waiting queue page for this outlet"
-            url={queueLink(storeRef)}
-            title={`${restaurant.name} waiting queue`}
-            text={`Join the waiting queue at ${restaurant.name}`}
-            openLabel="Open queue"
+          <TabLinkCard product={activeProduct} storeRef={storeRef} storeName={restaurant.name} />
+          <HoverTabs
+            label={`${PRODUCT_NAV[activeProduct].label} sections`}
+            options={SECTIONS[activeProduct]}
+            value={tab}
+            onChange={setTab}
           />
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                load(credential, applied)
-                  .then(setRestaurant)
-                  .catch((err) => setError(err instanceof Error ? err.message : "Refresh failed."))
-              }
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition-transform duration-150 hover:border-white/20 hover:text-amber-300 active:scale-90"
-            >
-              <RefreshCw className="h-3 w-3" aria-hidden="true" /> Refresh
-            </button>
-          </div>
-          <QueueConsole credential={credential} />
+          {tab === "texts" ? (
+            <ReviewTextsEditor scope="owner" credential={credential} />
+          ) : tab === "texts-categories" ? (
+            <OwnerCategoriesPanel credential={credential} />
+          ) : tab === "review-feedback" ? (
+            <OwnerReviewsPanel credential={credential} />
+          ) : tab === "menu-categories" || tab === "menu" ? (
+            <MenuManager
+              credential={credential}
+              view={tab === "menu" ? "items" : "categories"}
+              onView={(view) => setTab(view === "items" ? "menu" : "menu-categories")}
+            />
+          ) : tab === "queue" ? (
+            <QueueConsole credential={credential} />
+          ) : tab === "queue-users" || tab === "queue-waiting" ? (
+            <QueueUsers key={tab} credential={credential} waitingOnly={tab === "queue-waiting"} />
+          ) : tab === "rewards" ? (
+            <RewardConsole credential={credential} />
+          ) : (
+            <HistoryPanel key={tab} credential={credential} kindFilter={activeProduct === "rewards" ? "reward" : activeProduct} />
+          )}
         </div>
-      )}
+      ) : null}
     </ConsoleShell>
       </ConfirmProvider>
     </ToastProvider>

@@ -124,7 +124,7 @@ export async function queryActivity({
     const facts = factsFromKey(key);
     if (!facts) return false;
     if (module && facts.module !== module) return false;
-    if (role && facts.role !== role) return false;
+    if (role?.length && ![role].flat().includes(facts.role)) return false;
     if (wanted.size && !wanted.has(facts.businessId)) return false;
     if (from && facts.day < from) return false;
     if (to && facts.day > to) return false;
@@ -150,9 +150,9 @@ export async function listActivity(limit = 40) {
 }
 
 /** Owner-safe history: only one business and only public fields. */
-export async function listBusinessActivity(businessId, { from = "", to = "", limit = 200 } = {}) {
+export async function listBusinessActivity(businessId, { from = "", to = "", limit = 200, module = "", role = "" } = {}) {
   const pageSize = Math.min(300, Math.max(1, Number(limit) || 200));
-  const { rows } = await queryActivity({ businessIds: [businessId], from, to, pageSize });
+  const { rows } = await queryActivity({ businessIds: [businessId], from, to, pageSize, module, role });
   return rows.map((value) => ({
     id: String(value.id || ""),
     type: String(value.type || "info"),

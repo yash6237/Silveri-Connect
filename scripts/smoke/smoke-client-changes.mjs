@@ -209,6 +209,84 @@ check("single queue owner can call a guest", lineGuest.status === 201 && (await 
 check("starter with a dashboard still edits", (await call("/api/owner/profile", { method: "PATCH", token: C.owner, body: { phone: "9811100000" } })).status === 200);
 await savePlans(original);
 
+/* ------------------------------ Owner: Digital Menu --------------------------- */
+const D = await makeStore("d");
+const E = await makeStore("e");
+const saveMenu = (sections) => call("/api/owner/menu", { method: "PUT", token: D.owner, body: { sections } });
+const publicMenu = async () => (await call(`/api/public/menu/${D.storeCode}`)).json.sections;
+const dish = (id, extra = {}) => ({ id, name: `Dish ${id}`, price: "₹100", ...extra });
+await saveMenu([
+  { id: "sec_a", name: "Snacks", items: [dish("i1"), dish("i2")] },
+  { id: "sec_b", name: "Drinks", items: [dish("i3")] },
+]);
+check("older menus without the new fields stay active", (await publicMenu()).length === 2 && (await publicMenu())[0].items[0].outOfStock === false);
+await saveMenu([
+  { id: "sec_a", name: "Snacks", items: [dish("i1", { outOfStock: true }), dish("i2", { active: false })] },
+  { id: "sec_b", name: "Drinks", active: false, items: [dish("i3")] },
+]);
+const shownMenu = await publicMenu();
+check("disabled item and disabled category are hidden", shownMenu.length === 1 && shownMenu[0].items.length === 1, shownMenu);
+check("out of stock item is shown with its label", shownMenu[0].items[0].id === "i1" && shownMenu[0].items[0].outOfStock === true);
+const order = (id) => post("/api/orders", { slug: D.storeCode, items: [{ id, qty: 1 }] });
+const soldOut = await order("i1");
+check("out of stock item cannot be ordered", soldOut.status === 409 && /out of stock/.test(soldOut.json.error), soldOut);
+check("item of a disabled category cannot be ordered", (await order("i3")).status === 400);
+const menuLog = (await call("/api/owner/activity?module=menu", { token: D.owner })).json.activity;
+const menuFields = menuLog[0].changes.map((row) => `${row.field}:${row.before}>${row.after}`);
+check(
+  "menu log shows status before and after",
+  menuFields.includes("Dish i1 (status):Active>Out of stock") && menuFields.includes("Dish i2 (status):Active>Disabled") && menuFields.includes("Drinks (status):Active>Disabled"),
+  menuFields
+);
+
+/* ------------------------------ Owner: Waiting Queue -------------------------- */
+const queueUsers = async (query = "", store = D) => (await call(`/api/owner/queue/users${query}`, { token: store.owner })).json;
+await post("/api/events", { slug: D.storeCode, type: "queue_view", deviceId: "dev-q-1" });
+const first = await joinQueue(D, "9822200001", "First Guest", "dev-q-1");
+await Promise.all(["9822200002", "9822200003", "9822200004"].map((mobile, i) => joinQueue(D, mobile, `Guest ${i}`, `dev-p-${i}`)));
+let line2 = await queueUsers();
+check("tokens made at the same moment never share a number", new Set(line2.rows.map((row) => row.token)).size === 4 && new Set(line2.rows.map((row) => row.monthlyNo)).size === 4, line2.rows);
+const firstRow = line2.rows.find((row) => row.name === "First Guest");
+check("queue user shows scan time, token time and both numbers", firstRow.scannedAt && firstRow.scannedAt <= firstRow.joinedAt && firstRow.token === 1 && firstRow.monthlyNo === 1, firstRow);
+check("queue users keep private ids on the server", !JSON.stringify(line2).includes("mobileHash") && !JSON.stringify(line2).includes("dev-q-1"));
+check("customer never sees the monthly number", first.status === 201 && !("monthlyNo" in first.json.entry), first.json);
+await post(`/api/owner/queue/${firstRow.id}/recall`, {}, D.owner);
+check("called guest leaves the waiting list", (await queueUsers("?view=waiting")).rows.every((row) => row.id !== firstRow.id) && (await queueUsers("?view=waiting")).total === 3);
+check("not visited needs a reason", (await post(`/api/owner/queue/${firstRow.id}/no_show`, {}, D.owner)).status === 400);
+await post(`/api/owner/queue/${firstRow.id}/no_show`, { reason: "Did not come" }, D.owner);
+check("status filter finds the guest who did not visit", (await queueUsers("?status=no_show")).rows[0]?.id === firstRow.id);
+check("date filter leaves other days out", (await queueUsers("?from=2020-01-01&to=2020-01-02")).total === 0);
+await post("/api/owner/queue/reset", {}, D.owner);
+await post("/api/owner/queue/add", { name: "After reset" }, D.owner);
+line2 = await queueUsers();
+check("reset starts the token again but not the monthly number", line2.rows[0].token === 1 && line2.rows[0].monthlyNo === 5 && line2.summary.month === 5, line2);
+check("another business has its own numbers", (await queueUsers("", E)).summary.month === 0 && (await queueUsers("", E)).total === 0);
+
+/* ---------------------------- Owner: users are view only ------------------------ */
+check("owner cannot delete a user", (await call("/api/admin/users/man_1", { method: "DELETE", token: D.owner })).status === 403);
+check("owner cannot edit a user", (await call("/api/admin/users/man_1", { method: "PATCH", token: D.owner, body: { name: "X" } })).status === 403);
+check("owner still cannot read the admin user list", (await call("/api/admin/users", { token: D.owner })).status === 401);
+
+/* ------------------------------ Owner: activity logs -------------------------- */
+await call(`/api/admin/restaurants/${D.id}`, { method: "PATCH", token: admin, body: { address: "New Road 1" } });
+const own = (await call("/api/owner/activity?side=client", { token: D.owner })).json.activity;
+check("History has only the business side", own.length > 0 && own.every((row) => ["owner", "assistant"].includes(row.actorRole)), own.map((row) => row.actorRole));
+const queueLog = (await call("/api/owner/activity?module=queue", { token: D.owner })).json.activity;
+check("queue log has only queue rows, customers included", queueLog.length > 0 && queueLog.every((row) => row.type.startsWith("queue")) && queueLog.some((row) => row.actorRole === "customer"));
+const queueScans = (await call("/api/owner/scans?product=queue", { token: D.owner })).json.scans;
+check("queue log has the customer scans of the queue page only", queueScans.length === 1 && queueScans[0].product === "queue", queueScans);
+const reviewPin = (await post("/api/admin/pins", { businessId: D.id, scope: "review", label: "Desk", expiryDays: 7 }, admin)).json;
+const desk = (await post("/api/client/pin-login", { id: reviewPin.entry?.id, pin: reviewPin.pin })).json?.token;
+check("review-only assistant cannot read queue scans", Boolean(desk) && (await call("/api/owner/scans?product=queue", { token: desk })).status === 403);
+check("review-only assistant cannot read queue users", (await call("/api/owner/queue/users", { token: desk })).status === 403);
+
+/* -------------------------------- Dashboard numbers ---------------------------- */
+const board = (await call("/api/owner/insights", { token: D.owner })).json.cards;
+check("dashboard has real numbers for all four products", board.menu.items === 3 && board.queue.month === 5 && board.review.scans === 0 && board.rewards.claims === 0, board);
+const menuOnly = await makeStore("f", { modules: { review: false, menu: true, queue: false, rewards: false }, plan: "starter-menu" });
+const menuBoard = (await call("/api/owner/insights", { token: menuOnly.owner })).json.cards;
+check("dashboard leaves out products that are not enabled", menuBoard.menu && !menuBoard.review && !menuBoard.queue && !menuBoard.rewards, menuBoard);
+
 /* @@NEXT@@ */
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

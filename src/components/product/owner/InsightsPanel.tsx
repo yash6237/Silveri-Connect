@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
 import {
   ArrowRight,
-  Check,
   Clock,
   Gift,
   Loader2,
@@ -10,11 +9,9 @@ import {
   RefreshCw,
   ThumbsDown,
   ThumbsUp,
-  Users,
   UtensilsCrossed,
 } from "lucide-react";
 import { getOwnerInsights, type OwnerInsights } from "../../../lib/app-api";
-import { PRODUCT_LABEL, normaliseProduct, type ProductKey } from "../../../lib/entitlements";
 import { StatCard } from "../../ui/StatCard";
 
 function when(iso: string): string {
@@ -28,7 +25,51 @@ function when(iso: string): string {
   });
 }
 
-export function InsightsPanel({ credential }: { credential: string }) {
+const GROUPS: Array<{ id: keyof OwnerInsights["cards"]; title: string; icon: typeof MessageSquare; cards: Array<[string, string]> }> = [
+  { id: "review", title: "QR Review", icon: MessageSquare, cards: [["scans", "Scans"], ["positive", "Positive (3–5★)"], ["negative", "Negative (1–2★)"]] },
+  { id: "menu", title: "Digital Menu", icon: UtensilsCrossed, cards: [["scans", "Scans"], ["items", "Menu items"]] },
+  { id: "queue", title: "Waiting Queue", icon: Clock, cards: [["today", "Today's tokens"], ["waiting", "Waiting"], ["visited", "Visited today"], ["month", "Visitors this month"]] },
+  { id: "rewards", title: "Digital Rewards", icon: Gift, cards: [["claims", "Requests"], ["approved", "Approved"], ["points", "Points given"]] },
+];
+
+/** The same card group for every product the business has. */
+function CardGroups({ cards }: { cards: OwnerInsights["cards"] }) {
+  const groups = GROUPS.filter((group) => cards[group.id]);
+  return (
+    <div className={clsx("grid gap-3", groups.length > 1 && "lg:grid-cols-2")}>
+      {groups.map((group) => {
+        const values = cards[group.id] as unknown as Record<string, number>;
+        return (
+          <section key={group.id} aria-label={group.title} className="rounded-2xl border border-white/10 bg-white/[0.02] p-3">
+            <h3 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-white">
+              <group.icon className="h-4 w-4 text-amber-400" aria-hidden="true" /> {group.title}
+            </h3>
+            <div className={clsx("mt-2.5 grid grid-cols-2 gap-2", group.cards.length === 3 && "sm:grid-cols-3", group.cards.length === 4 && "sm:grid-cols-4")}>
+              {group.cards.map(([key, label]) => (
+                <StatCard key={key} label={label} value={values[key]} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Basic numbers only, for the single product page. */
+export function ProductCards({ credential }: { credential: string }) {
+  const [cards, setCards] = useState<OwnerInsights["cards"] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    getOwnerInsights(credential)
+      .then((data) => setCards(data.cards))
+      .catch((err) => setError(err instanceof Error ? err.message : "Could not load the numbers."));
+  }, [credential]);
+  if (error) return <p role="alert" className="text-[12px] text-red-300">{error}</p>;
+  return cards ? <CardGroups cards={cards} /> : null;
+}
+
+export function InsightsPanel({ credential, from, to }: { credential: string; from: string; to: string }) {
   const [data, setData] = useState<OwnerInsights | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -47,7 +88,7 @@ export function InsightsPanel({ credential }: { credential: string }) {
     async (quiet = false) => {
       if (!quiet) setBusy(true);
       try {
-        setData(await getOwnerInsights(credential));
+        setData(await getOwnerInsights(credential, { from, to }));
         setError("");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not load today's insights.");
@@ -55,7 +96,7 @@ export function InsightsPanel({ credential }: { credential: string }) {
         if (!quiet) setBusy(false);
       }
     },
-    [credential]
+    [credential, from, to]
   );
 
   useEffect(() => {
@@ -109,40 +150,14 @@ export function InsightsPanel({ credential }: { credential: string }) {
     });
   }
 
-  const products = data?.products ?? [];
-  const hasQueue = products.includes("queue");
-  const hasRewards = products.includes("rewards");
-  const cards = [
-    ...(hasQueue
-      ? [
-          { label: "Visits today", value: data?.today.visits ?? 0, icon: Users },
-          { label: "Current waiting", value: data?.today.waiting ?? 0, icon: Clock },
-          { label: "Tokens served today", value: data?.today.served ?? 0, icon: Check },
-        ]
-      : []),
-    ...(hasRewards
-      ? [
-          { label: "Rewards pending approval", value: data?.today.rewardsPending ?? 0, icon: Gift },
-          { label: "Points issued today", value: data?.today.pointsIssued ?? 0, icon: Gift },
-        ]
-      : []),
-    ...products
-      .filter((product) => product !== "queue" && product !== "rewards")
-      .map((product) => ({
-        label: `${PRODUCT_LABEL[normaliseProduct(product) as ProductKey] || product} scans today`,
-        value: data?.today.scansByProduct[product] ?? 0,
-        icon: RefreshCw,
-      })),
-  ];
-
   return (
-    <section className="mt-4 space-y-3" aria-label="Today's insights">
+    <section className="mt-4 space-y-3" aria-label="Product numbers">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-            Today
+            My products
           </h2>
-          <p className="mt-0.5 text-[10.5px] text-silver-500">Live from your store data</p>
+          <p className="mt-0.5 text-[10.5px] text-silver-500">Dates apply to Review, Menu scans and Rewards. The queue shows today and this month.</p>
         </div>
         <button
           type="button"
@@ -167,24 +182,7 @@ export function InsightsPanel({ credential }: { credential: string }) {
 
       {data ? (
         <>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {cards.map((card) => (
-              <StatCard
-                key={card.label}
-                label={card.label}
-                value={card.value}
-                icon={card.icon}
-                loading={busy}
-                error={error}
-                empty="0"
-              />
-            ))}
-          </div>
-          {cards.length === 0 ? (
-            <p className="rounded-xl border border-white/10 px-3 py-2.5 text-[11px] text-silver-500">
-              No enabled product has live counters yet.
-            </p>
-          ) : null}
+          <CardGroups cards={data.cards} />
 
           {data.ux && (uxRows.length > 0 || data.ux.ease) ? (
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">

@@ -68,11 +68,15 @@ export type MenuItem = {
   image?: string | null;
   diet?: "veg" | "nonveg" | "";
   active: boolean;
+  /** Shown on the public menu, but it cannot be ordered. */
+  outOfStock?: boolean;
 };
 
 export type MenuSection = {
   id: string;
   name: string;
+  /** Missing on older menus and means active. */
+  active?: boolean;
   items: MenuItem[];
 };
 
@@ -325,6 +329,10 @@ export type QueueEntry = {
   customerId?: string;
   /** Staff member who called or closed this token. */
   handledByStaffId?: string;
+  /** Owner side only: business day, page-open time and the number of the month. */
+  day?: string;
+  scannedAt?: string;
+  monthlyNo?: number;
   notes?: string;
   scheduledAt?: string | null;
   /** Staff reason for a no-show, skip or cancellation. */
@@ -1966,7 +1974,7 @@ export async function recordEvent(input: {
   restaurantId?: string;
   qrId?: string;
   brandId?: string;
-  type: "scan" | "select" | "push" | "private" | "rate" | "order" | "menu_view" | "ease";
+  type: "scan" | "select" | "push" | "private" | "rate" | "order" | "menu_view" | "queue_view" | "reward_view" | "ease";
   rating?: number;
   review?: string;
   clicked?: boolean;
@@ -2156,7 +2164,24 @@ export type OwnerQueue = {
   waiting: QueueEntry[];
   done: QueueEntry[];
   stats: { waiting: number; served: number; noShow: number; cancelled: number; total: number };
+  monthTotal?: number;
 };
+
+export type OwnerQueueUsers = {
+  today: string;
+  rows: QueueEntry[];
+  total: number;
+  summary: { today: number; waiting: number; visited: number; month: number };
+};
+
+export async function getOwnerQueueUsers(
+  credential: string,
+  params: { view?: string; search?: string; status?: string; from?: string; to?: string; page?: number; pageSize?: number }
+): Promise<OwnerQueueUsers> {
+  return api(rewardOwnerUrl(credential, "/owner/queue/users", textParams(params)), {
+    headers: ownerHeaders(credential),
+  });
+}
 
 export type QueueAuditRow = {
   id: string;
@@ -2503,12 +2528,13 @@ export async function listAdminScans(
 
 export async function listOwnerScans(
   credential: string,
-  params: { from?: string; to?: string; limit?: number } = {}
+  params: { from?: string; to?: string; limit?: number; product?: string } = {}
 ): Promise<{ stats: AdminSummary["scans"]; scans: ScanEvent[] }> {
   const query = new URLSearchParams(ownerQuery(credential).replace(/^\?/, ""));
   if (params.from) query.set("from", params.from);
   if (params.to) query.set("to", params.to);
   if (params.limit) query.set("limit", String(params.limit));
+  if (params.product) query.set("product", params.product);
   const suffix = query.toString() ? `?${query.toString()}` : "";
   return api(`/owner/scans${suffix}`, { headers: ownerHeaders(credential) });
 }
@@ -2524,11 +2550,13 @@ export type OwnerActivityRow = {
 
 export async function listOwnerActivity(
   credential: string,
-  params: { from?: string; to?: string; limit?: number } = {}
+  params: { from?: string; to?: string; limit?: number; module?: string; side?: "client" } = {}
 ): Promise<{ activity: OwnerActivityRow[] }> {
   const query = new URLSearchParams(ownerQuery(credential).replace(/^\?/, ""));
   if (params.from) query.set("from", params.from);
   if (params.to) query.set("to", params.to);
+  if (params.module) query.set("module", params.module);
+  if (params.side) query.set("side", params.side);
   query.set("limit", String(Math.min(300, Math.max(1, params.limit ?? 200))));
   return api(`/owner/activity?${query.toString()}`, { headers: ownerHeaders(credential) });
 }
@@ -2655,6 +2683,13 @@ export type OwnerUxSummary = {
 
 export type OwnerInsights = {
   products: string[];
+  /** Only the products this business has are filled. */
+  cards: {
+    review: { scans: number; positive: number; negative: number } | null;
+    menu: { scans: number; items: number } | null;
+    queue: { today: number; waiting: number; visited: number; month: number } | null;
+    rewards: { claims: number; approved: number; points: number } | null;
+  };
   checklist: { id: string; label: string; state: "complete" | "pending" | "attention" | "not_enabled" }[];
   today: {
     visits: number;
@@ -2678,8 +2713,11 @@ export type OwnerInsights = {
 };
 
 /** Real dashboard aggregation; only enabled products contribute cards. */
-export async function getOwnerInsights(credential: string): Promise<OwnerInsights> {
-  return api(rewardOwnerUrl(credential, "/owner/insights"), {
+export async function getOwnerInsights(
+  credential: string,
+  range: { from?: string; to?: string } = {}
+): Promise<OwnerInsights> {
+  return api(rewardOwnerUrl(credential, "/owner/insights", textParams(range)), {
     headers: ownerHeaders(credential),
   });
 }
@@ -2810,6 +2848,10 @@ export async function getRewardWallet(businessId: string): Promise<RewardWallet>
   return api(`/public/reward/me?businessId=${encodeURIComponent(businessId)}`);
 }
 
+function textParams(params: Record<string, string | number | undefined>): Record<string, string> {
+  return Object.fromEntries(Object.entries(params).map(([key, value]) => [key, String(value ?? "")]));
+}
+
 function rewardOwnerUrl(
   credential: string,
   path: string,
@@ -2840,6 +2882,29 @@ export async function getOwnerRewardClaims(
   status = ""
 ): Promise<{ claims: OwnerRewardClaim[]; total: number }> {
   return api(rewardOwnerUrl(credential, "/owner/reward/claims", { status }), {
+    headers: ownerHeaders(credential),
+  });
+}
+
+export type OwnerRewardUser = {
+  customerId: string;
+  name: string;
+  mobileMasked: string;
+  visits: number;
+  rewards: number;
+  points: number;
+  lastVisit: string;
+  status: RewardClaim["status"];
+  pending: number;
+  /** Oldest request that still needs a decision. */
+  claim: { id: string; points: number } | null;
+};
+
+export async function getOwnerRewardUsers(
+  credential: string,
+  params: { search?: string; status?: string; page?: number; pageSize?: number }
+): Promise<{ rows: OwnerRewardUser[]; total: number }> {
+  return api(rewardOwnerUrl(credential, "/owner/reward/users", textParams(params)), {
     headers: ownerHeaders(credential),
   });
 }

@@ -35,9 +35,20 @@ check("sidebar children open on click, not hover", shell.includes("setOpenParent
 check("owner Dashboard → My plan", owner.includes('id: "my-plan"') && owner.includes("<OwnerPlanPanel"));
 check("owner Reviews → Categories", owner.includes('id: "texts-categories"'));
 check("owner Digital Menu has preset categories", owner.includes("<MenuManager") && menuManager.includes("MENU_PRESETS"));
-check("owner menu tab renders the editor directly", owner.includes('tab === "menu"') && owner.includes("<MenuManager credential={credential} />"));
-check("owner Waiting Queue renders the console directly", owner.includes("<QueueConsole credential={credential} />"));
-check("owner activity log tabs are merged into History", !owner.includes('menu-activity') && !owner.includes('queue-activity'));
+check(
+  "owner Digital Menu → Category, Menu items, Activity log",
+  ['id: "menu-categories"', 'id: "menu"', 'id: "menu-activity"'].every((id) => owner.includes(id))
+);
+check(
+  "owner Waiting Queue → Live queue, Queue users, Waiting list, Activity log",
+  ['id: "queue"', 'id: "queue-users"', 'id: "queue-waiting"', 'id: "queue-activity"'].every((id) => owner.includes(id)) &&
+    owner.includes("<QueueConsole credential={credential} />") && owner.includes("<QueueUsers")
+);
+check(
+  "owner Digital Rewards → User rewards, Activity log",
+  owner.includes('id: "rewards-activity"') && owner.includes("<RewardConsole credential={credential} />")
+);
+check("single product plan opens its own read-only page", owner.includes('tier === "single"') && owner.includes("<SingleOwnerPage"));
 
 check("admin Reviews → Categories", admin.includes('id: "reviews-categories"') && admin.includes('section={view === "reviews-categories"'));
 check(
@@ -48,7 +59,7 @@ check("admin Digital Menu → Activity log", admin.includes('id: "business-menu-
 check("admin Waiting Queue → Activity log", admin.includes('id: "business-queue-activity"') && admin.includes('module="queue"'));
 
 check("owner activity can lock to one product", history.includes("kindFilter?: Kind"));
-check("owner history shows all rows by default with sort", history.includes('"all" | Kind') && history.includes("Newest first") && history.includes("Oldest first"));
+check("owner history shows all rows by default with sort", history.includes('side: kindFilter ? undefined : "client"') && history.includes("Newest first") && history.includes("Oldest first"));
 check(
   "owner dashboard reuses the admin rating donut",
   owner.includes("<RatingDonut") && owner.includes("My products")

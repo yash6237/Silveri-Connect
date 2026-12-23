@@ -728,6 +728,7 @@ function pinEventAllowed(event, scope) {
   const type = String(event?.type || "");
   if (/^(queue_|booking_|token_)/.test(type)) return scope.includes("queue");
   if (type === "order" || type.startsWith("order_") || type === "menu_view") return scope.includes("menu");
+  if (type === "reward_view") return scope.includes("rewards");
   if (type === "ease") return scope.includes("review") || scope.includes("menu");
   if (type === "scan" || type === "rate" || type === "select" || type === "push" || type === "private") {
     return scope.includes("review") || scope.includes("menu");
@@ -740,6 +741,7 @@ function pinActivityAllowed(type, scope) {
   if (/^queue/.test(value)) return scope.includes("queue");
   if (/^(menu|order)/.test(value)) return scope.includes("menu");
   if (/^(review|rating|feedback|scan)/.test(value)) return scope.includes("review");
+  if (/^reward/.test(value)) return scope.includes("rewards");
   return true;
 }
 
@@ -796,7 +798,11 @@ app.use("/api/owner", async (req, res, next) => {
       res.status(403).json({ error: `This assistant code does not include ${label}.` });
       return;
     }
-    if (req.path === "/scans" && !pinScope.some((id) => id === "review" || id === "menu")) {
+    const scanProduct = normaliseEntitlementProduct(req.query.product);
+    const scansAllowed = scanProduct
+      ? pinScope.includes(scanProduct)
+      : pinScope.some((id) => id === "review" || id === "menu");
+    if (req.path === "/scans" && !scansAllowed) {
       res.status(403).json({ error: "This assistant code does not include scan insights." });
       return;
     }
@@ -1383,7 +1389,10 @@ app.get("/api/owner/scans", async (req, res) => {
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
   const from = typeof req.query.from === "string" ? req.query.from.slice(0, 10) : "";
   const to = typeof req.query.to === "string" ? req.query.to.slice(0, 10) : "";
-  const rows = await readScans({ businessId: business.id, from, to, limit });
+  const product = normaliseEntitlementProduct(req.query.product);
+  const rows = (await readScans({ businessId: business.id, from, to, limit: product ? 500 : limit }))
+    .filter((scan) => !product || (scan.product || "review") === product)
+    .slice(0, limit);
   res.json({
     stats: await scanStats({ businessId: business.id, from, to }),
     // No device/browser/session fields leave this endpoint.
@@ -1400,7 +1409,14 @@ app.get("/api/owner/activity", async (req, res) => {
   const from = validDay(req.query.from);
   const to = validDay(req.query.to);
   const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 200));
-  const rows = await listBusinessActivity(req.ownerBusiness.id, { from, to, limit });
+  const rows = await listBusinessActivity(req.ownerBusiness.id, {
+    from,
+    to,
+    limit,
+    module: ACTIVITY_MODULES.includes(req.query.module) ? req.query.module : "",
+    // History shows what the business itself did; product logs show everyone.
+    role: req.query.side === "client" ? ["owner", "assistant"] : "",
+  });
   res.json({
     activity: req.pinScope
       ? rows.filter((row) => pinActivityAllowed(row.type, req.pinScope))
@@ -4310,14 +4326,15 @@ app.get("/api/public/customer/:id", async (req, res) => {
 /* ------------------------------------------------------------------ */
 
 // Stored for dashboards only; omitted from activity tables and feeds.
-const TELEMETRY_EVENT_TYPES = new Set(["menu_view", "ease"]);
+const PAGE_VIEW_PRODUCT = { menu_view: "menu", queue_view: "queue", reward_view: "rewards" };
+const TELEMETRY_EVENT_TYPES = new Set([...Object.keys(PAGE_VIEW_PRODUCT), "ease"]);
 
 const eventSchema = z.object({
   slug: z.string().trim().min(1).max(80),
   restaurantId: z.string().trim().max(60).optional().default(""),
   qrId: z.string().trim().max(80).optional().default(""),
   brandId: z.string().trim().max(64).optional().default(""),
-  type: z.enum(["scan", "select", "push", "private", "rate", "order", "menu_view", "ease"]),
+  type: z.enum(["scan", "select", "push", "private", "rate", "order", "menu_view", "queue_view", "reward_view", "ease"]),
   rating: z.number().int().min(1).max(5).optional(),
   review: z.string().trim().max(600).optional().default(""),
   sessionId: z.string().trim().max(80).optional().default(""),
@@ -4387,14 +4404,18 @@ app.post("/api/events", eventLimit, async (req, res) => {
       deviceId,
       userAgent: clientUserAgent(req) || userAgent,
     });
-  } else if (type === "menu_view") {
+  } else if (PAGE_VIEW_PRODUCT[type]) {
     await recordScan(restId, {
       qrId,
-      product: "menu",
+      product: PAGE_VIEW_PRODUCT[type],
       sessionId,
       deviceId,
       userAgent: clientUserAgent(req) || userAgent,
     });
+    // Kept per device so a token can show when its guest opened the page.
+    if (type === "queue_view" && deviceId) {
+      await dbSet(queueScanKey(restId, deviceId), { at: new Date().toISOString() });
+    }
   }
 
   // A fresh star must show up in the public rating immediately, not after the
@@ -4956,6 +4977,14 @@ function queueHistoryResult(status) {
   return status === "notified" || status === "serving" ? "Called" : "Waiting";
 }
 
+app.use("/api/admin/users", (req, res, next) => {
+  if (req.method !== "GET" && !adminPayload(req) && ownerPayload(req)) {
+    res.status(403).json({ error: "Users can only be added, edited or deleted by the Silveri Connect admin." });
+    return;
+  }
+  next();
+});
+
 app.post("/api/admin/users", requireAdmin, async (req, res) => {
   const parsed = manualUserSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
@@ -5437,7 +5466,7 @@ function activeMenuSections(business) {
       ...section,
       items: (section.items ?? []).filter((item) => item.active !== false),
     }))
-    .filter((section) => section.items.length > 0);
+    .filter((section) => section.active !== false && section.items.length > 0);
 }
 
 app.get("/api/public/menu/:slug", async (req, res) => {
@@ -5504,6 +5533,7 @@ function sanitizeMenuSections(input) {
   return input.slice(0, 25).map((section, si) => ({
     id: cleanId(section?.id, "sec"),
     name: cleanStr(section?.name, 60) || `Section ${si + 1}`,
+    active: section?.active !== false,
     items: (Array.isArray(section?.items) ? section.items : [])
       .slice(0, 100)
       .map((item) => ({
@@ -5514,6 +5544,7 @@ function sanitizeMenuSections(input) {
         image: cleanLogoUrl(item?.image) || null,
         diet: item?.diet === "nonveg" ? "nonveg" : item?.diet === "veg" ? "veg" : "",
         active: item?.active !== false,
+        outOfStock: item?.outOfStock === true,
       }))
       .filter((item) => item.name.length > 0),
   }));
@@ -5689,10 +5720,17 @@ app.post("/api/orders", async (req, res) => {
   // tampered request can only change quantities.
   const catalogue = new Map();
   for (const section of business.menu?.sections ?? []) {
+    if (section.active === false) continue;
     for (const item of section.items ?? []) {
       if (item.active === false) continue;
       catalogue.set(item.id, item);
     }
+  }
+
+  const soldOut = body.items.map((wanted) => catalogue.get(wanted.id)).find((item) => item?.outOfStock);
+  if (soldOut) {
+    res.status(409).json({ error: `${soldOut.name} is out of stock. Remove it and try again.` });
+    return;
   }
 
   const items = [];
@@ -6607,7 +6645,6 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     return;
   }
 
-  const entries = await readQueueEntries(business.id);
   const digits = queuePhone(parsed.data.phone);
   const mobileHash = customerPhoneHash(digits);
   const payload = customerPayload(req);
@@ -6637,11 +6674,41 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     joinedCustomer = await findOrCreateCustomer(digits, parsed.data.name, business.id);
   }
 
-  const duplicate = entries.find(
-    (entry) =>
-      (entry.mobileHash === mobileHash || entry.phone === digits) &&
-      (queueIsWaiting(entry) || queueIsCurrent(entry))
-  );
+  const { duplicate, entry, now } = await withQueueLock(business.id, async () => {
+    const entries = await readQueueEntries(business.id);
+    const duplicate = entries.find(
+      (entry) =>
+        (entry.mobileHash === mobileHash || entry.phone === digits) &&
+        (queueIsWaiting(entry) || queueIsCurrent(entry))
+    );
+    if (duplicate) return { duplicate };
+    const scan = parsed.data.deviceId
+      ? await dbGet(queueScanKey(business.id, parsed.data.deviceId))
+      : null;
+    const token = await nextQueueToken(business.id, entries);
+    const now = Date.now();
+    const entry = {
+      id: `qe_${randomBytes(5).toString("hex")}`,
+      token,
+      monthlyNo: await nextMonthlyNo(business.id),
+      name: parsed.data.name,
+      phone: digits,
+      mobileHash,
+      customerId: joinedCustomer.id,
+      partySize: parsed.data.partySize,
+      source: "customer-login",
+      status: "booked",
+      joinedAt: new Date(now).toISOString(),
+      joinedAtMs: now,
+      calledAt: null,
+      completedAt: null,
+      day: queueToday(),
+      deviceId: parsed.data.deviceId || "",
+      scannedAt: scan?.at || "",
+    };
+    await saveQueueEntry(business.id, entry);
+    return { entry, now };
+  });
   if (duplicate) {
     const customerToken = signToken({
       role: "customer",
@@ -6660,26 +6727,6 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
     return;
   }
 
-  const token = await nextQueueToken(business.id, entries);
-  const now = Date.now();
-  const entry = {
-    id: `qe_${randomBytes(5).toString("hex")}`,
-    token,
-    name: parsed.data.name,
-    phone: digits,
-    mobileHash,
-    customerId: joinedCustomer.id,
-    partySize: parsed.data.partySize,
-    source: "customer-login",
-    status: "booked",
-    joinedAt: new Date(now).toISOString(),
-    joinedAtMs: now,
-    calledAt: null,
-    completedAt: null,
-    day: queueToday(),
-    deviceId: parsed.data.deviceId || "",
-  };
-  await saveQueueEntry(business.id, entry);
   await auditQueueChange(business.id, entry, "", "booked", "public", "", {
     source: entry.source,
     partySize: entry.partySize,
@@ -6791,6 +6838,40 @@ app.post("/api/public/queue/:slug/leave", eventLimit, async (req, res) => {
 
 /* Queue entries may carry the guest's device id for visit linking. The owner
  * console gets name/phone only, never internal hashes or identifiers. */
+/** Monthly number: its own counter, so "Reset day" and the 30 day clean-up never touch it. */
+function queueMonthKey(businessId, day = queueToday()) {
+  return `queuemonth/${businessId}/${day.slice(0, 7)}`;
+}
+
+async function queueMonthTotal(businessId, day = queueToday()) {
+  const stored = await dbGet(queueMonthKey(businessId, day));
+  if (stored) return Number(stored.value) || 0;
+  // First use in a running month: start after the tokens that already exist.
+  return (await dbList(`queue/${businessId}/${day.slice(0, 7)}`)).length;
+}
+
+async function nextMonthlyNo(businessId, day = queueToday()) {
+  const value = (await queueMonthTotal(businessId, day)) + 1;
+  await dbSet(queueMonthKey(businessId, day), { value });
+  return value;
+}
+
+function queueScanKey(businessId, deviceId) {
+  return `queuescan/${businessId}/${String(deviceId).replace(/[^\w-]/g, "").slice(0, 80)}`;
+}
+
+/** One token at a time per business, so two quick requests never share a number. */
+const queueLocks = new Map();
+function withQueueLock(businessId, task) {
+  const run = (queueLocks.get(businessId) || Promise.resolve()).then(task);
+  const settled = run.catch(() => {});
+  queueLocks.set(businessId, settled);
+  void settled.then(() => {
+    if (queueLocks.get(businessId) === settled) queueLocks.delete(businessId);
+  });
+  return run;
+}
+
 function queueEntryForOwner(entry) {
   if (!entry) return null;
   const { deviceId, mobileHash, ...safe } = entry;
@@ -6824,7 +6905,56 @@ app.get("/api/owner/queue", async (req, res) => {
     return;
   }
   const entries = await readQueueEntries(business.id);
-  res.json(queueOwnerState(business, entries));
+  res.json({ ...queueOwnerState(business, entries), monthTotal: await queueMonthTotal(business.id) });
+});
+
+/** Every token of the last 30 days, newest first. `view=waiting` keeps only guests still in line today. */
+app.get("/api/owner/queue/users", requireEntitlement("queue", "view"), async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business) {
+    res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  const validDay = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : "");
+  const waitingOnly = req.query.view === "waiting";
+  const from = waitingOnly ? queueToday() : validDay(req.query.from);
+  const to = waitingOnly ? queueToday() : validDay(req.query.to);
+  const search = String(req.query.search || "").trim().toLowerCase().slice(0, 60);
+  const status = String(req.query.status || "");
+  const pageSize = Math.min(100, Math.max(5, Number(req.query.pageSize) || 25));
+  const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+
+  const today = await readQueueEntries(business.id);
+  const prefix = `queue/${business.id}/`;
+  const keys = (await dbList(prefix)).filter((key) => {
+    const day = key.slice(prefix.length, prefix.length + 10);
+    return validDay(day) && (!from || day >= from) && (!to || day <= to);
+  });
+  const entries = (await Promise.all(keys.map((key) => dbGet(key)))).filter(Boolean);
+  const matching = entries
+    .filter((entry) => {
+      if (waitingOnly && !queueIsWaiting(entry)) return false;
+      if (status === "waiting" && !queueIsWaiting(entry)) return false;
+      if (status === "called" && !queueIsCurrent(entry)) return false;
+      if (status === "visited" && !["visited", "done"].includes(entry.status)) return false;
+      if (status === "no_show" && !["no_show", "skipped"].includes(entry.status)) return false;
+      if (status === "cancelled" && entry.status !== "cancelled") return false;
+      return !search || `${entry.name} ${entry.phone} ${entry.token}`.toLowerCase().includes(search);
+    })
+    .sort((a, b) => (waitingOnly ? a.token - b.token : (b.joinedAtMs || 0) - (a.joinedAtMs || 0)));
+  res.json({
+    today: queueToday(),
+    rows: matching.slice((page - 1) * pageSize, page * pageSize).map(queueEntryForOwner),
+    total: matching.length,
+    page,
+    pageSize,
+    summary: {
+      today: today.length,
+      waiting: today.filter(queueIsWaiting).length,
+      visited: today.filter((entry) => ["visited", "done"].includes(entry.status)).length,
+      month: await queueMonthTotal(business.id),
+    },
+  });
 });
 
 /** Append-only status audit for the staff console. */
@@ -6874,26 +7004,30 @@ app.post("/api/owner/queue/add", requireEntitlement("queue", "write"), async (re
     res.status(400).json({ error: "Enter the guest's name to add a walk-in." });
     return;
   }
-  const entries = await readQueueEntries(business.id);
-  const token = await nextQueueToken(business.id, entries);
-  const now = Date.now();
-  const phone = queuePhone(parsed.data.phone);
-  const entry = {
-    id: `qe_${randomBytes(5).toString("hex")}`,
-    token,
-    name: parsed.data.name,
-    phone: phone.length >= 10 ? phone : "",
-    mobileHash: phone.length >= 10 ? customerPhoneHash(phone) : "",
-    partySize: parsed.data.partySize,
-    source: "walkin",
-    status: "waiting",
-    joinedAt: new Date(now).toISOString(),
-    joinedAtMs: now,
-    calledAt: null,
-    completedAt: null,
-    day: queueToday(),
-  };
-  await saveQueueEntry(business.id, entry);
+  const entry = await withQueueLock(business.id, async () => {
+    const entries = await readQueueEntries(business.id);
+    const token = await nextQueueToken(business.id, entries);
+    const now = Date.now();
+    const phone = queuePhone(parsed.data.phone);
+    const entry = {
+      id: `qe_${randomBytes(5).toString("hex")}`,
+      token,
+      monthlyNo: await nextMonthlyNo(business.id),
+      name: parsed.data.name,
+      phone: phone.length >= 10 ? phone : "",
+      mobileHash: phone.length >= 10 ? customerPhoneHash(phone) : "",
+      partySize: parsed.data.partySize,
+      source: "walkin",
+      status: "waiting",
+      joinedAt: new Date(now).toISOString(),
+      joinedAtMs: now,
+      calledAt: null,
+      completedAt: null,
+      day: queueToday(),
+    };
+    await saveQueueEntry(business.id, entry);
+    return entry;
+  });
   await auditQueueChange(business.id, entry, "", "waiting", business.owner?.email || "owner", "", {
     source: "walkin",
     partySize: entry.partySize,
@@ -7384,6 +7518,9 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
   const uxQueueDays = Array.from({ length: UX_RANGE_DAYS - 1 }, (_, index) =>
     queueDayBefore(today, index + 1)
   );
+  const validDay = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) ? String(value) : "");
+  const rangeFrom = validDay(req.query.from);
+  const rangeTo = validDay(req.query.to);
   const showsReview = products.includes("review");
   const showsMenu = products.includes("menu");
   const showsQueue = products.includes("queue");
@@ -7496,6 +7633,45 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
         : null,
   };
 
+  const inRange = (value) => {
+    const day = String(value || "").slice(0, 10);
+    return (!rangeFrom || day >= rangeFrom) && (!rangeTo || day <= rangeTo);
+  };
+  const rangeEvents = uxRawEvents.filter((event) => inRange(new Date(event.ts).toISOString()));
+  const ratings = rangeEvents.filter((event) => event.type === "rate").map((event) => Number(event.rating) || 0);
+  const rangeClaims = claims.filter((claim) => inRange(claim.requestedAt));
+  const approvedClaims = rangeClaims.filter((claim) => claim.status === "approved");
+  const cards = {
+    review: showsReview
+      ? {
+          scans: rangeEvents.filter((event) => event.type === "scan").length,
+          positive: ratings.filter((rating) => rating >= 3).length,
+          negative: ratings.filter((rating) => rating > 0 && rating < 3).length,
+        }
+      : null,
+    menu: showsMenu
+      ? {
+          scans: rangeEvents.filter((event) => event.type === "menu_view").length,
+          items: (business.menu?.sections ?? []).reduce((sum, section) => sum + (section.items?.length || 0), 0),
+        }
+      : null,
+    queue: showsQueue
+      ? {
+          today: entries.length,
+          waiting: entries.filter(queueIsWaiting).length,
+          visited: entries.filter((entry) => ["visited", "done"].includes(entry.status)).length,
+          month: await queueMonthTotal(business.id),
+        }
+      : null,
+    rewards: products.includes("rewards")
+      ? {
+          claims: rangeClaims.length,
+          approved: approvedClaims.length,
+          points: approvedClaims.reduce((sum, claim) => sum + (Number(claim.points) || 0), 0),
+        }
+      : null,
+  };
+
   const checklist = [
     {
       id: "profile",
@@ -7558,6 +7734,7 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
   res.json({
     products,
     checklist,
+    cards,
     today: {
       visits: entries.length,
       waiting: entries.filter((entry) => ["booked", "waiting"].includes(entry.status)).length,
@@ -7673,8 +7850,14 @@ async function auditRewardChange(businessId, claim, action, actor, reason, role 
     businessId,
     actorId: row.actorId,
     actorRole: role,
-    message: `Reward claim ${claim.id} ${action}`,
-    meta: { claimId: claim.id, points: row.points },
+    message: `Reward request ${action} for ${claim.mobileMasked || "a customer"}: ${row.points} points`,
+    meta: {
+      claimId: claim.id,
+      points: row.points,
+      changes: ["approved", "rejected"].includes(action)
+        ? [{ field: "Status", before: "Waiting for approval", after: action === "approved" ? "Approved" : "Rejected" }]
+        : [],
+    },
   });
 }
 
@@ -8103,6 +8286,61 @@ app.get("/api/owner/reward/claims", requireEntitlement("rewards", "view"), async
   }
   rows.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   res.json({ claims: rows.slice(0, 200), total: rows.length });
+});
+
+/** One row per customer of this business, with the request that still needs a decision. */
+app.get("/api/owner/reward/users", requireEntitlement("rewards", "view"), async (req, res) => {
+  const business = await resolveOwnerBusiness(req);
+  if (!business || rewardOwnerUnavailable(req, res, business)) return;
+  const search = String(req.query.search || "").trim().toLowerCase().slice(0, 60);
+  const status = String(req.query.status || "");
+  const pageSize = Math.min(100, Math.max(5, Number(req.query.pageSize) || 25));
+  const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+  const keys = await dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`);
+  const byCustomer = new Map();
+  for (const claim of (await Promise.all(keys.map((key) => dbGet(key)))).filter(Boolean)) {
+    byCustomer.set(claim.customerId, [...(byCustomer.get(claim.customerId) || []), claim]);
+  }
+  const users = await Promise.all(
+    [...byCustomer].map(async ([customerId, claims]) => {
+      claims.sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)));
+      const pending = claims.filter((claim) => claim.status === "pending_approval");
+      const approved = claims.filter((claim) => claim.status === "approved");
+      const visits = (
+        await Promise.all((await dbList(`custlog/${customerId}/`)).map((key) => dbGet(key)))
+      ).filter((visit) => visit?.businessId === business.id && ["visited", "done"].includes(visit.status));
+      // A day counts once, even when the guest used the queue and asked for a reward.
+      const days = new Map();
+      for (const at of [...claims.map((claim) => claim.requestedAt), ...visits.map((visit) => visit.joinedAt)]) {
+        if (at) days.set(queueDayOf(at), String(at));
+      }
+      return {
+        customerId,
+        name: (await dbGet(`${CUSTOMER_AUTH_PREFIX}${customerId}`))?.name || "",
+        mobileMasked: claims[0].mobileMasked || "",
+        visits: days.size,
+        rewards: approved.length,
+        points: approved.reduce((sum, claim) => sum + (Number(claim.points) || 0), 0),
+        lastVisit: [...days.values()].sort().pop() || "",
+        status: pending.length ? "pending_approval" : claims[0].status,
+        pending: pending.length,
+        claim: pending.length ? { id: pending.at(-1).id, points: Number(pending.at(-1).points) || 0 } : null,
+      };
+    })
+  );
+  const matching = users
+    .filter(
+      (user) =>
+        (!status || user.status === status) &&
+        (!search || `${user.name} ${user.mobileMasked}`.toLowerCase().includes(search))
+    )
+    .sort((a, b) => Number(Boolean(b.claim)) - Number(Boolean(a.claim)) || b.lastVisit.localeCompare(a.lastVisit));
+  res.json({
+    rows: matching.slice((page - 1) * pageSize, page * pageSize),
+    total: matching.length,
+    page,
+    pageSize,
+  });
 });
 
 app.get("/api/owner/reward/summary", requireEntitlement("rewards", "view"), async (req, res) => {

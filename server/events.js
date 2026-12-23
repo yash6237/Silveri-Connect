@@ -197,7 +197,7 @@ export async function recordScan(
     id: key.slice(key.lastIndexOf(SEP) + 1),
     businessId,
     qrId: String(qrId || "").slice(0, 80),
-    product: ["review", "menu", "queue"].includes(product) ? product : "review",
+    product: ["review", "menu", "queue", "rewards"].includes(product) ? product : "review",
     userAgent: String(userAgent || "").slice(0, 300),
     sessionId: String(sessionId || "").slice(0, 80),
     deviceId: String(deviceId || "").slice(0, 80),
@@ -213,7 +213,7 @@ export async function scanStats({ businessId = "", from = "", to = "" } = {}) {
   let total = 0;
   let firstTs = 0;
   let lastTs = 0;
-  const byProduct = { review: 0, menu: 0, queue: 0 };
+  const byProduct = { review: 0, menu: 0, queue: 0, rewards: 0 };
   for (const key of keys) {
     const parsed = parseScanKey(key);
     if (!parsed) continue;

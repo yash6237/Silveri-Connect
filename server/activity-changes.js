@@ -89,8 +89,13 @@ const ITEM_FIELDS = [
   ["description", (item) => item.description],
   ["photo", (item) => item.image, (value) => (value ? "Photo set" : "")],
   ["type", (item) => item.diet],
-  ["visible", (item) => item.active !== false],
+  ["status", itemStatus],
 ];
+
+function itemStatus(item) {
+  if (item.active === false) return "Disabled";
+  return item.outOfStock ? "Out of stock" : "Active";
+}
 
 export function menuChanges(before, after) {
   const changes = [];
@@ -110,6 +115,10 @@ export function menuChanges(before, after) {
     if (!old) changes.push({ field: "Category added", before: "", after: text(section.name) });
     else if (old.name !== section.name) {
       changes.push({ field: "Category name", before: text(old.name), after: text(section.name) });
+    }
+    if (old && (old.active === false) !== (section.active === false)) {
+      const [before, after] = old.active === false ? ["Disabled", "Active"] : ["Active", "Disabled"];
+      changes.push({ field: `${text(section.name)} (status)`, before, after });
     }
   }
   for (const old of oldSections.values()) {

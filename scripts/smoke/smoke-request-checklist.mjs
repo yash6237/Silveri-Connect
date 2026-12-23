@@ -86,10 +86,10 @@ check(
 );
 check("dashboard panels can shrink inside grids", /\.panel\s*\{[^}]*min-width:\s*0/.test(css));
 check(
-  "owner menu toolbar wraps on small screens",
-  menuManager.includes("data-menu-layout") &&
-    menuManager.includes("sm:grid-cols-[minmax(230px,290px)_minmax(0,1fr)]") &&
-    menuManager.includes("Choose a category to see its items") &&
+  "owner menu lists share the wrapping list layout",
+  menuManager.includes("<ListLayout") &&
+    menuManager.includes("<DataTable") &&
+    menuManager.includes("flex flex-wrap gap-1.5") &&
     !menuManager.includes("â€")
 );
 check(

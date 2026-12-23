@@ -423,8 +423,8 @@ check(
 
 const shareSrc = read("src/components/product/LinkShareActions.tsx");
 const ownerPageSrc = read("src/components/product/OwnerPage.tsx");
+const ownerLinkSrc = read("src/components/product/owner/TabLinkCard.tsx");
 const qrBundleSrc = read("src/components/product/QrBundle.tsx");
-const rewardSrc = read("src/components/product/owner/RewardConsole.tsx");
 const insightsSrc = read("src/components/product/owner/InsightsPanel.tsx");
 const menuSrc = read("src/components/product/owner/MenuManager.tsx");
 
@@ -448,19 +448,17 @@ check(
 );
 check(
   "owner module tabs + QrBundle + reward link use shared copy/share",
-  ownerPageSrc.includes('<LinkShareActions url={url}') &&
+  ownerLinkSrc.includes("<LinkShareActions url={url}") &&
+    ownerPageSrc.includes("<TabLinkCard") &&
     qrBundleSrc.includes("<LinkShareActions") &&
     qrBundleSrc.includes('copyLabel="Copy link"') &&
-    qrBundleSrc.includes("downloadQr(") &&
-    rewardSrc.includes("<LinkShareActions")
+    qrBundleSrc.includes("downloadQr(")
 );
 check(
   "owner sidebar icons match admin (QR Review / Menu / Queue)",
-  /id: "texts",[\s\S]{0,120}icon: QrCode/.test(ownerPageSrc) &&
-    /id: "menu",[\s\S]{0,120}icon: UtensilsCrossed/.test(ownerPageSrc) &&
-    /id: "queue",[\s\S]{0,120}icon: ListOrdered/.test(ownerPageSrc) &&
-    !/id: "queue",[\s\S]{0,120}icon: Scissors/.test(ownerPageSrc) &&
-    !/id: "texts",[\s\S]{0,120}icon: MessageSquare/.test(ownerPageSrc)
+  /review: \{ label: "Custom review", icon: QrCode/.test(ownerPageSrc) &&
+    /menu: \{ label: "Digital Menu", icon: UtensilsCrossed/.test(ownerPageSrc) &&
+    /queue: \{ label: "Waiting Queue", icon: ListOrdered/.test(ownerPageSrc)
 );
 check(
   "owner keeps dead quick-links block and dashboard links box removed",
@@ -468,8 +466,8 @@ check(
     !ownerPageSrc.includes("function OwnerLinksBox") &&
     !ownerPageSrc.includes("data-owner-links") &&
     !/activeTabAllowed && !hasOwnLinkCard/.test(ownerPageSrc) &&
-    ownerPageSrc.includes("rewardLink(storeRef)") &&
-    ownerPageSrc.includes("data-tab-link")
+    ownerLinkSrc.includes("rewardLink") &&
+    ownerLinkSrc.includes("data-tab-link")
 );
 check(
   "admin removes Base page link and keeps billing fields out of module tabs",
@@ -486,18 +484,12 @@ check(
     !insightsSrc.includes("stateTone")
 );
 check(
-  "digital menu is category-first with add item inside category",
+  "digital menu has category and item lists with their own add button",
   menuSrc.includes("MENU_PRESETS") &&
-    menuSrc.includes("data-menu-categories") &&
-    menuSrc.includes("data-menu-suggestions") &&
-    menuSrc.includes("data-preset-category") &&
-    menuSrc.includes("data-add-category") &&
-    menuSrc.includes("data-menu-category-editor") &&
-    menuSrc.includes("data-add-item") &&
-    menuSrc.includes("Suggested categories") &&
-    menuSrc.includes("Choose a category to see its items") &&
-    menuSrc.indexOf("data-menu-categories") < menuSrc.indexOf("data-menu-category-editor") &&
-    menuSrc.indexOf("data-menu-category-editor") < menuSrc.indexOf("data-add-item")
+    menuSrc.includes("Add category") &&
+    menuSrc.includes("Add menu item") &&
+    menuSrc.includes("Choose a category") &&
+    menuSrc.includes("Delete category and")
 );
 
 console.log(`\n${pass} passed, ${fail} failed`);

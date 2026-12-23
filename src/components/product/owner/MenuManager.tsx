@@ -1,29 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import clsx from "clsx";
-import {
-  ChevronRight,
-  ImagePlus,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Save,
-  Search,
-  Trash2,
-} from "lucide-react";
-import {
-  getOwnerMenu,
-  saveOwnerMenu,
-  uploadMenuImage,
-  type MenuSection,
-} from "../../../lib/app-api";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ImagePlus, LayoutList, Loader2, PackageX, Plus, Trash2, UtensilsCrossed } from "lucide-react";
+import { getOwnerMenu, saveOwnerMenu, uploadMenuImage, type MenuItem, type MenuSection } from "../../../lib/app-api";
 import { compressImage } from "../../../lib/image";
 import { useConfirm } from "../../ui/ConfirmDialog";
+import { DataTable } from "../../ui/DataTable";
+import { Dialog, DialogField, DialogForm, PRIMARY_ACTION, RowAction } from "../../ui/Dialog";
+import { FILTER_CONTROL, FilterSelect, ListLayout } from "../../ui/ListLayout";
+import { StatCard } from "../../ui/StatCard";
 
-function newId(prefix: string): string {
-  return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
-}
+const PAGE_SIZE = 25;
+const MAX_CATEGORIES = 25;
+const MAX_ITEMS = 100;
+const NO_FILTERS = { search: "", category: "", status: "" };
 
-/** Ready-made categories: pick one to create it, or type a custom name. */
+/** Suggestions while typing a category name; any other name works too. */
 const MENU_PRESETS = [
   "Indian",
   "South Indian",
@@ -45,42 +35,52 @@ const MENU_PRESETS = [
   "Bakery",
 ];
 
-/**
- * Category-first menu manager (two-pane):
- * left = every category + Add category; right = selected category items + Add item.
- * Categories always stay visible so switching never loses context.
- */
-export function MenuManager({ credential }: { credential: string }) {
+type Row = MenuItem & { sectionId: string; category: string; categoryActive: boolean };
+type ItemStatus = "active" | "disabled" | "out";
+type Open =
+  | { kind: "category"; id: string; name: string }
+  | { kind: "item"; row: Row | null }
+  | { kind: "view"; row: Row };
+
+const STATUS: Record<ItemStatus, { label: string; tone: string }> = {
+  active: { label: "Active", tone: "text-emerald-300" },
+  disabled: { label: "Disabled", tone: "text-silver-500" },
+  out: { label: "Out of stock", tone: "text-amber-300" },
+};
+const STATUS_OPTIONS = Object.entries(STATUS).map(([value, { label }]) => ({ value, label }));
+
+const newId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
+const statusOf = (item: MenuItem): ItemStatus => (item.active === false ? "disabled" : item.outOfStock ? "out" : "active");
+const statusFields = (status: ItemStatus) => ({ active: status !== "disabled", outOfStock: status === "out" });
+
+/** Digital Menu: the Category list and the Menu items list share one saved menu. */
+export function MenuManager({
+  credential,
+  view,
+  onView,
+  readOnly = false,
+}: {
+  credential: string;
+  view: "categories" | "items";
+  onView?: (view: "categories" | "items") => void;
+  /** Single product plan: the same list without any edit control. */
+  readOnly?: boolean;
+}) {
   const { confirm } = useConfirm();
-  const editorRef = useRef<HTMLElement | null>(null);
-  const [sections, setSections] = useState<MenuSection[]>([]);
-  const [busy, setBusy] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
+  const [sections, setSections] = useState<MenuSection[] | null>(null);
   const [error, setError] = useState("");
-  const [activeSectionId, setActiveSectionId] = useState("");
-  const [addingCategory, setAddingCategory] = useState(false);
-  const [customName, setCustomName] = useState("");
-  const [uploading, setUploading] = useState("");
-  const [categorySearch, setCategorySearch] = useState("");
-  const [itemSearch, setItemSearch] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [open, setOpen] = useState<Open | null>(null);
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
-    setBusy(true);
     setError("");
     try {
-      const data = await getOwnerMenu(credential);
-      const next = data.sections ?? [];
-      setSections(next);
-      setActiveSectionId((current) => (next.some((section) => section.id === current) ? current : ""));
-      setAddingCategory(false);
-      setCustomName("");
-      setCategorySearch("");
-      setItemSearch("");
+      setSections((await getOwnerMenu(credential)).sections ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the menu.");
-    } finally {
-      setBusy(false);
     }
   }, [credential]);
 
@@ -88,149 +88,17 @@ export function MenuManager({ credential }: { credential: string }) {
     void load();
   }, [load]);
 
-  const activeSection = sections.find((section) => section.id === activeSectionId) ?? null;
-
-  const openCategory = (id: string) => {
-    setActiveSectionId(id);
-    setItemSearch("");
-    setAddingCategory(false);
-    setError("");
-    setMessage("");
-    if (typeof window !== "undefined" && window.innerWidth < 640) {
-      window.setTimeout(() => {
-        editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 60);
-    }
+  /** Every change starts from the saved menu, so another open screen is not overwritten. */
+  const update = async (change: (current: MenuSection[]) => MenuSection[]) => {
+    const latest = (await getOwnerMenu(credential)).sections ?? [];
+    setSections((await saveOwnerMenu(credential, change(latest))).sections ?? []);
   };
 
-  const createOrOpenCategory = (rawName: string) => {
-    const name = rawName.trim().slice(0, 60);
-    if (!name) {
-      setError("Type a category name first, then press Add category.");
-      return;
-    }
-    const existing = sections.find(
-      (section) => section.name.trim().toLowerCase() === name.toLowerCase()
-    );
-    if (existing) {
-      setActiveSectionId(existing.id);
-      setAddingCategory(false);
-      setCustomName("");
-      setCategorySearch("");
-      setItemSearch("");
-      setError("");
-      setMessage(`“${existing.name}” already exists — opened it.`);
-      return;
-    }
-    const section: MenuSection = { id: newId("sec"), name, items: [] };
-    setSections((prev) => [...prev, section]);
-    setActiveSectionId(section.id);
-    setAddingCategory(false);
-    setCustomName("");
-    setItemSearch("");
-    setCategorySearch("");
-    setError("");
-    setMessage("");
-  };
-
-  const addCustomCategory = () => {
-    if (!customName.trim()) {
-      setError("Type a category name first, then press Add category.");
-      return;
-    }
-    createOrOpenCategory(customName);
-  };
-
-  const removeSection = async (id: string) => {
-    const target = sections.find((section) => section.id === id);
-    const ok = await confirm({
-      title: "Remove this category?",
-      message: `“${target?.name || "This category"}” and all its items will be removed. Save menu to apply.`,
-      confirmLabel: "Remove category",
-      danger: true,
-    });
-    if (!ok) return;
-    setSections((prev) => prev.filter((section) => section.id !== id));
-    if (activeSectionId === id) setActiveSectionId("");
-    setMessage("");
-  };
-
-  const patchSection = (id: string, patch: Partial<MenuSection>) => {
-    setSections((prev) =>
-      prev.map((section) => (section.id === id ? { ...section, ...patch } : section))
-    );
-    setMessage("");
-  };
-
-  const addItem = (sectionId: string) => {
-    setSections((prev) =>
-      prev.map((section) =>
-        section.id === sectionId
-          ? {
-              ...section,
-              items: [
-                ...section.items,
-                { id: newId("itm"), name: "", price: "", description: "", image: null, diet: "", active: true },
-              ],
-            }
-          : section
-      )
-    );
-    setItemSearch("");
-    setMessage("");
-  };
-
-  const patchItem = (sectionId: string, itemId: string, patch: Record<string, unknown>) => {
-    setSections((prev) =>
-      prev.map((section) =>
-        section.id === sectionId
-          ? {
-              ...section,
-              items: section.items.map((item) =>
-                item.id === itemId ? { ...item, ...patch } : item
-              ),
-            }
-          : section
-      )
-    );
-    setMessage("");
-  };
-
-  const removeItem = (sectionId: string, itemId: string) => {
-    setSections((prev) =>
-      prev.map((section) =>
-        section.id === sectionId
-          ? { ...section, items: section.items.filter((item) => item.id !== itemId) }
-          : section
-      )
-    );
-    setMessage("");
-  };
-
-  const uploadPhoto = async (sectionId: string, itemId: string, file: File | null) => {
-    if (!file) return;
-    setUploading(itemId);
-    setError("");
-    try {
-      const dataUrl = await compressImage(file);
-      const { url } = await uploadMenuImage(credential, dataUrl);
-      patchItem(sectionId, itemId, { image: url });
-      setMessage("Photo uploaded. Press Save menu to publish it.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not upload that photo.");
-    } finally {
-      setUploading("");
-    }
-  };
-
-  const save = async () => {
+  const quick = async (change: (current: MenuSection[]) => MenuSection[]) => {
     setSaving(true);
     setError("");
-    setMessage("");
     try {
-      const data = await saveOwnerMenu(credential, sections);
-      setSections(data.sections ?? []);
-      setMessage("Menu saved. The public page shows active items only.");
+      await update(change);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the menu.");
     } finally {
@@ -238,495 +106,492 @@ export function MenuManager({ credential }: { credential: string }) {
     }
   };
 
-  if (busy) {
-    return (
-      <div className="flex items-center gap-2 py-6 text-[12px] text-silver-400">
-        <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
-        Loading your menu…
-      </div>
-    );
-  }
-
-  const categoryQuery = categorySearch.trim().toLowerCase();
-  const visibleSections = categoryQuery
-    ? sections.filter((section) => section.name.toLowerCase().includes(categoryQuery))
-    : sections;
-  const savedNames = new Set(sections.map((section) => section.name.trim().toLowerCase()));
-  const suggestedPresets = MENU_PRESETS.filter(
-    (name) =>
-      !savedNames.has(name.toLowerCase()) &&
-      (!categoryQuery || name.toLowerCase().includes(categoryQuery))
+  const list = sections ?? [];
+  const loading = sections === null && !error;
+  const rows: Row[] = list.flatMap((section) =>
+    section.items.map((item) => ({
+      ...item,
+      sectionId: section.id,
+      category: section.name,
+      categoryActive: section.active !== false,
+    }))
   );
-  const noCategoryMatches =
-    categoryQuery.length > 0 && visibleSections.length === 0 && suggestedPresets.length === 0;
 
-  const itemQuery = itemSearch.trim().toLowerCase();
-  const visibleItems = activeSection
-    ? itemQuery
-      ? activeSection.items.filter((item) =>
-          [item.name, item.price, item.description]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-            .includes(itemQuery)
-        )
-      : activeSection.items
-    : [];
+  const showFiltered = (next: typeof NO_FILTERS) => {
+    setDraft(next);
+    setFilters(next);
+    setPage(1);
+  };
+
+  const patchItem = (row: Row, patch: Partial<MenuItem>) =>
+    quick((current) =>
+      current.map((section) =>
+        section.id === row.sectionId
+          ? { ...section, items: section.items.map((item) => (item.id === row.id ? { ...item, ...patch } : item)) }
+          : section
+      )
+    );
+
+  const deleteCategory = async (section: MenuSection) => {
+    const count = section.items.length;
+    const ok = await confirm({
+      title: `Delete ${section.name}?`,
+      message: count
+        ? `This category has ${count} menu ${count === 1 ? "item" : "items"}. The category and ${count === 1 ? "this item" : `all ${count} items`} will be deleted. This can't be undone.`
+        : "This category is empty. This can't be undone.",
+      confirmLabel: count ? `Delete category and ${count} ${count === 1 ? "item" : "items"}` : "Delete category",
+      danger: true,
+    });
+    if (ok) await quick((current) => current.filter((item) => item.id !== section.id));
+  };
+
+  const deleteItem = async (row: Row) => {
+    const ok = await confirm({
+      title: `Delete ${row.name}?`,
+      message: "It will be removed from the menu. This can't be undone.",
+      confirmLabel: "Delete item",
+      danger: true,
+    });
+    if (ok) {
+      await quick((current) =>
+        current.map((section) => ({ ...section, items: section.items.filter((item) => item.id !== row.id) }))
+      );
+    }
+  };
+
+  const saveCategory = (id: string, rawName: string) => {
+    const name = rawName.trim();
+    return update((current) => {
+      if (current.some((section) => section.id !== id && section.name.trim().toLowerCase() === name.toLowerCase())) {
+        throw new Error("This category already exists.");
+      }
+      if (id) return current.map((section) => (section.id === id ? { ...section, name } : section));
+      if (current.length >= MAX_CATEGORIES) throw new Error(`A menu can have up to ${MAX_CATEGORIES} categories.`);
+      return [...current, { id: newId("sec"), name, active: true, items: [] }];
+    });
+  };
+
+  const saveItem = (previous: Row | null, item: MenuItem, sectionId: string) =>
+    update((current) => {
+      const target = current.find((section) => section.id === sectionId);
+      if (!target) throw new Error("This category was deleted. Choose another one.");
+      const stays = previous?.sectionId === sectionId;
+      if (!stays && target.items.length >= MAX_ITEMS) {
+        throw new Error(`A category can have up to ${MAX_ITEMS} items.`);
+      }
+      return current.map((section) => {
+        if (stays && section.id === sectionId) {
+          return { ...section, items: section.items.map((old) => (old.id === item.id ? item : old)) };
+        }
+        const items = section.items.filter((old) => old.id !== item.id);
+        return { ...section, items: section.id === sectionId ? [...items, item] : items };
+      });
+    });
+
+  const cards = (
+    <>
+      <StatCard label="Categories" value={list.length} icon={LayoutList} loading={loading} error={error} />
+      <StatCard label="Menu items" value={rows.length} icon={UtensilsCrossed} loading={loading} error={error} />
+      <StatCard label="Out of stock" value={rows.filter((row) => statusOf(row) === "out").length} icon={PackageX} loading={loading} error={error} />
+      <StatCard label="Disabled items" value={rows.filter((row) => statusOf(row) === "disabled").length} icon={PackageX} tone="text-silver-500" loading={loading} error={error} />
+    </>
+  );
+  const search = filters.search.trim().toLowerCase();
+  const searchBox = (placeholder: string) => (
+    <input
+      value={draft.search}
+      onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
+      placeholder={placeholder}
+      aria-label={placeholder}
+      className={`${FILTER_CONTROL} sm:w-52`}
+    />
+  );
+
+  const categories = list.filter(
+    (section) =>
+      (!search || section.name.toLowerCase().includes(search)) &&
+      (!filters.status || (filters.status === "disabled") === (section.active === false))
+  );
+  const items = rows.filter(
+    (row) =>
+      (!search || `${row.name} ${row.description || ""}`.toLowerCase().includes(search)) &&
+      (!filters.category || row.sectionId === filters.category) &&
+      (!filters.status || statusOf(row) === filters.status)
+  );
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11.5px] leading-relaxed text-silver-500">
-          Saved categories are on the left, with ready-made suggestions below and{" "}
-          <span className="font-semibold text-silver-300">Add category</span> at the end. Search works on all
-          of them. Click a category to open its items and use{" "}
-          <span className="font-semibold text-silver-300">Add item</span>.
-        </p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-semibold text-silver-300 transition-transform duration-150 hover:border-white/20 hover:text-amber-300 active:scale-90"
+    <>
+      {view === "categories" ? (
+        <ListLayout
+          title="Category"
+          summary={loading ? "Loading…" : `${categories.length} ${categories.length === 1 ? "category" : "categories"}`}
+          cards={cards}
+          onApply={() => showFiltered(draft)}
+          onReset={() => showFiltered(NO_FILTERS)}
+          actions={
+            <button type="button" className={PRIMARY_ACTION} disabled={loading} onClick={() => setOpen({ kind: "category", id: "", name: "" })}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add category
+            </button>
+          }
+          filters={
+            <>
+              {searchBox("Search category")}
+              <FilterSelect
+                label="Status"
+                value={draft.status}
+                onChange={(status) => setDraft((value) => ({ ...value, status }))}
+                options={[{ value: "", label: "All statuses" }, ...STATUS_OPTIONS.filter((option) => option.value !== "out")]}
+              />
+            </>
+          }
         >
-          <RefreshCw className="h-3 w-3" aria-hidden="true" /> Reload
-        </button>
-      </div>
+          <DataTable
+            rows={categories}
+            rowKey={(section) => section.id}
+            loading={loading}
+            error={error}
+            empty={list.length ? "No category matches these filters." : "No category yet. Press Add category to start."}
+            columns={[
+              { key: "name", header: "Name", cell: (section) => <span className="text-[12.5px] font-semibold text-white">{section.name}</span> },
+              { key: "items", header: "Items", cell: (section) => <span className="text-[12px]">{section.items.length}</span> },
+              { key: "status", header: "Status", cell: (section) => <StatusText status={section.active === false ? "disabled" : "active"} /> },
+              {
+                key: "actions",
+                header: "Actions",
+                cell: (section) => (
+                  <Actions>
+                    <RowAction
+                      label="View"
+                      subject={section.name}
+                      onClick={() => {
+                        showFiltered({ ...NO_FILTERS, category: section.id });
+                        onView?.("items");
+                      }}
+                    />
+                    <RowAction label="Edit" subject={section.name} onClick={() => setOpen({ kind: "category", id: section.id, name: section.name })} />
+                    <RowAction
+                      label={section.active === false ? "Enable" : "Disable"}
+                      subject={section.name}
+                      disabled={saving}
+                      onClick={() =>
+                        void quick((current) =>
+                          current.map((item) => (item.id === section.id ? { ...item, active: section.active === false } : item))
+                        )
+                      }
+                    />
+                    <RowAction label="Delete" subject={section.name} tone="danger" disabled={saving} onClick={() => void deleteCategory(section)} />
+                  </Actions>
+                ),
+              },
+            ]}
+          />
+        </ListLayout>
+      ) : (
+        <ListLayout
+          title="Menu items"
+          summary={loading ? "Loading…" : `${items.length} ${items.length === 1 ? "item" : "items"}`}
+          cards={cards}
+          onApply={() => showFiltered(draft)}
+          onReset={() => showFiltered(NO_FILTERS)}
+          actions={
+            readOnly ? null : (
+              <button
+                type="button"
+                className={PRIMARY_ACTION}
+                disabled={loading}
+                onClick={() => setOpen(list.length ? { kind: "item", row: null } : { kind: "category", id: "", name: "" })}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {list.length ? "Add menu item" : "Add category first"}
+              </button>
+            )
+          }
+          filters={
+            <>
+              {searchBox("Search menu item")}
+              <FilterSelect
+                label="Category"
+                value={draft.category}
+                onChange={(category) => setDraft((value) => ({ ...value, category }))}
+                options={[{ value: "", label: "All categories" }, ...list.map((section) => ({ value: section.id, label: section.name }))]}
+              />
+              <FilterSelect
+                label="Status"
+                value={draft.status}
+                onChange={(status) => setDraft((value) => ({ ...value, status }))}
+                options={[{ value: "", label: "All statuses" }, ...STATUS_OPTIONS]}
+              />
+            </>
+          }
+        >
+          <DataTable<Row>
+            rows={items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
+            rowKey={(row) => row.id}
+            loading={loading}
+            error={error}
+            empty={rows.length ? "No menu item matches these filters." : "No menu item yet."}
+            pagination={{ page, pageSize: PAGE_SIZE, total: items.length, onPageChange: setPage }}
+            columns={[
+              { key: "photo", header: "Photo", cell: (row) => <Photo item={row} /> },
+              {
+                key: "name",
+                header: "Name",
+                cell: (row) => (
+                  <div className="min-w-[8rem]">
+                    <p className="text-[12.5px] font-semibold text-white">{row.name}</p>
+                    {row.diet ? (
+                      <p className={`text-[10.5px] ${row.diet === "veg" ? "text-emerald-400" : "text-red-300"}`}>
+                        {row.diet === "veg" ? "Veg" : "Non-veg"}
+                      </p>
+                    ) : null}
+                  </div>
+                ),
+              },
+              {
+                key: "category",
+                header: "Category",
+                cell: (row) => (
+                  <span className="text-[12px]">
+                    {row.category}
+                    {row.categoryActive ? "" : " (disabled)"}
+                  </span>
+                ),
+              },
+              { key: "price", header: "Price", cell: (row) => <span className="whitespace-nowrap text-[12px]">{row.price || "—"}</span> },
+              { key: "status", header: "Status", cell: (row) => <StatusText status={statusOf(row)} /> },
+              ...(readOnly
+                ? []
+                : [
+                    {
+                      key: "actions",
+                      header: "Actions",
+                      cell: (row: Row) => (
+                        <Actions>
+                          <RowAction label="View" subject={row.name} onClick={() => setOpen({ kind: "view", row })} />
+                          <RowAction label="Edit" subject={row.name} onClick={() => setOpen({ kind: "item", row })} />
+                          {row.active === false ? (
+                            <RowAction label="Enable" subject={row.name} disabled={saving} onClick={() => void patchItem(row, { active: true })} />
+                          ) : (
+                            <>
+                              <RowAction
+                                label={row.outOfStock ? "In stock" : "Out of stock"}
+                                subject={row.name}
+                                disabled={saving}
+                                onClick={() => void patchItem(row, { outOfStock: !row.outOfStock })}
+                              />
+                              <RowAction label="Disable" subject={row.name} disabled={saving} onClick={() => void patchItem(row, { active: false })} />
+                            </>
+                          )}
+                          <RowAction label="Delete" subject={row.name} tone="danger" disabled={saving} onClick={() => void deleteItem(row)} />
+                        </Actions>
+                      ),
+                    },
+                  ]),
+            ]}
+          />
+        </ListLayout>
+      )}
 
-      <div
-        data-menu-layout
-        className="grid gap-3 sm:grid-cols-[minmax(230px,290px)_minmax(0,1fr)] sm:items-start"
-      >
-        {/* ---------------- Categories sidebar ---------------- */}
-        <aside
-          className="min-w-0 rounded-2xl border border-white/10 bg-ink-900/60 p-2.5"
-          aria-label="Menu categories"
-        >
-          <div className="flex items-center justify-between gap-2 px-1">
-            <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-              Categories
-            </h3>
-            <span className="rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 text-[9.5px] font-semibold text-silver-400">
-              {sections.length}
-            </span>
+      {open?.kind === "category" ? (
+        <CategoryDialog
+          name={open.name}
+          isNew={!open.id}
+          taken={list.map((section) => section.name.trim().toLowerCase())}
+          onClose={() => setOpen(null)}
+          onSave={(name) => saveCategory(open.id, name)}
+        />
+      ) : null}
+      {open?.kind === "item" ? (
+        <ItemDialog
+          credential={credential}
+          row={open.row}
+          sections={list}
+          defaultCategory={filters.category}
+          onClose={() => setOpen(null)}
+          onSave={(item, sectionId) => saveItem(open.row, item, sectionId)}
+        />
+      ) : null}
+      {open?.kind === "view" ? (
+        <Dialog title={open.row.name} onClose={() => setOpen(null)}>
+          <div className="space-y-3 overflow-y-auto p-5 text-[12.5px] text-silver-200">
+            {open.row.image ? <img src={open.row.image} alt={open.row.name} className="max-h-56 w-full rounded-xl object-cover" /> : null}
+            <p>Category: {open.row.category}</p>
+            <p>Price: {open.row.price || "—"}</p>
+            <p>Type: {open.row.diet === "veg" ? "Veg" : open.row.diet === "nonveg" ? "Non-veg" : "Not set"}</p>
+            <p>Status: {STATUS[statusOf(open.row)].label}</p>
+            <p className="break-words">Description: {open.row.description || "—"}</p>
           </div>
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
 
-          <label className="relative mt-2 block">
-            <Search
-              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
-              aria-hidden="true"
-            />
+function Actions({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap gap-1.5">{children}</div>;
+}
+
+function StatusText({ status }: { status: ItemStatus }) {
+  return <span className={`whitespace-nowrap text-[12px] font-semibold ${STATUS[status].tone}`}>{STATUS[status].label}</span>;
+}
+
+function Photo({ item }: { item: MenuItem }) {
+  return item.image ? (
+    <img src={item.image} alt="" loading="lazy" className="h-11 w-11 rounded-lg object-cover" />
+  ) : (
+    <span className="grid h-11 w-11 place-items-center rounded-lg border border-dashed border-white/15 text-silver-600">
+      <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
+    </span>
+  );
+}
+
+function CategoryDialog({
+  name: initial,
+  isNew,
+  taken,
+  onClose,
+  onSave,
+}: {
+  name: string;
+  isNew: boolean;
+  taken: string[];
+  onClose: () => void;
+  onSave: (name: string) => Promise<void>;
+}) {
+  const [name, setName] = useState(initial);
+  return (
+    <DialogForm title={isNew ? "Add category" : `Edit ${initial}`} onClose={onClose} onSubmit={() => onSave(name)}>
+      <DialogField label="Category name">
+        <input
+          required
+          pattern=".*\S.*"
+          maxLength={60}
+          list="menu-category-names"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          className={FILTER_CONTROL}
+        />
+      </DialogField>
+      <datalist id="menu-category-names">
+        {MENU_PRESETS.filter((preset) => !taken.includes(preset.toLowerCase())).map((preset) => (
+          <option key={preset} value={preset} />
+        ))}
+      </datalist>
+    </DialogForm>
+  );
+}
+
+function ItemDialog({
+  credential,
+  row,
+  sections,
+  defaultCategory,
+  onClose,
+  onSave,
+}: {
+  credential: string;
+  row: Row | null;
+  sections: MenuSection[];
+  defaultCategory: string;
+  onClose: () => void;
+  onSave: (item: MenuItem, sectionId: string) => Promise<void>;
+}) {
+  const [item, setItem] = useState({
+    name: row?.name ?? "",
+    price: row?.price ?? "",
+    description: row?.description ?? "",
+    image: row?.image ?? null,
+    diet: row?.diet ?? ("" as NonNullable<MenuItem["diet"]>),
+  });
+  const [sectionId, setSectionId] = useState(row?.sectionId || defaultCategory || (sections.length === 1 ? sections[0].id : ""));
+  const [status, setStatus] = useState<ItemStatus>(row ? statusOf(row) : "active");
+  const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+  const set = (patch: Partial<typeof item>) => setItem((current) => ({ ...current, ...patch }));
+
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploading(true);
+    setPhotoError("");
+    try {
+      set({ image: (await uploadMenuImage(credential, await compressImage(file))).url });
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : "Could not upload that photo.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <DialogForm
+      title={row ? `Edit ${row.name}` : "Add menu item"}
+      onClose={onClose}
+      onSubmit={async () => {
+        if (uploading) throw new Error("Wait for the photo to finish uploading.");
+        await onSave(
+          { id: row?.id ?? newId("itm"), ...item, name: item.name.trim(), price: item.price.trim(), ...statusFields(status) },
+          sectionId
+        );
+      }}
+    >
+      <DialogField label="Category">
+        <select required value={sectionId} onChange={(event) => setSectionId(event.target.value)} className={FILTER_CONTROL}>
+          <option value="">Choose a category</option>
+          {sections.map((section) => (
+            <option key={section.id} value={section.id}>{section.name}</option>
+          ))}
+        </select>
+      </DialogField>
+      <DialogField label="Name">
+        <input required pattern=".*\S.*" maxLength={90} value={item.name} onChange={(event) => set({ name: event.target.value })} className={FILTER_CONTROL} />
+      </DialogField>
+      <div className="grid grid-cols-2 gap-3">
+        <DialogField label="Price">
+          <input required pattern=".*\S.*" maxLength={24} value={item.price} placeholder="₹250" onChange={(event) => set({ price: event.target.value })} className={FILTER_CONTROL} />
+        </DialogField>
+        <DialogField label="Veg / Non-veg">
+          <select value={item.diet} onChange={(event) => set({ diet: event.target.value as typeof item.diet })} className={FILTER_CONTROL}>
+            <option value="">Not set</option>
+            <option value="veg">Veg</option>
+            <option value="nonveg">Non-veg</option>
+          </select>
+        </DialogField>
+      </div>
+      <DialogField label="Description">
+        <textarea rows={3} maxLength={280} value={item.description} onChange={(event) => set({ description: event.target.value })} className={`${FILTER_CONTROL} py-2`} />
+      </DialogField>
+      <DialogField label="Status">
+        <select value={status} onChange={(event) => setStatus(event.target.value as ItemStatus)} className={FILTER_CONTROL}>
+          {STATUS_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </DialogField>
+      <div>
+        <p className="mb-1 text-[11px] font-semibold text-silver-400">Photo</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {item.image ? <img src={item.image} alt="Selected" className="h-14 w-14 rounded-lg object-cover" /> : null}
+          <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 px-3 text-[11.5px] font-semibold text-silver-200 focus-within:border-amber-400 hover:bg-white/5">
+            {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />}
+            {uploading ? "Uploading…" : item.image ? "Change photo" : "Add photo"}
             <input
-              value={categorySearch}
-              onChange={(event) => setCategorySearch(event.target.value)}
-              placeholder="Find a category"
-              aria-label="Search menu categories"
-              className="min-h-[34px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-7 pr-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/40 focus:outline-none"
+              type="file"
+              accept="image/*"
+              disabled={uploading}
+              className="sr-only"
+              onChange={(event) => {
+                void upload(event.target.files?.[0]);
+                event.target.value = "";
+              }}
             />
           </label>
-
-          <ul className="mt-2 space-y-1.5" data-menu-categories aria-label="Menu categories">
-            {visibleSections.map((section) => {
-              const live = section.items.filter((item) => item.active !== false).length;
-              const selected = section.id === activeSection?.id;
-              return (
-                <li key={section.id}>
-                  <button
-                    type="button"
-                    onClick={() => openCategory(section.id)}
-                    aria-pressed={selected}
-                    className={clsx(
-                      "flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition",
-                      selected
-                        ? "border-amber-500/45 bg-amber-500/[0.10]"
-                        : "border-white/10 bg-ink-950/40 hover:border-amber-500/30 hover:bg-amber-500/[0.04]"
-                    )}
-                  >
-                    <span className="min-w-0">
-                      <span
-                        className={clsx(
-                          "block truncate text-[12px] font-semibold",
-                          selected ? "text-amber-200" : "text-white"
-                        )}
-                      >
-                        {section.name || "Untitled category"}
-                      </span>
-                      <span className="mt-0.5 block text-[10px] text-silver-500">
-                        {section.items.length} item{section.items.length === 1 ? "" : "s"} · {live} live
-                      </span>
-                    </span>
-                    <ChevronRight
-                      className={clsx(
-                        "h-3.5 w-3.5 shrink-0",
-                        selected ? "text-amber-300" : "text-silver-600"
-                      )}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </li>
-              );
-            })}
-
-            {sections.length === 0 && !categoryQuery && !addingCategory ? (
-              <li>
-                <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] px-2.5 py-2.5 text-center text-[10.5px] text-silver-500">
-                  No saved categories yet. Pick a suggested category below or press “Add category”.
-                </p>
-              </li>
-            ) : null}
-            {noCategoryMatches ? (
-              <li>
-                <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] px-2.5 py-3 text-center text-[10.5px] text-silver-500">
-                  No categories match “{categorySearch.trim()}”.
-                </p>
-              </li>
-            ) : null}
-
-            {suggestedPresets.length > 0 ? (
-              <li data-menu-suggestions>
-                <p className="px-1 pb-1 pt-1 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-silver-600">
-                  Suggested categories
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {suggestedPresets.map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      data-preset-category={name}
-                      onClick={() => createOrOpenCategory(name)}
-                      className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-white/10 bg-white/[0.03] px-2 text-[10px] font-medium text-silver-300 transition hover:border-amber-500/40 hover:text-amber-200"
-                    >
-                      <Plus className="h-2.5 w-2.5" aria-hidden="true" /> {name}
-                    </button>
-                  ))}
-                </div>
-              </li>
-            ) : null}
-
-            <li>
-              {addingCategory ? (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.05] p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold text-white">Add a category</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddingCategory(false);
-                        setCustomName("");
-                        setError("");
-                      }}
-                      className="text-[10px] font-semibold text-silver-400 transition hover:text-white"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                  <p className="mt-0.5 text-[10px] text-silver-500">
-                    Pick a ready-made category or type your own.
-                  </p>
-                  <div className="mt-2 flex max-h-[148px] flex-wrap gap-1 overflow-y-auto pr-0.5">
-                    {MENU_PRESETS.map((name) => (
-                      <button
-                        key={name}
-                        type="button"
-                        onClick={() => createOrOpenCategory(name)}
-                        className="inline-flex min-h-[26px] items-center rounded-full border border-white/10 bg-white/[0.03] px-2 text-[10px] font-medium text-silver-300 transition hover:border-amber-500/40 hover:text-amber-200"
-                      >
-                        {name}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-2 flex items-center gap-1.5">
-                    <input
-                      value={customName}
-                      onChange={(event) => setCustomName(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") addCustomCategory();
-                      }}
-                      placeholder="Custom name"
-                      maxLength={60}
-                      aria-label="Custom category name"
-                      className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={addCustomCategory}
-                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-2 text-[10.5px] font-bold text-ink-950 transition hover:bg-amber-400"
-                    >
-                      <Plus className="h-3 w-3" aria-hidden="true" /> Add
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  data-add-category
-                  onClick={() => {
-                    setAddingCategory(true);
-                    setError("");
-                    setMessage("");
-                  }}
-                  className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-amber-500/35 bg-amber-500/[0.03] px-2 text-[11.5px] font-semibold text-amber-200 transition hover:border-amber-400/60 hover:bg-amber-500/[0.08]"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add category
-                </button>
-              )}
-            </li>
-          </ul>
-        </aside>
-
-        {/* ---------------- Selected category items ---------------- */}
-        <section
-          ref={editorRef}
-          className="min-w-0 rounded-2xl border border-white/10 bg-ink-900/60"
-          data-menu-category-editor
-          aria-label="Category items"
-        >
-          {activeSection ? (
-            <>
-              <div className="flex flex-wrap items-center gap-2 p-2.5">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-300">
-                  Category
-                </span>
-                <input
-                  value={activeSection.name}
-                  onChange={(event) => patchSection(activeSection.id, { name: event.target.value })}
-                  maxLength={60}
-                  aria-label="Category name"
-                  className="min-h-[36px] min-w-[140px] flex-1 rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] font-semibold text-white focus:border-amber-500/50 focus:outline-none"
-                />
-                <span className="shrink-0 text-[10.5px] text-silver-500">
-                  {activeSection.items.length} item{activeSection.items.length === 1 ? "" : "s"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void removeSection(activeSection.id)}
-                  aria-label="Remove category"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-red-500/20 text-red-300/80 hover:border-red-500/40 hover:bg-red-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] px-2.5 py-2">
-                <p className="text-[10.5px] text-silver-500">
-                  Toggle an item off to hide it from the public menu without deleting it.
-                </p>
-                <label className="relative block w-full sm:w-auto">
-                  <Search
-                    className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
-                    aria-hidden="true"
-                  />
-                  <input
-                    value={itemSearch}
-                    onChange={(event) => setItemSearch(event.target.value)}
-                    placeholder="Find an item"
-                    aria-label="Search menu items"
-                    className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-7 pr-2 text-[11px] text-white placeholder:text-silver-600 focus:border-amber-500/40 focus:outline-none sm:w-[180px]"
-                  />
-                </label>
-              </div>
-
-              <div className="border-t border-white/[0.08] p-2.5">
-                {activeSection.items.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[11.5px] text-silver-500">
-                    No items in “{activeSection.name || "this category"}” yet. Press “Add item” to add the
-                    first dish.
-                  </p>
-                ) : itemQuery && visibleItems.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-white/12 bg-white/[0.02] p-4 text-center text-[11.5px] text-silver-500">
-                    No items match “{itemSearch.trim()}” in this category.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {visibleItems.map((item) => (
-                      <li key={item.id} className="rounded-xl border border-white/[0.08] bg-ink-950/40 p-2">
-                        <div className="flex items-start gap-2">
-                          <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.03]">
-                            {item.image ? (
-                              <img
-                                src={item.image}
-                                alt={item.name || "Item photo"}
-                                loading="lazy"
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <span className="grid h-full w-full place-items-center text-silver-600">
-                                <ImagePlus className="h-5 w-5" aria-hidden="true" />
-                              </span>
-                            )}
-                            {uploading === item.id ? (
-                              <span className="absolute inset-0 grid place-items-center bg-black/60">
-                                <Loader2 className="h-4 w-4 animate-spin text-amber-400" aria-hidden="true" />
-                              </span>
-                            ) : null}
-                            <label className="absolute inset-x-0 bottom-0 cursor-pointer bg-black/60 py-0.5 text-center text-[8.5px] font-semibold uppercase tracking-wide text-silver-200">
-                              Photo
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="sr-only"
-                                onChange={(event) => {
-                                  void uploadPhoto(activeSection.id, item.id, event.target.files?.[0] ?? null);
-                                  event.target.value = "";
-                                }}
-                              />
-                            </label>
-                          </div>
-
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="flex gap-1.5">
-                              <input
-                                value={item.name}
-                                onChange={(event) =>
-                                  patchItem(activeSection.id, item.id, { name: event.target.value })
-                                }
-                                placeholder="Item name"
-                                maxLength={90}
-                                className="min-h-[34px] min-w-0 flex-1 rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                              />
-                              <input
-                                value={item.price}
-                                onChange={(event) =>
-                                  patchItem(activeSection.id, item.id, { price: event.target.value })
-                                }
-                                placeholder="₹199"
-                                maxLength={24}
-                                className="min-h-[34px] w-20 shrink-0 rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                              />
-                            </div>
-                            <input
-                              value={item.description ?? ""}
-                              onChange={(event) =>
-                                patchItem(activeSection.id, item.id, { description: event.target.value })
-                              }
-                              placeholder="Short description (optional)"
-                              maxLength={280}
-                              className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                            />
-                            <input
-                              value={typeof item.image === "string" ? item.image : ""}
-                              onChange={(event) =>
-                                patchItem(activeSection.id, item.id, {
-                                  image: event.target.value.trim() || null,
-                                })
-                              }
-                              placeholder="Image link (https://…) — loads instantly"
-                              maxLength={500}
-                              inputMode="url"
-                              className="min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/70 px-2 text-[11.5px] text-silver-200 placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                              aria-label="Image link"
-                            />
-                            <div className="flex items-center gap-1.5">
-                              {(
-                                [
-                                  { id: "", label: "No tag" },
-                                  { id: "veg", label: "Veg" },
-                                  { id: "nonveg", label: "Non-veg" },
-                                ] as const
-                              ).map((option) => (
-                                <button
-                                  key={option.id || "none"}
-                                  type="button"
-                                  onClick={() => patchItem(activeSection.id, item.id, { diet: option.id })}
-                                  className={clsx(
-                                    "inline-flex min-h-[28px] items-center gap-1 rounded-md border px-2 text-[9.5px] font-semibold transition",
-                                    (item.diet || "") === option.id
-                                      ? option.id === "nonveg"
-                                        ? "border-red-500/40 bg-red-500/10 text-red-300"
-                                        : option.id === "veg"
-                                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                                          : "border-white/25 bg-white/[0.06] text-silver-200"
-                                      : "border-white/10 text-silver-500 hover:border-white/25 hover:text-silver-300"
-                                  )}
-                                >
-                                  {option.id ? (
-                                    <span
-                                      className={clsx(
-                                        "h-2 w-2 rounded-full",
-                                        option.id === "nonveg" ? "bg-red-400" : "bg-emerald-400"
-                                      )}
-                                      aria-hidden="true"
-                                    />
-                                  ) : null}
-                                  {option.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 flex-col items-center gap-1.5">
-                            <label className="flex cursor-pointer items-center gap-1 text-[9.5px] font-semibold text-silver-400">
-                              <input
-                                type="checkbox"
-                                checked={item.active !== false}
-                                onChange={(event) =>
-                                  patchItem(activeSection.id, item.id, { active: event.target.checked })
-                                }
-                                className="h-3 w-3 accent-amber-500"
-                              />
-                              On
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => removeItem(activeSection.id, item.id)}
-                              aria-label="Remove item"
-                              className="grid h-7 w-7 place-items-center rounded-md border border-red-500/20 text-red-300/80 hover:border-red-500/40 hover:bg-red-500/10"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                <button
-                  type="button"
-                  data-add-item
-                  onClick={() => addItem(activeSection.id)}
-                  className="mt-2 inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/[0.08] px-3 text-[11.5px] font-semibold text-amber-200 transition hover:bg-amber-500/15 sm:w-auto"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add item
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className="grid min-h-[260px] place-items-center p-6 text-center">
-              <div>
-                <p className="text-[13px] font-semibold text-white">Choose a category to see its items</p>
-                <p className="mx-auto mt-1 max-w-[360px] text-[11.5px] leading-relaxed text-silver-500">
-                  Click any category on the left, or press “Add category” to create a new one. After
-                  that, use “Add item” inside the category.
-                </p>
-              </div>
-            </div>
-          )}
-        </section>
+          {item.image ? (
+            <button type="button" onClick={() => set({ image: null })} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 px-3 text-[11.5px] font-semibold text-silver-300 hover:text-white">
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Remove photo
+            </button>
+          ) : null}
+        </div>
+        {photoError ? <p role="alert" className="mt-1.5 text-[11.5px] text-red-300">{photoError}</p> : null}
       </div>
-
-      {error ? (
-        <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
-          {error}
-        </p>
-      ) : null}
-      {message ? (
-        <p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1.5 text-[11px] text-emerald-200">
-          {message}
-        </p>
-      ) : null}
-
-      <button
-        type="button"
-        onClick={() => void save()}
-        disabled={saving}
-        className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 text-[12px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
-      >
-        {saving ? (
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <Save className="h-4 w-4" aria-hidden="true" />
-        )}
-        {saving ? "Saving…" : "Save menu"}
-      </button>
-    </div>
+    </DialogForm>
   );
 }
