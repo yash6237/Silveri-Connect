@@ -54,6 +54,7 @@ const BUSINESS_FIELDS = [
   ["Phone", (b) => b.phone, maskPhone],
   ["WhatsApp", (b) => b.whatsapp, maskPhone],
   ["Hours", (b) => b.hours],
+  ["Cuisine", (b) => b.cuisine],
   ["Logo", (b) => b.logo, (value) => (value ? "Logo set" : "")],
   ["Minutes per guest", (b) => b.avgServiceMin],
   ["Owner name", (b) => b.ownerName],

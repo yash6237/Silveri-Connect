@@ -29,6 +29,7 @@ type OwnerProfileForm = {
   phone: string;
   whatsapp: string;
   hours: string;
+  cuisine: string;
   area: string;
   city: string;
   logo: string;
@@ -124,6 +125,7 @@ export function OwnerProfilePanel({
         phone: form.phone.trim(),
         whatsapp: form.whatsapp.trim(),
         hours: form.hours.trim(),
+        cuisine: form.cuisine.trim(),
         area: form.area.trim(),
         city: form.city.trim(),
         logo: form.logo.trim(),
@@ -494,6 +496,17 @@ export function OwnerProfilePanel({
                 placeholder="11am – 11pm"
               />
             </Field>
+            {(restaurant.type || "restaurant") === "restaurant" ? (
+              <Field label="Cuisine">
+                <input
+                  value={form.cuisine ?? ""}
+                  onChange={(event) => patch("cuisine", event.target.value)}
+                  maxLength={120}
+                  className={inputClass}
+                  placeholder="North Indian, Chinese"
+                />
+              </Field>
+            ) : null}
             <Field label="Logo URL">
               <input
                 value={form.logo ?? ""}
@@ -630,6 +643,7 @@ function toForm(restaurant: Restaurant): OwnerProfileForm {
     phone: restaurant.phone || "",
     whatsapp: restaurant.whatsapp || "",
     hours: restaurant.hours || "",
+    cuisine: restaurant.cuisine || "",
     area: restaurant.area || "",
     city: restaurant.city || "",
     logo: restaurant.logo || "",

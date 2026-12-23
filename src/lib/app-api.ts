@@ -145,6 +145,7 @@ export type Restaurant = {
   phone?: string;
   whatsapp?: string;
   hours?: string;
+  cuisine?: string;
   logo?: string;
   avgServiceMin?: number;
   ownerName?: string;
@@ -197,6 +198,7 @@ export type StoreInfo = {
   phone?: string;
   whatsapp?: string;
   hours?: string;
+  cuisine?: string;
   logo?: string;
   avgServiceMin?: number;
   geo?: { lat: number | null; lng: number | null };
@@ -634,6 +636,7 @@ export async function createRestaurant(
     phone?: string;
     whatsapp?: string;
     hours?: string;
+    cuisine?: string;
     avgServiceMin?: number;
     ownerName?: string;
     category?: string;
@@ -673,6 +676,7 @@ export async function updateRestaurant(
     phone?: string;
     whatsapp?: string;
     hours?: string;
+    cuisine?: string;
     logo?: string;
     avgServiceMin?: number;
     ownerName?: string;
@@ -1961,12 +1965,12 @@ export async function leaveQueue(
 }
 
 /** The signed-in customer's own visits — never anyone else's. */
-export async function getCustomerHistory(): Promise<{
+export async function getCustomerHistory(businessId = ""): Promise<{
   customerId: string;
   mobileMasked: string;
   visits: CustomerVisit[];
 }> {
-  return api("/customer/history");
+  return api(`/customer/history${businessId ? `?businessId=${encodeURIComponent(businessId)}` : ""}`);
 }
 
 export async function recordEvent(input: {
@@ -2109,6 +2113,7 @@ export type OwnerProfileInput = {
   phone?: string;
   whatsapp?: string;
   hours?: string;
+  cuisine?: string;
   area?: string;
   city?: string;
   logo?: string;
@@ -2739,7 +2744,7 @@ export type RewardLoginResult = {
 };
 
 export type RewardInfo = {
-  restaurant: { name: string; slug: string; storeCode?: string; logo?: string };
+  restaurant: StoreInfo;
   enabled: boolean;
   loginRequired: boolean;
   otp: { required: boolean; mode: string };

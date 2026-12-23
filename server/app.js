@@ -1492,6 +1492,7 @@ const createRestaurantSchema = z.object({
   phone: z.string().trim().max(20).optional().default(""),
   whatsapp: z.string().trim().max(20).optional().default(""),
   hours: z.string().trim().max(120).optional().default(""),
+  cuisine: z.string().trim().max(120).optional().default(""),
   logo: z.string().trim().max(500).optional().default(""),
   avgServiceMin: z.number().int().min(0).max(120).optional().default(0),
   // Sample score for a demo store. Labelled as demo in every public surface and
@@ -1767,6 +1768,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     phone: parsed.data.phone,
     whatsapp: parsed.data.whatsapp || parsed.data.phone,
     hours: parsed.data.hours,
+    cuisine: parsed.data.cuisine,
     avgServiceMin: parsed.data.avgServiceMin,
     ownerName: parsed.data.ownerName,
     category: parsed.data.category || type,
@@ -1962,6 +1964,7 @@ const updateRestaurantSchema = z
     phone: z.string().trim().max(20),
     whatsapp: z.string().trim().max(20),
     hours: z.string().trim().max(120),
+    cuisine: z.string().trim().max(120),
     avgServiceMin: z.number().int().min(0).max(120),
     demoRating: z
       .object({
@@ -2023,6 +2026,7 @@ async function applyRestaurantPatch(business, patch) {
   if (typeof patch.phone === "string") next.phone = patch.phone;
   if (typeof patch.whatsapp === "string") next.whatsapp = patch.whatsapp;
   if (typeof patch.hours === "string") next.hours = patch.hours;
+  if (typeof patch.cuisine === "string") next.cuisine = patch.cuisine;
   if (typeof patch.logo === "string") next.logo = patch.logo;
   if (typeof patch.avgServiceMin === "number") next.avgServiceMin = patch.avgServiceMin;
   if (typeof patch.ownerName === "string") next.ownerName = patch.ownerName;
@@ -3530,6 +3534,7 @@ const ownerProfileSchema = z.object({
   phone: z.string().trim().max(20).optional(),
   whatsapp: z.string().trim().max(20).optional(),
   hours: z.string().trim().max(120).optional(),
+  cuisine: z.string().trim().max(120).optional(),
   area: z.string().trim().max(100).optional(),
   city: z.string().trim().max(80).optional(),
   logo: z.string().trim().max(500).optional(),
@@ -6199,6 +6204,27 @@ async function findOrCreateCustomer(phone, name, businessId) {
   return record;
 }
 
+/**
+ * Cost guard: real SMS costs money, so cap per number and per store per day.
+ * Shared store WiFi also means IP limits alone are not enough. Returns the
+ * message to show when a cap is reached, otherwise counts this code.
+ */
+async function otpDailyCap(scope, phone) {
+  const phoneCap = Math.max(1, Number(process.env.QUEUE_OTP_PHONE_CAP) || 6);
+  const storeCap = Math.max(1, Number(process.env.QUEUE_OTP_STORE_CAP) || 300);
+  const day = queueToday();
+  const phoneHash = createHash("sha256").update(phone).digest("hex").slice(0, 20);
+  const phoneCountKey = `otpcount/${scope}/${phoneHash}/${day}`;
+  const storeCountKey = `otpcount-store/${scope}/${day}`;
+  const phoneCount = Number((await dbGet(phoneCountKey))?.count || 0);
+  const storeCount = Number((await dbGet(storeCountKey))?.count || 0);
+  if (phoneCount >= phoneCap) return "This number has reached today's code limit. Please ask the staff to add you.";
+  if (storeCount >= storeCap) return "Too many codes requested today. Please ask the staff to add you.";
+  await dbSet(phoneCountKey, { count: phoneCount + 1, day });
+  await dbSet(storeCountKey, { count: storeCount + 1, day });
+  return "";
+}
+
 app.post("/api/customer/otp/request", otpLimit, async (req, res) => {
   const parsed = customerPhoneSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
@@ -6239,6 +6265,11 @@ app.post("/api/customer/otp/request", otpLimit, async (req, res) => {
   if (mode === "dev") {
     await dbSet(key, record);
     res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
+    return;
+  }
+  const capped = businessId ? await otpDailyCap(businessId, phone) : "";
+  if (capped) {
+    res.status(429).json({ error: capped });
     return;
   }
   const delivery = await deliverOtp(phone, code, "Silveri", "sign-in");
@@ -6342,13 +6373,19 @@ app.get("/api/customer/history", async (req, res) => {
     res.status(401).json({ error: "Customer sign-in required." });
     return;
   }
-  const keys = await dbList(`custlog/${record.id}/`);
+  const keys = (await dbList(`custlog/${record.id}/`)).sort().reverse();
   const visits = [];
   const logoCache = new Map();
-  for (const key of keys.slice(-40)) {
+  // The business filter runs before the limit, so older visits to one place are
+  // never pushed out by newer visits somewhere else.
+  const businessId = String(req.query.businessId || "").trim().slice(0, 80);
+  const matches = [];
+  for (let at = 0; at < keys.length && matches.length < 40; at += 40) {
     // eslint-disable-next-line no-await-in-loop
-    const visit = await dbGet(key);
-    if (!visit) continue;
+    const batch = await Promise.all(keys.slice(at, at + 40).map((key) => dbGet(key)));
+    matches.push(...batch.filter((visit) => visit && (!businessId || visit.businessId === businessId)));
+  }
+  for (const visit of matches.slice(0, 40)) {
     // eslint-disable-next-line no-await-in-loop
     const withLogo = await visitWithLogo(visit, logoCache);
     visits.push({
@@ -6510,30 +6547,11 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     return;
   }
 
-  // Cost guard: real SMS costs money, so cap per number and per store per day.
-  // Shared store WiFi also means IP limits alone are not enough.
-  const phoneCap = Math.max(1, Number(process.env.QUEUE_OTP_PHONE_CAP) || 6);
-  const storeCap = Math.max(1, Number(process.env.QUEUE_OTP_STORE_CAP) || 300);
-  const day = queueToday();
-  const phoneHash = createHash("sha256").update(phone).digest("hex").slice(0, 20);
-  const phoneCountKey = `otpcount/${business.id}/${phoneHash}/${day}`;
-  const storeCountKey = `otpcount-store/${business.id}/${day}`;
-  const phoneCount = Number((await dbGet(phoneCountKey))?.count || 0);
-  const storeCount = Number((await dbGet(storeCountKey))?.count || 0);
-  if (phoneCount >= phoneCap) {
-    res.status(429).json({
-      error: "This number has reached today's code limit. Please ask the staff to add you.",
-    });
+  const capped = await otpDailyCap(business.id, phone);
+  if (capped) {
+    res.status(429).json({ error: capped });
     return;
   }
-  if (storeCount >= storeCap) {
-    res.status(429).json({
-      error: "Too many codes requested today. Please ask the staff to add you.",
-    });
-    return;
-  }
-  await dbSet(phoneCountKey, { count: phoneCount + 1, day });
-  await dbSet(storeCountKey, { count: storeCount + 1, day });
 
   const delivery = await deliverOtp(phone, code, business.name);
   if (!delivery.sent) {
@@ -7965,6 +7983,11 @@ app.post("/api/public/reward/otp", otpLimit, async (req, res) => {
   if (mode === "dev") {
     await dbSet(key, record);
     res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
+    return;
+  }
+  const capped = businessId ? await otpDailyCap(businessId, phone) : "";
+  if (capped) {
+    res.status(429).json({ error: capped });
     return;
   }
   const delivery = await deliverOtp(phone, code, business?.name || "Silveri", "reward");

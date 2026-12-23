@@ -14,7 +14,6 @@ import {
   ShoppingBag,
   ThumbsDown,
   ThumbsUp,
-  UtensilsCrossed,
   X,
 } from "lucide-react";
 import clsx from "clsx";
@@ -23,8 +22,7 @@ import { rememberStore, storePlace } from "../../lib/store";
 import { isFeatureDisabled } from "../../lib/entitlements";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
-import { BusinessLogo } from "./BusinessLogo";
-import { StoreIdentity } from "./StoreIdentity";
+import { BusinessHeader } from "./customer/BusinessHeader";
 import { ShareButton } from "./ShareButton";
 
 type Step = "loading" | "error" | "ready";
@@ -156,11 +154,15 @@ export function PublicMenuPage({ slug }: { slug: string }) {
     };
   }, [data]);
 
-  // A long menu is unusable on a phone without a filter. Search matches the
-  // item name and its description, and keeps each match under its own section.
+  // One category at a time keeps a long menu short. A search looks in every
+  // category and keeps each match under its own heading.
+  const activeCategory = menuStats.sections.some((section) => section.id === activeSection)
+    ? activeSection
+    : menuStats.sections[0]?.id || "";
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = menuStats.sections
+      .filter((section) => q || section.id === activeCategory)
       .map((section) => ({
         ...section,
         items: section.items.filter((item) => {
@@ -175,13 +177,13 @@ export function PublicMenuPage({ slug }: { slug: string }) {
       total: menuStats.total,
       shown: filtered.reduce((sum, section) => sum + section.items.length, 0),
     };
-  }, [menuStats, query, vegOnly]);
+  }, [menuStats, query, vegOnly, activeCategory]);
 
   const catalogue = useMemo(() => {
     const map = new Map<string, MenuItem>();
     for (const section of data?.sections ?? []) {
       for (const item of section.items ?? []) {
-        if (item.active !== false) map.set(item.id, item);
+        if (item.active !== false && !item.outOfStock) map.set(item.id, item);
       }
     }
     return map;
@@ -295,57 +297,50 @@ export function PublicMenuPage({ slug }: { slug: string }) {
   const showSearch = menuStats.total > 3 || Boolean(query);
   const showVegFilter = menuStats.hasVeg && menuStats.hasNonVeg;
   const filtering = Boolean(query.trim()) || vegOnly;
-  const activeCategory = menuSections.some((section) => section.id === activeSection)
-    ? activeSection
-    : menuSections[0]?.id || "";
-
   const resetFilters = () => {
     setQuery("");
     setVegOnly(false);
   };
 
-  const jumpToSection = (id: string) => {
-    setActiveSection(id);
-    const target = document.getElementById(`menu-section-${id}`);
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
   return (
     <ProductShell maxWidth="max-w-xl" label="Digital Menu">
       <div className="mx-auto w-full max-w-xl pb-28">
-        <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-ink-900/85 p-4 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl sm:p-6">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-[radial-gradient(ellipse_at_top,rgba(245,166,35,0.16),transparent_65%)]"
-          />
-          <div className="relative">
-            <div className="flex items-center gap-3">
-              <BusinessLogo
-                logo={data.restaurant.logo}
-                name={data.restaurant.name}
-                fallback={<UtensilsCrossed className="h-5 w-5" aria-hidden="true" />}
-                className="h-12 w-12 shrink-0 rounded-2xl border border-white/10 bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-[13px] font-bold text-ink-950 shadow-lg sm:h-14 sm:w-14"
-              />
-              <div className="min-w-0 flex-1">
-                <h1 className="truncate font-display text-[19px] font-semibold tracking-tight text-white sm:text-[21px]">
-                  {data.restaurant.name}
-                </h1>
-                <p className="mt-0.5 truncate text-[11.5px] text-silver-500">
-                  {data.restaurant.address || "Digital menu"}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void load()}
-                aria-label="Refresh menu"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.02] text-silver-400 transition-transform duration-150 hover:border-white/20 hover:text-amber-300 active:scale-90"
-              >
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
+        <BusinessHeader
+          store={data.restaurant}
+          outletPurpose="menu"
+          actions={
+            <button
+              type="button"
+              onClick={() => void load()}
+              aria-label="Refresh menu"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.02] text-silver-400 transition hover:border-white/20 hover:text-amber-300"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            </button>
+          }
+        />
 
-            <StoreIdentity store={data.restaurant} purpose="menu" label={data.restaurant.name} />
-
+        <div className="mt-3 rounded-3xl border border-white/10 bg-ink-900/85 p-4">
+          <div>
+            {menuStats.sections.length > 1 ? (
+              <label className="block text-[12px] font-semibold text-silver-300">
+                Category
+                <select
+                  value={activeCategory}
+                  onChange={(event) => {
+                    setActiveSection(event.target.value);
+                    setQuery("");
+                  }}
+                  className="mt-1.5 min-h-[46px] w-full rounded-2xl border border-white/10 bg-ink-950 px-3 text-[14px] font-semibold text-white focus:border-amber-500/45 focus:outline-none"
+                >
+                  {menuStats.sections.map((section) => (
+                    <option key={section.id} value={section.id}>
+                      {section.name} ({section.items.length})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <div className="mt-3 flex items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10.5px] text-silver-400">
                 <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 font-medium text-silver-300">
@@ -376,7 +371,7 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                     <input
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
-                      placeholder="Search dishes or ingredients"
+                      placeholder="Search all categories"
                       aria-label="Search this menu"
                       className="min-h-[44px] w-full bg-transparent text-[13px] text-white placeholder:text-silver-600 focus:outline-none"
                     />
@@ -443,48 +438,11 @@ export function PublicMenuPage({ slug }: { slug: string }) {
               onClick={resetFilters}
               className="mt-3 inline-flex min-h-[36px] items-center rounded-xl border border-white/10 bg-white/[0.03] px-3.5 text-[11.5px] font-semibold text-silver-300 transition hover:border-amber-500/30 hover:text-amber-300"
             >
-              Show the full menu
+              Clear search and filters
             </button>
           </div>
         ) : (
           <>
-            {menuSections.length > 1 ? (
-              <nav
-                aria-label="Menu categories"
-                className="sticky top-2 z-20 -mx-1 mt-3 overflow-x-auto rounded-2xl border border-white/10 bg-ink-950/90 p-1.5 shadow-[0_18px_50px_-25px_rgba(0,0,0,0.95)] backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              >
-                <div className="flex w-max min-w-full gap-1.5">
-                  {menuSections.map((section) => {
-                    const selected = section.id === activeCategory;
-                    return (
-                      <button
-                        key={section.id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => jumpToSection(section.id)}
-                        className={clsx(
-                          "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl px-3 text-[11.5px] font-semibold transition",
-                          selected
-                            ? "bg-amber-500 text-ink-950 shadow-amber"
-                            : "text-silver-300 hover:bg-white/[0.06] hover:text-white"
-                        )}
-                      >
-                        {section.name}
-                        <span
-                          className={clsx(
-                            "rounded-full px-1.5 py-0.5 text-[9.5px] font-bold",
-                            selected ? "bg-ink-950/15 text-ink-950" : "bg-white/[0.06] text-silver-500"
-                          )}
-                        >
-                          {section.items.length}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </nav>
-            ) : null}
-
             <div className="mt-5 space-y-6">
               {menuSections.map((section) => {
                 const items = section.items;
@@ -552,7 +510,22 @@ export function PublicMenuPage({ slug }: { slug: string }) {
                                 </p>
                               ) : null}
 
-                              {isDemo ? null : (
+                              {item.outOfStock ? (
+                                <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+                                  <span className="rounded-full border border-rose-400/30 bg-rose-400/10 px-2.5 py-1 text-[11px] font-semibold text-rose-200">
+                                    Out of stock
+                                  </span>
+                                  {isDemo ? null : (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      className="inline-flex min-h-[34px] cursor-not-allowed items-center gap-1.5 rounded-xl border border-white/10 px-3 text-[11px] font-bold text-silver-600"
+                                    >
+                                      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add
+                                    </button>
+                                  )}
+                                </div>
+                              ) : isDemo ? null : (
                                 <div className="mt-auto flex items-center justify-end pt-2">
                                   {inCart > 0 ? (
                                     <div className="inline-flex items-center overflow-hidden rounded-xl border border-amber-500/40 bg-ink-950/60">

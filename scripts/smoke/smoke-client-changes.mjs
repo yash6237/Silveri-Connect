@@ -287,6 +287,37 @@ const menuOnly = await makeStore("f", { modules: { review: false, menu: true, qu
 const menuBoard = (await call("/api/owner/insights", { token: menuOnly.owner })).json.cards;
 check("dashboard leaves out products that are not enabled", menuBoard.menu && !menuBoard.review && !menuBoard.queue && !menuBoard.rewards, menuBoard);
 
+/* -------------------------------- Customer pages ------------------------------ */
+const G = await makeStore("g");
+const H = await makeStore("h");
+const guestPhone = "9833300001";
+const otp = await post("/api/customer/otp/request", { phone: guestPhone, businessId: G.id });
+const wrongCode = otp.json.devCode === "111111" ? "222222" : "111111";
+check("wrong OTP does not sign in", (await post("/api/customer/otp/verify", { phone: guestPhone, code: wrongCode, businessId: G.id })).status === 401);
+const guestLogin = await post("/api/customer/otp/verify", { phone: guestPhone, code: otp.json.devCode, businessId: G.id });
+const guest = guestLogin.json.token;
+const myHistory = async (store) => (await call(`/api/customer/history?businessId=${store.id}`, { token: guest })).json.visits;
+check("sign-in alone makes no token", Boolean(guest) && (await myHistory(G)).length === 0 && (await queueUsers("", G)).total === 0);
+const tap = () => post(`/api/public/queue/${G.storeCode}/join`, { name: "Guest", phone: guestPhone }, guest);
+const taps = await Promise.all([tap(), tap(), tap()]);
+check("fast taps on the button give one token", new Set(taps.map((row) => row.json.entry.id)).size === 1 && (await queueUsers("", G)).total === 1, taps.map((row) => row.json));
+await post(`/api/owner/queue/${taps[0].json.entry.id}/no_show`, { reason: "Did not come" }, G.owner);
+check("customer history shows the guest did not come", (await myHistory(G))[0].status === "no_show");
+const secondToken = await tap();
+check("a new token can be made after not visited", secondToken.status === 201 && secondToken.json.entry.token === 2, secondToken.json);
+for (let index = 0; index < 42; index += 1) {
+  // eslint-disable-next-line no-await-in-loop
+  const made = await post(`/api/public/queue/${H.storeCode}/join`, { name: "Guest", phone: guestPhone }, guest);
+  // eslint-disable-next-line no-await-in-loop
+  await post(`/api/public/queue/${H.storeCode}/leave`, { entryId: made.json.entry.id });
+}
+const placeHistory = await myHistory(G);
+check("history of one business is not pushed out by another", placeHistory.length === 2 && placeHistory.every((row) => row.businessId === G.id), placeHistory.length);
+check("history needs a customer sign-in", (await call(`/api/customer/history?businessId=${G.id}`)).status === 401);
+await call("/api/owner/profile", { method: "PATCH", token: G.owner, body: { cuisine: "North Indian", hours: "9am – 9pm" } });
+const header = (await call(`/api/public/menu/${G.storeCode}`)).json.restaurant;
+check("cuisine and timing reach the customer pages", header.cuisine === "North Indian" && header.hours === "9am – 9pm", header);
+
 /* @@NEXT@@ */
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

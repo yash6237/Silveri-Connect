@@ -30,14 +30,13 @@ import { isFeatureDisabled } from "../../lib/entitlements";
 import { rememberStore, storePlace } from "../../lib/store";
 import { localBusinessJsonLd, usePageMeta } from "../../lib/meta";
 import { ProductShell } from "./ProductShell";
-import { BusinessLogo } from "./BusinessLogo";
-import { StoreIdentity } from "./StoreIdentity";
+import { BusinessHeader } from "./customer/BusinessHeader";
 import { RatingBadge } from "./RatingBadge";
 import { RatingBreakdown } from "./RatingBreakdown";
 import { ShareButton } from "./ShareButton";
 
 type Step = "loading" | "error" | "flow";
-type CopyState = "idle" | "copied";
+type CopyState = "idle" | "copied" | "failed";
 
 function ThankYou({
   business,
@@ -128,6 +127,7 @@ export function PublicReviewPage({
   const [rating, setRating] = useState<RatingValue | 0>(0);
   const [selected, setSelected] = useState(-1);
   const [copyState, setCopyState] = useState<CopyState>("idle");
+  const [opening, setOpening] = useState(false);
   const [toast, setToast] = useState("");
   const [sending, setSending] = useState(false);
   const [thankYou, setThankYou] = useState(false);
@@ -332,6 +332,16 @@ export function PublicReviewPage({
       review: drafts[index] ?? "",
       category,
     });
+    // Public ratings: the tap itself copies the review. Private notes (1-2★)
+    // are sent from here, so there is nothing to paste.
+    if (rating >= 3) void copyReview(drafts[index] ?? "");
+  };
+
+  const copyReview = async (text: string) => {
+    const ok = await copyText(text);
+    setCopyState(ok ? "copied" : "failed");
+    if (ok) setToast("Copied");
+    return ok;
   };
 
   const submitLowRating = async () => {
@@ -359,9 +369,11 @@ export function PublicReviewPage({
 
   const postReview = async () => {
     if (!selectedText || !rating) return;
-    const copied = await copyText(selectedText);
-    setCopyState(copied ? "copied" : "idle");
-    setToast(copied ? "Review copied – just paste it" : "Copy failed — select the text manually");
+    const manual = copyState === "failed";
+    const copied = await copyReview(selectedText);
+    // Copy is blocked in some browsers: show the text to copy by hand first,
+    // then the next tap opens Google.
+    if (!copied && !manual) return;
     markSubmitted(data?.restaurant.id || "");
     void recordEvent({
       slug,
@@ -374,7 +386,8 @@ export function PublicReviewPage({
       clicked: true,
       category,
     });
-    if (copied && googleUrl) {
+    if (googleUrl) {
+      setOpening(true);
       window.setTimeout(() => {
         window.location.href = googleUrl;
       }, 1100);
@@ -433,41 +446,28 @@ export function PublicReviewPage({
     <ProductShell maxWidth="max-w-md" label="Reviews">
       <div className="mx-auto w-full max-w-md">
         {/* Business header */}
-        <div className="flex items-center gap-3">
-          <BusinessLogo
-            logo={data.restaurant.logo}
-            name={business}
-            className="h-11 w-11 shrink-0 rounded-full bg-[radial-gradient(circle_at_32%_28%,#ffffff_0%,#f0ebe2_35%,#c1b8a8_70%,#75695a_100%)] text-[11px] font-bold text-ink-950 shadow-[inset_-3px_-4px_8px_rgba(0,0,0,0.35)]"
-          />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <p className="truncate text-[15px] font-semibold text-white">{business}</p>
-              {preview ? null : <RatingBadge rating={data.restaurant.rating} />}
-            </div>
-            <p className="truncate text-[11.5px] text-silver-500">
-              {preview?.name
-                ? "Preview · nothing is saved"
-                : data.restaurant.address || "Share your experience"}
-            </p>
-          </div>
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-1 text-[10px] font-semibold text-emerald-300">
-            <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Verified
-          </span>
-          <button
-            type="button"
-            onClick={() => void load()}
-            aria-label="Refresh"
-            className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-silver-400 transition-transform duration-150 hover:text-amber-300 active:scale-90"
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <StoreIdentity
+        <BusinessHeader
           store={data.restaurant}
-          purpose="review"
-          label={data.restaurant.name}
-          showChange={false}
+          name={business}
+          note={preview?.name ? "Preview · nothing is saved" : ""}
+          badge={
+            <>
+              {preview ? null : <RatingBadge rating={data.restaurant.rating} />}
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Verified
+              </span>
+            </>
+          }
+          actions={
+            <button
+              type="button"
+              onClick={() => void load()}
+              aria-label="Refresh"
+              className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-silver-400 transition hover:text-amber-300"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            </button>
+          }
         />
 
         {/* Topic filter — the guest can ask for drafts about one thing only.
@@ -708,15 +708,11 @@ export function PublicReviewPage({
                   <button
                     type="button"
                     onClick={() => void postReview()}
-                    disabled={!selectedText}
+                    disabled={!selectedText || opening}
                     className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[12.5px] font-bold text-ink-950 shadow-amber transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    {copyState === "copied" ? (
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                    )}
-                    {copyState === "copied" ? "Copied — opening Google…" : "Post Your Review"}
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    {opening ? "Opening Google…" : "Post review"}
                   </button>
                 )}
 
@@ -733,7 +729,7 @@ export function PublicReviewPage({
                       ) : (
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      {copyState === "copied" ? "Copied — opening Google…" : "Post on Google anyway"}
+                      {opening ? "Opening Google…" : "Post on Google anyway"}
                     </button>
                     <p className="text-center text-[10px] leading-relaxed text-silver-600">
                       Private note and a public Google review are both your choice. Your rating is
@@ -744,14 +740,7 @@ export function PublicReviewPage({
                   <>
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (!selectedText) return;
-                        const ok = await copyText(selectedText);
-                        if (ok) {
-                          setCopyState("copied");
-                          setToast("Review copied – just paste it");
-                        }
-                      }}
+                      onClick={() => void copyReview(selectedText)}
                       disabled={!selectedText}
                       className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-white/[0.04] px-3 text-[11.5px] font-semibold text-silver-200 transition hover:border-white/20 hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-40"
                     >
@@ -766,11 +755,25 @@ export function PublicReviewPage({
                       )}
                     </button>
                     <p className="text-center text-[10px] leading-relaxed text-silver-600">
-                      We copy your review and open Google — just paste and post.
+                      Your review is copied. On Google, paste it and post.
                     </p>
                   </>
                 )}
               </div>
+
+              {copyState === "failed" && selectedText ? (
+                <label className="mt-2.5 block text-[12px] font-semibold text-amber-200">
+                  Copy did not work. Press and hold to copy this text, then tap{" "}
+                  {lowRating ? "Post on Google anyway" : "Post review"}.
+                  <textarea
+                    readOnly
+                    rows={3}
+                    value={selectedText}
+                    onFocus={(event) => event.target.select()}
+                    className="mt-1.5 w-full resize-none rounded-xl border border-amber-500/30 bg-ink-950/70 px-3 py-2.5 text-[13px] font-normal leading-relaxed text-white focus:outline-none"
+                  />
+                </label>
+              ) : null}
 
               {actionError ? (
                 <p role="alert" className="mt-2 rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">

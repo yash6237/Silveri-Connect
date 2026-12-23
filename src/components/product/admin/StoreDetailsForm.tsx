@@ -20,6 +20,7 @@ export function StoreDetailsForm({
     area: restaurant.area || "",
     phone: restaurant.phone || "",
     hours: restaurant.hours || "",
+    cuisine: restaurant.cuisine || "",
     avgServiceMin: String(restaurant.avgServiceMin ?? ""),
     lat: restaurant.geo?.lat != null ? String(restaurant.geo.lat) : "",
     lng: restaurant.geo?.lng != null ? String(restaurant.geo.lng) : "",
@@ -43,6 +44,7 @@ export function StoreDetailsForm({
         area: form.area.trim(),
         phone: form.phone.trim(),
         hours: form.hours.trim(),
+        cuisine: form.cuisine.trim(),
         avgServiceMin: Math.max(0, Math.min(120, Number(form.avgServiceMin) || 0)),
         geo: {
           lat: numbers[0] != null && Number.isFinite(numbers[0]) ? numbers[0] : null,
@@ -100,6 +102,7 @@ export function StoreDetailsForm({
         {field("area", "Area", "Koramangala")}
         {field("phone", "Phone", "98765 43210", "tel")}
         {field("hours", "Hours", "7am – 11pm")}
+        {(restaurant.type || "restaurant") === "restaurant" ? field("cuisine", "Cuisine", "North Indian, Chinese") : null}
         {field("lat", "Latitude", "12.9352", "number")}
         {field("lng", "Longitude", "77.6245", "number")}
       </div>
