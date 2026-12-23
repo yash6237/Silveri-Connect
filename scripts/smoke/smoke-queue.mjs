@@ -53,6 +53,7 @@ const created = await call("/api/admin/restaurants", {
     city: "Pune",
     area: "Baner",
     address: "Baner, Pune",
+    avgServiceMin: 5,
     // Store contact number stays public; the guest's own number must never be.
     phone: "9123456780",
     type: "salon",
@@ -70,6 +71,16 @@ const otp = await call(`/api/public/queue/${encodeURIComponent(store.slug)}/otp`
   body: { phone: PHONE },
 });
 check("demo OTP issued", Boolean(otp.json?.devCode), JSON.stringify(otp.json));
+
+const missingGuestName = await call(`/api/public/queue/${encodeURIComponent(store.slug)}/join`, {
+  method: "POST",
+  body: { phone: PHONE, code: otp.json?.devCode },
+});
+check(
+  "guest join without a name gets a specific name error",
+  missingGuestName.status === 400 && /name/i.test(missingGuestName.json?.error || ""),
+  JSON.stringify(missingGuestName.json)
+);
 
 const joined = await call(`/api/public/queue/${encodeURIComponent(store.slug)}/join`, {
   method: "POST",
@@ -107,6 +118,11 @@ check(
   "own token hides server-only fields",
   !JSON.stringify(mine.json?.entry).includes("joinedAtMs") &&
     !JSON.stringify(mine.json?.entry).includes('"day"')
+);
+check(
+  "booked token gets an ETA from avg service time",
+  mine.json?.entry?.status === "booked" && mine.json?.estimateMin === 0,
+  JSON.stringify({ status: mine.json?.entry?.status, estimateMin: mine.json?.estimateMin })
 );
 
 // Owner view keeps the phone so staff can call the right person.

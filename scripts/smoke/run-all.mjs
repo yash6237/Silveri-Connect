@@ -121,6 +121,7 @@ try {
   results.push(run("smoke-search.mjs"));
   results.push(run("smoke-queue.mjs"));
   results.push(run("smoke-queue-lifecycle.mjs"));
+  results.push(run("smoke-queue-off.mjs"));
   results.push(run("smoke-rewards.mjs"));
   results.push(run("smoke-user-pages.mjs"));
   results.push(run("smoke-entitlements.mjs"));

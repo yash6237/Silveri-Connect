@@ -20,6 +20,7 @@ import {
   CUSTOMER_TOKEN_KEY,
   customerLink,
   getCustomerId,
+  getCustomerSession,
   getQueueStatus,
   joinQueue,
   leaveQueue,
@@ -134,6 +135,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
   const [otpChannel, setOtpChannel] = useState("");
   const [sendingOtp, setSendingOtp] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
   const [joining, setJoining] = useState(false);
   const [entryId, setEntryId] = useState(() => readEntryId(slug));
@@ -157,7 +159,13 @@ export function PublicQueuePage({ slug }: { slug: string }) {
         setScreen(data.entry ? "live" : "join");
         return data;
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Queue is unavailable.");
+        const message = err instanceof Error ? err.message : "Queue is unavailable.";
+        if (quiet) {
+          // A dropped 3-second poll must not wipe a live token screen.
+          setError(message);
+          return null;
+        }
+        setError(message);
         setScreen("error");
         return null;
       }
@@ -165,10 +173,32 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     [slug]
   );
 
+  // A saved customer session can expire after 30 days. Validate it once so the
+  // form does not skip verification and then fail on join with a confusing error.
+  useEffect(() => {
+    if (!customerToken) return;
+    let alive = true;
+    void getCustomerSession(customerToken)
+      .catch(() => {
+        if (!alive) return;
+        try {
+          localStorage.removeItem(CUSTOMER_TOKEN_KEY);
+          localStorage.removeItem(CUSTOMER_PHONE_KEY);
+        } catch {
+          /* ignore */
+        }
+        setCustomerToken("");
+        setPhone("");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [customerToken]);
+
   useEffect(() => {
     let alive = true;
     (async () => {
-      const data = await load(entryId, true);
+      const data = await load(entryId);
       if (!alive) return;
       if (!data) return;
       if (!data.entry && data.open) setScreen("join");
@@ -198,15 +228,17 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     const entry = snapshot?.entry;
     if (!entry || notified) return;
     const ahead = snapshot?.ahead ?? 99;
-    if ((entry.status === "waiting" || entry.status === "booked") && ahead <= 1) {
+    if (isCurrentStatus(entry.status) || ((entry.status === "waiting" || entry.status === "booked") && ahead <= 1)) {
       setNotified(true);
       try {
         if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-          new Notification("Your turn is close", {
+          new Notification(isCurrentStatus(entry.status) ? "It's your turn" : "Your turn is close", {
             body:
-              ahead <= 0
+              isCurrentStatus(entry.status)
                 ? "Please go to the counter now."
-                : "You are next. Please stay near the counter.",
+                : ahead <= 0
+                  ? "Please go to the counter now."
+                  : "You are next. Please stay near the counter.",
           });
         }
       } catch {
@@ -266,9 +298,14 @@ export function PublicQueuePage({ slug }: { slug: string }) {
 
   const join = async (event: React.FormEvent) => {
     event.preventDefault();
+    const cleanName = name.trim();
+    if (!cleanName) {
+      setError("Enter your name to join the queue.");
+      return;
+    }
     const clean = cleanPhone();
     if (clean.length < 10) {
-      setError("Please enter the mobile number you signed in with.");
+      setError("Please enter a valid 10-digit mobile number.");
       return;
     }
     // A signed-in customer has already verified this number, so the queue does
@@ -287,7 +324,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     setError("");
     try {
       const result = await joinQueue(slug, {
-        name: name.trim(),
+        name: cleanName,
         phone: clean,
         code: needsOtp ? code.replace(/[^\d]/g, "") : "",
         customerId: slug === "silveri-demo" ? "" : getCustomerId(),
@@ -313,7 +350,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
       } catch {
         /* ignore */
       }
-      await load(result.entry.id, true);
+      await load(result.entry.id);
       setScreen("live");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not join the queue.");
@@ -330,7 +367,16 @@ export function PublicQueuePage({ slug }: { slug: string }) {
     setOtpSent(false);
     setCode("");
     setDevCode("");
-    void load("", true);
+    void load("", false);
+  };
+
+  const refreshLive = async () => {
+    setRefreshing(true);
+    try {
+      await load(entryId, true);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const leave = async () => {
@@ -565,13 +611,15 @@ export function PublicQueuePage({ slug }: { slug: string }) {
 
                 <label className="block">
                   <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                    Name <span className="text-silver-600">(optional)</span>
+                    Name
                   </span>
                   <input
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                     placeholder="Your name"
+                    required
                     maxLength={60}
+                    autoComplete="name"
                     className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
                   />
                 </label>
@@ -642,13 +690,30 @@ export function PublicQueuePage({ slug }: { slug: string }) {
           <p className="text-[13px] font-semibold text-white">
             {snapshot.open ? "Join the queue to get your token." : "The queue is paused right now."}
           </p>
-          <button
-            type="button"
-            onClick={() => setScreen("join")}
-            className="mt-3 inline-flex min-h-[40px] items-center rounded-lg bg-amber-500 px-4 text-[12px] font-bold text-ink-950"
-          >
-            Join queue
-          </button>
+          {!snapshot.open ? (
+            <p className="mt-1 text-[11.5px] text-silver-500">
+              Please check back soon or ask the staff at the counter.
+            </p>
+          ) : null}
+          {snapshot.open ? (
+            <button
+              type="button"
+              onClick={() => setScreen("join")}
+              className="mt-3 inline-flex min-h-[40px] items-center rounded-lg bg-amber-500 px-4 text-[12px] font-bold text-ink-950"
+            >
+              Join queue
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void refreshLive()}
+              disabled={refreshing}
+              className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-4 text-[12px] font-semibold text-silver-200 transition hover:bg-white/[0.07] disabled:opacity-50"
+            >
+              <RefreshCw className={clsx("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" />
+              Check again
+            </button>
+          )}
         </div>
       </ProductShell>
     );
@@ -674,15 +739,28 @@ export function PublicQueuePage({ slug }: { slug: string }) {
           </div>
           <button
             type="button"
-            onClick={() => void load(entryId, true)}
-            aria-label="Refresh"
-            className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-silver-400 transition hover:text-amber-300"
+            onClick={() => void refreshLive()}
+            disabled={refreshing}
+            aria-label="Refresh queue status"
+            className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-silver-400 transition hover:text-amber-300 disabled:opacity-50"
           >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            <RefreshCw className={clsx("h-4 w-4", refreshing && "animate-spin")} aria-hidden="true" />
           </button>
         </div>
 
         <StoreIdentity store={business} purpose="queue" label={business.name} />
+
+        {!snapshot.open ? (
+          <p className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-200">
+            The queue is paused right now. You can still leave the queue with your token.
+          </p>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="mt-3 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-[11.5px] text-red-300">
+            {error}
+          </p>
+        ) : null}
 
         <div className="mt-4 rounded-3xl border border-white/10 bg-ink-900/80 p-5 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.95)] backdrop-blur-xl">
           {done ? (
@@ -736,9 +814,15 @@ export function PublicQueuePage({ slug }: { slug: string }) {
 
               {snapshot.estimateMin != null ? (
                 <p className="mt-2 text-center text-[10.5px] text-silver-500">
-                  Roughly <strong className="text-silver-300">{snapshot.estimateMin} min</strong> before
-                  your turn
-                  {snapshot.avgServiceMin ? ` · about ${snapshot.avgServiceMin} min per guest` : ""}.
+                  {snapshot.estimateMin <= 0 ? (
+                    <>You&apos;re next in line.</>
+                  ) : (
+                    <>
+                      Roughly <strong className="text-silver-300">{snapshot.estimateMin} min</strong>{" "}
+                      before your turn
+                      {snapshot.avgServiceMin ? ` · about ${snapshot.avgServiceMin} min per guest` : ""}.
+                    </>
+                  )}
                 </p>
               ) : null}
 
@@ -773,7 +857,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
           )}
         </div>
 
-        {(entry.status === "booked" || entry.status === "waiting") && snapshot.open ? (
+        {(entry.status === "booked" || entry.status === "waiting") ? (
           <button
             type="button"
             onClick={() => void leave()}

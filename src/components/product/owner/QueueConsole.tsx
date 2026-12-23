@@ -166,13 +166,18 @@ export function QueueConsole({ credential }: { credential: string }) {
     action: QueueAction,
     label: string,
     Icon: typeof Check,
-    needsReason = false
+    needsReason = false,
+    before?: () => void
   ) => (
     <button
       key={action}
       type="button"
       disabled={Boolean(acting)}
       onClick={() => {
+        if (before) {
+          before();
+          return;
+        }
         if (needsReason) {
           setReason("");
           setReasonPrompt({
@@ -194,6 +199,20 @@ export function QueueConsole({ credential }: { credential: string }) {
       {label}
     </button>
   );
+
+  const callEntry = async (entry: QueueEntry) => {
+    const current = data.current;
+    if (current && current.id !== entry.id) {
+      const ok = await confirm({
+        title: `Call token ${entry.token}?`,
+        message: `Token ${current.token} is at the counter right now. Calling this token sends token ${current.token} back to waiting.`,
+        confirmLabel: "Call this token",
+        danger: false,
+      });
+      if (!ok) return;
+    }
+    await applyAction(entry.id, "recall");
+  };
 
   const confirmReason = () => {
     if (!reasonPrompt || !reason.trim()) {
@@ -342,7 +361,6 @@ export function QueueConsole({ credential }: { credential: string }) {
         </button>
       </form>
 
-      <p className="mt-3 text-[11px] text-silver-500">Example: Rahul Sharma • 9876543210 • waiting (position 2).</p>
       <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr]">
         <section className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4 text-center">
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-300/90">
@@ -396,6 +414,11 @@ export function QueueConsole({ credential }: { credential: string }) {
           {data.current?.partySize && data.current.partySize > 1 ? (
             <p className="mt-2 text-[10px] text-silver-500">Party of {data.current.partySize}</p>
           ) : null}
+          {data.current && data.waiting.length > 0 ? (
+            <p className="mt-2 text-[10px] leading-relaxed text-silver-500">
+              Mark this token visited or no-show before calling the next one.
+            </p>
+          ) : null}
         </section>
 
         <section className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
@@ -405,23 +428,26 @@ export function QueueConsole({ credential }: { credential: string }) {
           </p>
           {waiting.length === 0 ? (
             <p className="mt-2 text-[11.5px] text-silver-500">
-              {query ? "No waiting guest matches that search." : "No one is waiting right now. Example: Rahul Sharma • 9876543210."}
+              {query ? "No waiting guest matches that search." : "No one is waiting right now."}
             </p>
           ) : (
             <ul className="mt-2 max-h-[260px] space-y-1.5 overflow-y-auto pr-0.5">
-              {waiting.map((entry) => (
+              {waiting.map((entry, index) => (
                 <li
                   key={entry.id}
                   className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-ink-950/40 px-2.5 py-1.5"
                 >
                   <span className="min-w-0 flex-1 truncate text-[11.5px] text-silver-300">
+                    <span className="mr-1 inline-block rounded bg-amber-500/15 px-1 text-[9.5px] font-bold text-amber-300">
+                      {index + 1}
+                    </span>
                     <strong className="text-white">{entry.token}</strong> · {entry.name || "Guest"}
                     {entry.phone ? ` · ${entry.phone}` : ""}
                     {entry.partySize && entry.partySize > 1 ? ` · party of ${entry.partySize}` : ""}
                     {entry.source === "customer-login" ? "" : " · walk-in"}
                   </span>
                   <span className="shrink-0 text-[9.5px] text-silver-500">{time(entry.joinedAt)}</span>
-                  {actionButton(entry, "recall", "Call", Undo2)}
+                  {actionButton(entry, "recall", "Call", Undo2, false, () => void callEntry(entry))}
                   {actionButton(entry, "cancel", "Cancel", X, true)}
                 </li>
               ))}

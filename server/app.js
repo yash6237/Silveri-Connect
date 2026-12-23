@@ -5836,7 +5836,7 @@ function queueSnapshot(business, entries, entryId) {
     entry: ownQueueEntry(mine),
     ahead,
     avgServiceMin: avg,
-    estimateMin: avg > 0 && mine?.status === "waiting" ? ahead * avg : null,
+    estimateMin: avg > 0 && queueIsWaiting(mine) ? ahead * avg : null,
     previous: previous.map(publicQueueEntry),
   };
 }
@@ -5994,12 +5994,16 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
 });
 
 const queueJoinSchema = z.object({
-  name: z.string().trim().min(1, "Enter your name to join.").max(60),
+  name: z
+    .string({ required_error: "Enter your name to join." })
+    .trim()
+    .min(1, "Enter your name to join.")
+    .max(60, "Name must be 60 characters or fewer."),
   phone: z
-    .string()
+    .string({ required_error: "Please enter a valid mobile number." })
     .trim()
     .min(10, "Please enter a valid mobile number.")
-    .max(18)
+    .max(18, "Please enter a valid mobile number.")
     .regex(/^[0-9+\-\s()]+$/, "Please enter a valid mobile number."),
   code: z.string().trim().max(10).optional().default(""),
   customerId: z.string().trim().max(60).optional().default(""),
@@ -6010,7 +6014,10 @@ const queueJoinSchema = z.object({
 app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
   const parsed = queueJoinSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
-    res.status(400).json({ error: "Please enter a valid mobile number." });
+    // Surface the specific field message instead of blaming the phone number.
+    res.status(400).json({
+      error: parsed.error.issues[0]?.message || "Please check your details and try again.",
+    });
     return;
   }
   if (req.params.slug === DEMO_SLUG) {
