@@ -1503,6 +1503,17 @@ export async function createTestCustomerSession(
   });
 }
 
+/** Admin-only: repair a built-in preview account whose owner login was overwritten. */
+export async function restorePreviewOwner(
+  token: string,
+  comboId: string
+): Promise<{ ok: boolean; businessId: string; email: string }> {
+  return api(`/admin/test-logins/${encodeURIComponent(comboId)}/restore-owner`, {
+    method: "POST",
+    headers: adminHeaders(token),
+  });
+}
+
 export const CUSTOMER_TOKEN_KEY = "silveri_customer_token";
 /** Kept on this device only so a signed-in guest need not retype their number. */
 export const CUSTOMER_PHONE_KEY = "silveri_customer_phone";

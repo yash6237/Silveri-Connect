@@ -13,6 +13,7 @@ import {
   type Restaurant,
 } from "../../../lib/app-api";
 import { CLIENT_COMBOS } from "../../../lib/entitlements";
+import { useConfirm } from "../../ui/ConfirmDialog";
 
 /** Admin-only 4-digit code tooling. The plaintext value is shown exactly once,
  *  immediately after create/rotate; the server never returns it again. */
@@ -23,6 +24,7 @@ export function AccessCodesPanel({
   token: string;
   businesses: Restaurant[];
 }) {
+  const { confirm } = useConfirm();
   const [businessId, setBusinessId] = useState("");
   const [scope, setScope] = useState<AccessCodeScope>("review");
   const [label, setLabel] = useState("");
@@ -320,13 +322,22 @@ export function AccessCodesPanel({
           Test sign-in credentials
         </h2>
         <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-silver-500">
-          Admin-only tooling. Generates a fresh random email and password for the selected business,
-          for testing only. Values are shown once and never appear on public or client pages.
+          Admin-only tooling. Replaces the selected business&apos;s owner email and password with a
+          fresh random test login. The old owner login stops working immediately, so copy the new
+          values now. Built-in preview accounts are protected and cannot be regenerated here.
         </p>
         <button
           type="button"
           disabled={seedBusy || !businessId}
           onClick={async () => {
+            const target = businesses.find((item) => item.id === businessId);
+            const ok = await confirm({
+              title: "Replace owner login with test credentials?",
+              message: `This replaces the owner email and password for ${target?.name || "the selected business"}. The old owner login stops working immediately. Built-in preview accounts cannot be changed.`,
+              confirmLabel: "Generate new login",
+              danger: true,
+            });
+            if (!ok) return;
             setSeedBusy(true);
             setSeedError("");
             setSeedResult(null);

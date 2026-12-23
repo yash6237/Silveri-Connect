@@ -2805,6 +2805,19 @@ app.post("/api/admin/seed-credentials", rateLimit, requireAdmin, async (req, res
     res.status(404).json({ error: "Business not found." });
     return;
   }
+  // Built-in preview businesses power the fixed accounts in the Test logins
+  // panel on /login. Regenerating their owner login would break the preview
+  // combo, so they are protected from this tool.
+  const previewCombo = TEST_LOGINS.find(
+    (combo) => combo.storeCode === business.storeCode || combo.email === business.owner?.email
+  );
+  if (previewCombo) {
+    res.status(409).json({
+      error:
+        "This is a built-in preview account. Its fixed test login is managed from the Test logins panel on /login and cannot be regenerated.",
+    });
+    return;
+  }
   try {
     let email = "";
     for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -2866,6 +2879,53 @@ app.get("/api/admin/test-logins", requireAdmin, async (_req, res) => {
     });
   }
   res.json({ accounts, customerPhone: TEST_CUSTOMER_PHONE });
+});
+
+/** Repair an overwritten built-in preview login (admin-only). Resets the
+ *  business whose store code matches the preview combo back to the fixed
+ *  combo email + TEST_OWNER_PASSWORD so the Test logins panel works again. */
+app.post("/api/admin/test-logins/:id/restore-owner", requireAdmin, async (req, res) => {
+  try {
+    const combo = testLoginById(req.params.id);
+    if (!combo) {
+      res.status(404).json({ error: "Preview account not found." });
+      return;
+    }
+    const all = await listBusinesses();
+    const business =
+      all.find((doc) => doc.storeCode === combo.storeCode) ||
+      all.find((doc) => doc.owner?.email === combo.email);
+    if (!business) {
+      res.status(404).json({ error: "This preview business is not seeded." });
+      return;
+    }
+    const previous = business.owner?.email || "";
+    await saveBusiness({
+      ...business,
+      owner: { ...business.owner, email: combo.email, passHash: hashPassword(TEST_OWNER_PASSWORD) },
+    });
+    if (previous && previous !== combo.email) {
+      await dbDel(`owneremail/${previous}`);
+      const oldStores = await dbGet(`ownerstores/${previous}`);
+      if (Array.isArray(oldStores)) {
+        const left = oldStores.filter((id) => id !== business.id);
+        if (left.length) await dbSet(`ownerstores/${previous}`, left);
+        else await dbDel(`ownerstores/${previous}`);
+      }
+    }
+    await dbSet(`owneremail/${combo.email}`, business.id);
+    await addOwnerStore(combo.email, business.id);
+    await logActivity({
+      type: "preview_owner_restored",
+      businessId: business.id,
+      actorId: "admin",
+      actorRole: "admin",
+      message: `Preview login restored: ${business.name}`,
+    });
+    res.json({ ok: true, businessId: business.id, email: combo.email });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message || "Could not restore preview login." });
+  }
 });
 
 app.post("/api/admin/test-logins/customer-session", requireAdmin, rateLimit, async (req, res) => {

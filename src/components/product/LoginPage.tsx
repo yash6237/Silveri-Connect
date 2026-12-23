@@ -8,6 +8,7 @@ import {
   KeyRound,
   LogIn,
   Mail,
+  RotateCcw,
   ShieldCheck,
 } from "lucide-react";
 import {
@@ -18,6 +19,7 @@ import {
   lookupLoginRole,
   pinLogin,
   requestRenewal,
+  restorePreviewOwner,
   unifiedLogin,
   type AdminTestLogin,
   type RolePreview,
@@ -96,6 +98,26 @@ export function LoginPage() {
       window.location.assign(`/owner/${encodeURIComponent(data.token)}`);
     } catch (err) {
       setTestError(err instanceof Error ? err.message : "Could not open the client console.");
+      setTestBusy("");
+    }
+  };
+
+  const restoreTestLogin = async (row: AdminTestLogin) => {
+    const adminToken = readAdminToken();
+    if (!adminToken) {
+      setTestError("Admin session ended. Sign in again to restore preview logins.");
+      return;
+    }
+    setTestBusy(`restore:${row.id}`);
+    setTestError("");
+    try {
+      await restorePreviewOwner(adminToken, row.id);
+      const data = await getAdminTestLogins(adminToken);
+      setTestLogins(data.accounts);
+      setTestCustomerPhone(data.customerPhone || "");
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : "Could not restore the preview login.");
+    } finally {
       setTestBusy("");
     }
   };
@@ -522,9 +544,26 @@ export function LoginPage() {
                   </div>
                 </div>
                 {!row.seeded ? (
-                  <p className="mt-2 text-[10.5px] text-amber-200/80">
-                    This test account is not seeded on this server yet.
-                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <p className="text-[10.5px] text-amber-200/80">
+                      {row.businessId
+                        ? "This test account is missing an active preview PIN for its plan."
+                        : "This test login was changed or is not seeded on this server."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void restoreTestLogin(row)}
+                      disabled={Boolean(testBusy)}
+                      className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-amber-400/35 bg-amber-400/10 px-2.5 text-[10.5px] font-semibold text-amber-200 transition hover:border-amber-400/60 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {testBusy === `restore:${row.id}` ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      Restore preview login
+                    </button>
+                  </div>
                 ) : null}
               </li>
             ))}
