@@ -40,7 +40,10 @@ check("owner Waiting Queue renders the console directly", owner.includes("<Queue
 check("owner activity log tabs are merged into History", !owner.includes('menu-activity') && !owner.includes('queue-activity'));
 
 check("admin Reviews → Categories", admin.includes('id: "reviews-categories"') && admin.includes('section={view === "reviews-categories"'));
-check("admin Plans → Editable plan", admin.includes('id: "plans-editable"') && admin.includes('<LiveSubscriptions'));
+check(
+  "admin Plans → Plans, Activity log, Notifications",
+  admin.includes('id: "plans-activity"') && admin.includes('id: "plans-notifications"') && admin.includes("<PlansPanel") && admin.includes("<LiveSubscriptions")
+);
 check("admin Digital Menu → Activity log", admin.includes('id: "business-menu-activity"') && admin.includes('module="menu"'));
 check("admin Waiting Queue → Activity log", admin.includes('id: "business-queue-activity"') && admin.includes('module="queue"'));
 

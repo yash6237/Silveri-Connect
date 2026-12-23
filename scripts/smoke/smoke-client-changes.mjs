@@ -138,6 +138,77 @@ await post(`/api/admin/approvals/${wait1.json.approvalId}/approve`, {}, admin);
 const applied = (await call(`/api/admin/pins?businessId=${A.id}`, { token: admin })).json.pins.find((row) => row.id === pin2.entry.id);
 check("extend applies after approval", applied.expiresAt === pin2.entry.expiresAt + 30 * 86400000);
 
+/* ------------------------------ Plans and prices ------------------------------ */
+const catalogue = async () => (await call("/api/admin/plans", { token: admin })).json.plans;
+const savePlans = (plans) => call("/api/admin/plans", { method: "PUT", token: admin, body: { plans } });
+const website = async () => {
+  const res = await fetch(`${BASE}/api/public/plans`);
+  return { cache: res.headers.get("cache-control"), plans: (await res.json()).plans };
+};
+const original = await catalogue();
+const review = original.find((plan) => plan.id === "starter-review");
+check("old monthly prices are kept", review.prices.monthly === 799 && review.prices.yearly === null, review);
+check("four single products ship without a price", original.filter((plan) => plan.tier === "single" && !plan.price).length === 4);
+const C = await makeStore("c", { plan: "starter-review", duration: "monthly" });
+check("subscription stores price and duration", C.subscription.amount === 799 && C.subscription.duration === "monthly" && C.subscription.listPrice === 799, C.subscription);
+check(
+  "a duration without a price cannot be sold",
+  (await post("/api/admin/restaurants", { name: "No Price", googleUrl: "https://maps.example.com/x", plan: "starter-review", duration: "yearly" }, admin)).status === 400
+);
+const edited = original.map((plan) =>
+  plan.id === "starter-review" ? { ...plan, points: ["First", "Second"], prices: { ...plan.prices, monthly: 849, yearly: 8000 } } : plan
+);
+const savedPlans = await savePlans(edited);
+const live = await website();
+const shown = live.plans.find((plan) => plan.id === "starter-review");
+check("saved price and points reach the website at once", savedPlans.status === 200 && shown.prices.yearly === 8000 && shown.price === 849 && shown.points[1] === "Second" && live.cache === "no-store", [savedPlans.json?.error, shown]);
+const planLog = (await call("/api/admin/activity?module=plan&pageSize=10", { token: admin })).json.activity;
+const priceChange = planLog.flatMap((row) => row.changes || row.meta?.changes || []).find((row) => /yearly price/.test(row.field));
+check("plan log shows the price before and after", priceChange?.before === "Not offered" && priceChange.after === "₹8000", planLog[0]);
+const patchC = (body) => call(`/api/admin/restaurants/${C.id}`, { method: "PATCH", token: admin, body });
+const again = (await patchC({ plan: "starter-review", duration: "monthly", startDate: C.subscription.startDate, amount: 799 })).json.restaurant.subscription;
+check("a running subscription keeps its old price", again.amount === 799 && again.listPrice === 799 && again.duration === "monthly", again);
+const yearly = (await patchC({ plan: "starter-review", duration: "yearly", startDate: "2027-01-01" })).json.restaurant.subscription;
+check("yearly renewal uses the yearly price and a year", yearly.amount === 8000 && yearly.endDate === "2028-01-01", yearly);
+check("zero is not a free price", (await savePlans(edited.map((plan) => (plan.id === "starter-menu" ? { ...plan, prices: { ...plan.prices, monthly: 0 } } : plan)))).status === 400);
+await savePlans(original);
+check("catalogue restored", (await catalogue()).find((plan) => plan.id === "starter-review").prices.yearly === null);
+
+/* --------------------------- Buying on the website --------------------------- */
+await savePlans(
+  original.map((plan) =>
+    plan.id === "single-review" || plan.id === "single-queue" ? { ...plan, prices: { ...plan.prices, monthly: 299, quarterly: 800 } } : plan
+  )
+);
+const combo = (await website()).plans.find((plan) => plan.id === "growth-review-menu");
+check("a combination shows the real points of each product", combo.groups?.length === 2 && combo.groups.every((group) => group.points.length > 1), combo);
+const buy = (name, body) => post("/api/signup", { businessName: name, ownerName: "Buyer", email: `${name.toLowerCase()}-${stamp}@example.test`, password: "secret123", ...body });
+check("a duration that is not sold is refused", (await buy("Nobuy", { planId: "single-review", duration: "yearly" })).status === 400);
+check("an unknown plan is refused", (await buy("Nobuy", { planId: "made-up", duration: "monthly" })).status === 400);
+async function buyer(name, body) {
+  const request = (await buy(name, body)).json.request;
+  await post(`/api/admin/signups/${request.id}/approve`, {}, admin);
+  const session = (await post("/api/owner/login", { email: request.email, password: "secret123" })).json?.token;
+  return { request, session, store: (await call("/api/owner", { token: session })).json?.restaurant };
+}
+const single = await buyer("Singlereview", { planId: "single-review", duration: "quarterly", price: 1, amount: 1 });
+const sold = single.store.subscription;
+check("the server price is used, not the one sent", single.request.purchase.price === 800 && sold.amount === 800 && sold.duration === "quarterly" && sold.tier === "single", sold);
+check("only the bought product is on", single.store.modules.review && !single.store.modules.menu && !single.store.modules.queue && !single.store.modules.rewards, single.store.modules);
+check("the plan ends after three months", sold.endDate > new Date(Date.now() + 85 * 86400000).toISOString().slice(0, 10) && sold.endDate < new Date(Date.now() + 95 * 86400000).toISOString().slice(0, 10), sold);
+check("single product owner can look", (await call("/api/owner/review-texts", { token: single.session })).status === 200);
+check("single product owner cannot edit", (await call("/api/owner/review-texts", { method: "PUT", token: single.session, body: { texts: { 5: ["Nice place"] } } })).status === 403);
+check("single product owner cannot edit the profile", (await call("/api/owner/profile", { method: "PATCH", token: single.session, body: { phone: "9811100000" } })).status === 403);
+const line = await buyer("Singlequeue", { planId: "single-queue", duration: "monthly" });
+check("single queue owner cannot add a guest", (await post("/api/owner/queue/add", { name: "Guest", partySize: 1 }, line.session)).status === 403);
+check("single queue owner cannot reset the day", (await post("/api/owner/queue/reset", {}, line.session)).status === 403);
+const lineGuest = await joinQueue({ ...line.store }, "9811100077", "Line Guest", "dev-line-1");
+const lineList = (await call("/api/owner/queue", { token: line.session })).json;
+const lineEntry = JSON.stringify(lineList).match(/qe_[0-9a-f]+/)?.[0];
+check("single queue owner can call a guest", lineGuest.status === 201 && (await post(`/api/owner/queue/${lineEntry}/recall`, {}, line.session)).status === 200, [lineGuest.json, lineEntry]);
+check("starter with a dashboard still edits", (await call("/api/owner/profile", { method: "PATCH", token: C.owner, body: { phone: "9811100000" } })).status === 200);
+await savePlans(original);
+
 /* @@NEXT@@ */
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exitCode = 1;

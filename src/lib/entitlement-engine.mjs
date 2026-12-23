@@ -4,7 +4,8 @@
  *
  * `business` is a plain view: { features, modules, pinScope, tier, status }.
  * `role` is one of owner | client | customer | public.
- * `action` is view | write | manage.
+ * `action` is view | operate | write | manage. "operate" is the daily work on
+ * a customer request: call or close a queue token, approve or reject a reward.
  */
 export const PRODUCT_KEYS = ["review", "menu", "queue", "rewards"];
 
@@ -39,6 +40,11 @@ function isFree(view) {
   return view.tier === "free" || view.status === "free";
 }
 
+/** A single product is sold without a dashboard: its owner can only look. */
+export function isSingleProduct(business = {}) {
+  return businessView(business).tier === "single";
+}
+
 /** Products a role may see. Free/public are view-only on explicitly allowed pages. */
 export function visibleProducts(business = {}, role = "owner") {
   const view = businessView(business, role);
@@ -57,6 +63,9 @@ export function can(business = {}, role = "owner", product = "", action = "view"
   if (!visibleProducts(business, role).includes(key)) return false;
   if (action === "view") return true;
   if (role === "public" || isFree(businessView(business, role))) return false;
+  const staff = role === "owner" || role === "client";
+  if (action === "operate") return staff;
+  if (staff && isSingleProduct(business)) return false;
   if (action === "manage") return role === "owner" || role === "client";
   if (action === "write") return role === "owner" || role === "client" || role === "customer";
   return false;

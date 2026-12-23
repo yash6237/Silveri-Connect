@@ -53,7 +53,6 @@ import {
   listSignups,
   listRestaurants,
   refreshPool,
-  savePlans,
   savePlatformSettings,
   updateRestaurant,
   type AdminOverview,
@@ -74,6 +73,10 @@ import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { BusinessLogo } from "./BusinessLogo";
 import { DashboardBoxes } from "./admin/DashboardBoxes";
 import { LiveSubscriptions } from "./admin/LiveSubscriptions";
+import { PlanNotifications } from "./admin/PlanNotifications";
+import { PlanPicker } from "./admin/PlanPicker";
+import { PlansPanel } from "./admin/PlansPanel";
+import { planChoices, planMonths, type PlanChoice, type PlanDuration } from "../../lib/plans";
 import { LinkedBusinessEditor } from "./admin/LinkedBusinessEditor";
 import { RenewalMailModal } from "./admin/RenewalMailModal";
 import { ReviewTextsModal } from "./admin/ReviewTextsModal";
@@ -143,7 +146,8 @@ type AdminView =
   | "reviews"
   | "reviews-categories"
   | "plans"
-  | "plans-editable"
+  | "plans-activity"
+  | "plans-notifications"
   | "client-profile"
   | "team"
   | "approvals"
@@ -234,9 +238,13 @@ const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
     title: "Plans & Subscriptions",
     subtitle: "Plan catalogue, active subscriptions and renewals.",
   },
-  "plans-editable": {
-    title: "Editable plan",
-    subtitle: "Change live plan, amount, dates or status, including linked businesses.",
+  "plans-activity": {
+    title: "Plan activity log",
+    subtitle: "Every plan and price change, with the value before and after.",
+  },
+  "plans-notifications": {
+    title: "Plan notifications",
+    subtitle: "Expiry reminders and plans that end soon.",
   },
   "client-profile": {
     title: "Client Profile",
@@ -288,6 +296,7 @@ type EditForm = {
   category: string;
   services: string;
   plan: string;
+  duration: PlanDuration | "";
   amount: string;
   startDate: string;
   endDate: string;
@@ -320,13 +329,13 @@ function parseServices(value: string): string[] {
   return out;
 }
 
-function planState(rest: Restaurant): { text: string; tone: string } {
+function planState(rest: Restaurant, expiryDays: number): { text: string; tone: string } {
   const sub = rest.subscription;
   if (rest.status === "disabled") return { text: "Disabled", tone: "border-red-500/30 bg-red-500/10 text-red-300" };
   if (!sub?.plan) return { text: "No plan", tone: "border-white/15 bg-white/5 text-silver-400" };
   if (sub.status === "expired") return { text: "Plan expired", tone: "border-red-500/30 bg-red-500/10 text-red-300" };
   const days = sub.daysLeft ?? 0;
-  if (days <= 7) return { text: `${days} day${days === 1 ? "" : "s"} left`, tone: "border-amber-500/30 bg-amber-500/10 text-amber-300" };
+  if (days <= expiryDays) return { text: `${days} day${days === 1 ? "" : "s"} left`, tone: "border-amber-500/30 bg-amber-500/10 text-amber-300" };
   return { text: `${days} days left`, tone: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" };
 }
 
@@ -442,6 +451,7 @@ function AdminConsole() {
     services: "",
     avgServiceMin: "5",
     plan: "",
+    duration: "" as PlanDuration | "",
     amount: "",
     startDate: "",
     endDate: "",
@@ -465,6 +475,7 @@ function AdminConsole() {
     category: "",
     services: "",
     plan: "",
+    duration: "",
     amount: "",
     startDate: "",
     endDate: "",
@@ -474,8 +485,6 @@ function AdminConsole() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [plans, setPlans] = useState<PlanOption[]>([]);
-  const [planDraft, setPlanDraft] = useState<PlanOption[]>([]);
-  const [planSaving, setPlanSaving] = useState(false);
   const [planError, setPlanError] = useState("");
   const [platform, setPlatform] = useState<PlatformSettings | null>(null);
   const [graceDraft, setGraceDraft] = useState("3");
@@ -603,15 +612,26 @@ function AdminConsole() {
     [plans]
   );
 
-  const planMonthsFor = useCallback(
-    (plan: string): number => plans.find((item) => item.id === plan)?.months ?? 0,
-    [plans]
-  );
-
-  const planPriceFor = useCallback(
-    (plan: string): number => plans.find((item) => item.id === plan)?.price ?? 0,
-    [plans]
-  );
+  const pickPlan = <T extends { plan: string; duration: string; amount: string; startDate: string; endDate: string }>(
+    current: T,
+    choice: PlanChoice | null
+  ): T => {
+    if (!choice) return { ...current, plan: "", duration: "", startDate: "", endDate: "" };
+    const start = current.startDate || new Date().toISOString().slice(0, 10);
+    const oldPrice = plans
+      .flatMap(planChoices)
+      .find((row) => row.plan === current.plan && row.duration === current.duration)?.price;
+    // A hand-typed amount stays; a list price follows the chosen plan.
+    const typed = Boolean(current.amount) && Number(current.amount) !== oldPrice;
+    return {
+      ...current,
+      plan: choice.plan,
+      duration: choice.duration,
+      amount: typed ? current.amount : choice.price ? String(choice.price) : "",
+      startDate: start,
+      endDate: addMonths(start, choice.months),
+    };
+  };
 
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -657,7 +677,6 @@ function AdminConsole() {
         const data = await listPlans(token);
         if (!alive) return;
         setPlans(data.plans);
-        setPlanDraft(data.plans);
       } catch (err) {
         if (alive) setPlanError(err instanceof Error ? err.message : "Could not load plans.");
       }
@@ -762,6 +781,7 @@ function AdminConsole() {
         category: form.category.trim() || form.type,
         services: parseServices(form.services),
         plan: form.plan || undefined,
+        duration: form.duration || undefined,
         amount: form.plan
           ? form.amount
             ? Math.max(0, Number(form.amount) || 0)
@@ -793,6 +813,7 @@ function AdminConsole() {
         services: "",
         avgServiceMin: "5",
         plan: "",
+        duration: "",
         amount: "",
         startDate: "",
         endDate: "",
@@ -852,6 +873,7 @@ function AdminConsole() {
       category: rest.category || rest.type || "restaurant",
       services: (rest.services || []).join(", "),
       plan: sub?.plan || "",
+      duration: sub?.duration || "",
       amount: sub?.amount ? String(sub.amount) : "",
       startDate: sub?.startDate || "",
       endDate: sub?.endDate || "",
@@ -871,6 +893,7 @@ function AdminConsole() {
         category: editForm.category.trim(),
         services: parseServices(editForm.services),
         plan: editForm.plan,
+        duration: editForm.duration || undefined,
         amount: editForm.plan ? Math.max(0, Number(editForm.amount) || 0) : 0,
         startDate: editForm.plan ? editForm.startDate : "",
         endDate: editForm.plan ? editForm.endDate : "",
@@ -932,58 +955,6 @@ function AdminConsole() {
       pushError(err instanceof Error ? err.message : "Could not change the plan.");
     } finally {
       setRowPlanBusy("");
-    }
-  };
-
-  const patchPlanDraft = (index: number, patch: Partial<PlanOption>) => {
-    setPlanDraft((current) =>
-      current.map((item, i) => (i === index ? { ...item, ...patch } : item))
-    );
-  };
-
-  const addPlanDraft = () => {
-    setPlanDraft((current) => [
-      ...current,
-      {
-        id: `plan-${Date.now().toString(36)}`,
-        label: "",
-        months: 1,
-        price: 0,
-        active: true,
-        order: current.length,
-      },
-    ]);
-  };
-
-  const removePlanDraft = (index: number) => {
-    setPlanDraft((current) => current.filter((_, i) => i !== index));
-  };
-
-  const handleSavePlans = async () => {
-    setPlanSaving(true);
-    setPlanError("");
-    try {
-      const cleaned = planDraft
-        .map((item, index) => ({
-          id: item.id,
-          label: item.label.trim(),
-          months: Math.max(1, Math.min(60, Math.round(Number(item.months) || 0))),
-          price: Math.max(0, Math.round(Number(item.price) || 0)),
-          active: item.active,
-          order: index,
-        }))
-        .filter((item) => item.label);
-      if (cleaned.length === 0) {
-        setPlanError("Keep at least one plan with a name.");
-        return;
-      }
-      const data = await savePlans(token, cleaned);
-      setPlans(data.plans);
-      setPlanDraft(data.plans);
-    } catch (err) {
-      setPlanError(err instanceof Error ? err.message : "Could not save the plan catalogue.");
-    } finally {
-      setPlanSaving(false);
     }
   };
 
@@ -1239,21 +1210,8 @@ function AdminConsole() {
     });
   }, [restaurants, plans]);
 
-  const expiringSoon = useMemo(
-    () =>
-      restaurants
-        .filter(
-          (rest) =>
-            rest.subscription?.status === "active" &&
-            rest.status !== "disabled" &&
-            (rest.subscription.daysLeft ?? 999) <= 7
-        )
-        .sort(
-          (a, b) =>
-            (a.subscription?.daysLeft ?? 0) - (b.subscription?.daysLeft ?? 0)
-        ),
-    [restaurants]
-  );
+  /** One setting decides what "about to expire" means everywhere. */
+  const expiryDays = platform?.reminderDays ?? 15;
 
   const loadNotifications = useCallback(async () => {
     if (!token) return;
@@ -1472,8 +1430,9 @@ function AdminConsole() {
           label: "Plans & Subscriptions",
           icon: CreditCard,
           children: [
-            { id: "plans", label: "Overview" },
-            { id: "plans-editable", label: "Editable plan" },
+            { id: "plans", label: "Plans" },
+            { id: "plans-activity", label: "Activity log" },
+            { id: "plans-notifications", label: "Notifications" },
           ],
         },
       ],
@@ -2002,33 +1961,13 @@ function AdminConsole() {
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
                   <label className="block">
                     <span className="text-[10px] text-silver-500">Plan</span>
-                    <select
-                      value={form.plan}
-                      onChange={(event) => {
-                        const plan = event.target.value;
-                        setForm((f) => {
-                          const start = f.startDate || new Date().toISOString().slice(0, 10);
-                          const price = planPriceFor(plan);
-                          return {
-                            ...f,
-                            plan,
-                            amount: !f.amount && price ? String(price) : f.amount,
-                            startDate: plan ? start : "",
-                            endDate: plan ? addMonths(start, planMonthsFor(plan)) : "",
-                          };
-                        });
-                      }}
+                    <PlanPicker
+                      plans={plans}
+                      plan={form.plan}
+                      duration={form.duration}
+                      onPick={(choice) => setForm((f) => pickPlan(f, choice))}
                       className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-900/80 px-2 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
-                    >
-                      <option value="">No plan</option>
-                      {plans
-                        .filter((plan) => plan.active || plan.id === form.plan)
-                        .map((plan) => (
-                          <option key={plan.id} value={plan.id}>
-                            {plan.label} · {plan.months} mo
-                          </option>
-                        ))}
-                    </select>
+                    />
                   </label>
                   <label className="block">
                     <span className="text-[10px] text-silver-500">Amount (₹)</span>
@@ -2051,7 +1990,7 @@ function AdminConsole() {
                         setForm((f) => ({
                           ...f,
                           startDate,
-                          endDate: f.plan ? addMonths(startDate, planMonthsFor(f.plan)) : "",
+                          endDate: f.plan ? addMonths(startDate, planMonths(plans, f.plan, f.duration)) : "",
                         }));
                       }}
                       className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-900/80 px-2 text-[11.5px] text-white focus:border-amber-500/50 focus:outline-none"
@@ -2460,10 +2399,10 @@ function AdminConsole() {
                             <span
                               className={clsx(
                                 "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold",
-                                planState(rest).tone
+                                planState(rest, expiryDays).tone
                               )}
                             >
-                              {planState(rest).text}
+                              {planState(rest, expiryDays).text}
                             </span>
                           </div>
                         ) : null}
@@ -2840,6 +2779,7 @@ function AdminConsole() {
               </section>
               <DashboardBoxes
                 restaurants={restaurants}
+                expiryDays={expiryDays}
                 onOpen={(business) => {
                   setProfileId(business.id);
                   setView("client-profile");
@@ -2853,29 +2793,32 @@ function AdminConsole() {
         </div>
       ) : null}
 
-      {view === "plans-editable" ? (
-        <div className="mt-5 space-y-4">
-          <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3 py-2.5">
-            <p className="text-[11.5px] leading-relaxed text-amber-100/85">
-              Edit the live plan, amount, dates or status of any business. Stores linked by the same
-              owner email or contact phone are grouped together, and only the stores you select are
-              changed.
-            </p>
-          </div>
-          <LiveSubscriptions
-            token={token}
-            restaurants={restaurants}
-            plans={plans}
-            onUpdated={(next) =>
-              setRestaurants((prev) => prev.map((item) => (item.id === next.id ? { ...item, ...next } : item)))
-            }
-            onToast={toast}
-          />
-        </div>
+      {view === "plans-activity" ? (
+        <ModuleActivityPanel key="plan" token={token} module="plan" restaurants={restaurants} />
+      ) : null}
+
+      {view === "plans-notifications" && platform ? (
+        <PlanNotifications
+          token={token}
+          settings={platform}
+          restaurants={restaurants}
+          refreshKey={mailFor}
+          onSave={async (patch) => {
+            setPlatform((await savePlatformSettings(token, patch)).settings);
+          }}
+          onSendMail={(business) => setMailFor({ business, status: "soon" })}
+        />
       ) : null}
 
       {view === "plans" ? (
         <div className="mt-5 space-y-4">
+          {planError ? (
+            <p role="alert" className="rounded-lg border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
+              {planError}
+            </p>
+          ) : null}
+          <PlansPanel token={token} plans={plans} onSaved={setPlans} onToast={toast} />
+
           {renewals.length > 0 ? (
             <section className="panel p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2935,139 +2878,6 @@ function AdminConsole() {
               </ul>
             </section>
           ) : null}
-
-          <section className="panel p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                  Plan catalogue
-                </h2>
-                <p className="mt-0.5 text-[11px] text-silver-500">
-                  Names, durations and list prices available when adding or renewing a client.
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={addPlanDraft}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add plan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSavePlans()}
-                  disabled={planSaving}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:opacity-50"
-                >
-                  {planSaving ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  Save catalogue
-                </button>
-              </div>
-            </div>
-
-            {planError ? (
-              <p
-                role="alert"
-                className="mt-2 rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300"
-              >
-                {planError}
-              </p>
-            ) : null}
-
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[620px] text-left text-[12px]">
-                <thead className="text-[9.5px] uppercase tracking-[0.14em] text-silver-600">
-                  <tr>
-                    <th className="py-1.5 pr-2 font-semibold">Name</th>
-                    <th className="px-2 py-1.5 font-semibold">Months</th>
-                    <th className="px-2 py-1.5 font-semibold">List price (₹)</th>
-                    <th className="px-2 py-1.5 font-semibold">Active</th>
-                    <th className="px-2 py-1.5 font-semibold">ID</th>
-                    <th className="py-1.5 pl-2 text-right font-semibold">Remove</th>
-                  </tr>
-                </thead>
-                <tbody className="text-silver-300">
-                  {planDraft.map((plan, index) => (
-                    <tr key={`${plan.id}-${index}`} className="border-t border-white/[0.06]">
-                      <td className="py-1.5 pr-2">
-                        <input
-                          value={plan.label}
-                          onChange={(event) => patchPlanDraft(index, { label: event.target.value })}
-                          placeholder="Plan name"
-                          maxLength={64}
-                          aria-label={`Plan ${index + 1} name`}
-                          className="min-h-[34px] w-full min-w-[130px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
-                        />
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <input
-                          type="number"
-                          min={1}
-                          max={60}
-                          value={plan.months}
-                          onChange={(event) =>
-                            patchPlanDraft(index, { months: Number(event.target.value) })
-                          }
-                          aria-label={`Plan ${index + 1} months`}
-                          className="min-h-[34px] w-20 rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
-                        />
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          value={plan.price}
-                          onChange={(event) =>
-                            patchPlanDraft(index, { price: Number(event.target.value) })
-                          }
-                          aria-label={`Plan ${index + 1} price`}
-                          className="min-h-[34px] w-24 rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
-                        />
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <button
-                          type="button"
-                          onClick={() => patchPlanDraft(index, { active: !plan.active })}
-                          aria-pressed={plan.active}
-                          className={clsx(
-                            "min-h-[28px] rounded-md border px-2 text-[10px] font-semibold transition",
-                            plan.active
-                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                              : "border-white/12 text-silver-500 hover:text-silver-300"
-                          )}
-                        >
-                          {plan.active ? "Active" : "Hidden"}
-                        </button>
-                      </td>
-                      <td className="px-2 py-1.5 font-mono text-[10.5px] text-silver-500">
-                        {plan.id}
-                      </td>
-                      <td className="py-1.5 pl-2 text-right">
-                        <button
-                          type="button"
-                          onClick={() => removePlanDraft(index)}
-                          aria-label={`Remove ${plan.label || "plan"}`}
-                          className="inline-flex min-h-[28px] items-center justify-center rounded-md border border-white/10 px-2 text-silver-500 transition hover:border-red-500/40 hover:text-red-300"
-                        >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-2 text-[10.5px] leading-relaxed text-silver-600">
-              The ID stays fixed after a plan is created, so existing clients and payment records
-              keep working when you rename or reprice it. Hiding a plan removes it from new
-              selections without touching current subscriptions.
-            </p>
-          </section>
 
           <section className="panel p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3140,56 +2950,6 @@ function AdminConsole() {
             }
             onToast={toast}
           />
-
-          <section className="panel p-5">
-            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-              Expiring in 7 days
-            </h2>
-            {expiringSoon.length === 0 ? (
-              <p className="mt-2 text-[12px] text-silver-500">Nothing expiring this week.</p>
-            ) : (
-              <ul className="mt-2 space-y-2">
-                {expiringSoon.map((rest) => (
-                  <li
-                    key={rest.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.02] px-3 py-2.5"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <BusinessLogo
-                        logo={rest.logo}
-                        name={rest.name}
-                        className="h-8 w-8 shrink-0 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase text-silver-200"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-[12.5px] font-medium text-white">{rest.name}</p>
-                        <p className="text-[10.5px] text-silver-500">
-                          {rest.ownerName || rest.owner?.email || "No owner"} · ends{" "}
-                          {rest.subscription?.endDate}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={clsx(
-                          "inline-flex rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold",
-                          planState(rest).tone
-                        )}
-                      >
-                        {planState(rest).text}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(rest)}
-                        className="inline-flex min-h-[30px] items-center rounded-lg border border-white/15 px-2.5 text-[10.5px] font-semibold text-silver-200 transition hover:border-white/35 hover:text-white"
-                      >
-                        Renew
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
         </div>
       ) : null}
 
@@ -3733,33 +3493,13 @@ function AdminConsole() {
               <div className="mt-2 grid grid-cols-2 gap-2.5">
                 <label className="block">
                   <span className="text-[10px] text-silver-500">Plan</span>
-                  <select
-                    value={editForm.plan}
-                    onChange={(event) => {
-                      const plan = event.target.value;
-                      setEditForm((f) => {
-                        const start = f.startDate || new Date().toISOString().slice(0, 10);
-                        const price = planPriceFor(plan);
-                        return {
-                          ...f,
-                          plan,
-                          amount: !f.amount && price ? String(price) : f.amount,
-                          startDate: plan ? start : "",
-                          endDate: plan ? addMonths(start, planMonthsFor(plan)) : "",
-                        };
-                      });
-                    }}
+                  <PlanPicker
+                    plans={plans}
+                    plan={editForm.plan}
+                    duration={editForm.duration}
+                    onPick={(choice) => setEditForm((f) => pickPlan(f, choice))}
                     className="mt-1 min-h-[40px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12.5px] text-white focus:border-white/30 focus:outline-none"
-                  >
-                    <option value="">No plan</option>
-                    {plans
-                      .filter((plan) => plan.active || plan.id === editForm.plan)
-                      .map((plan) => (
-                        <option key={plan.id} value={plan.id}>
-                          {plan.label} · {plan.months} mo
-                        </option>
-                      ))}
-                  </select>
+                  />
                 </label>
                 <label className="block">
                   <span className="text-[10px] text-silver-500">Amount (₹)</span>
@@ -3781,7 +3521,7 @@ function AdminConsole() {
                       setEditForm((f) => ({
                         ...f,
                         startDate,
-                        endDate: f.plan ? addMonths(startDate, planMonthsFor(f.plan)) : "",
+                        endDate: f.plan ? addMonths(startDate, planMonths(plans, f.plan, f.duration)) : "",
                       }));
                     }}
                     className="mt-1 min-h-[40px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[11.5px] text-white focus:border-white/30 focus:outline-none"

@@ -45,6 +45,12 @@ const pinned = businessView({ ...restaurant, pinScope: ["rewards"] });
 check("pin scope narrows bought features", JSON.stringify(visibleProducts(pinned, "client")) === JSON.stringify([]));
 const free = { features: ["review", "menu", "queue"], modules: { review: true, menu: true, queue: true }, tier: "free" };
 check("free is view-only", can(free, "owner", "review", "manage") === false && can(free, "public", "menu", "view") === true);
+const single = { ...restaurant, subscription: { tier: "single" } };
+check(
+  "single product owner views and calls, but never edits",
+  can(single, "owner", "queue", "view") && can(single, "owner", "queue", "operate") && !can(single, "owner", "queue", "write") && !can(single, "client", "queue", "manage")
+);
+check("customers of a single product still join", can(single, "customer", "queue", "write") === true);
 check("product aliases resolve", can({ features: ["rewards"] }, "owner", "reward", "view") === true);
 
 const admin = await call("/api/admin/login", { method: "POST", body: { password: PASSWORD } });

@@ -1,3 +1,4 @@
+import type { PlanDuration, PlanPrices } from "./plans";
 export type RatingValue = 1 | 2 | 3 | 4 | 5;
 
 export type Stats = {
@@ -84,6 +85,10 @@ export type Subscription = {
   /** Whole days left; negative after expiry, null when no plan is set. */
   daysLeft: number | null;
   status: "none" | "active" | "expired";
+  /** Duration and list price at the time of sale. */
+  duration?: PlanDuration;
+  listPrice?: number;
+  tier?: string;
   /** Admin-configured grace window, present on owner responses. */
   graceDays?: number;
   inGrace?: boolean;
@@ -109,8 +114,15 @@ export type PlanOption = {
   price: number;
   active: boolean;
   order: number;
-  features?: Array<"review" | "menu" | "queue" | "rewards">;
+  features?: PlanFeature[] | null;
+  tier?: PlanTier;
+  prices?: PlanPrices;
+  description?: string;
+  points?: string[];
 };
+
+export type PlanFeature = "review" | "menu" | "queue" | "rewards";
+export type PlanTier = "single" | "starter" | "growth" | "scale" | "custom" | "free";
 
 export type Restaurant = {
 
@@ -619,6 +631,7 @@ export async function createRestaurant(
     category?: string;
     services?: string[];
     plan?: string;
+    duration?: PlanDuration;
     amount?: number;
     startDate?: string;
     endDate?: string;
@@ -658,6 +671,7 @@ export async function updateRestaurant(
     category?: string;
     services?: string[];
     plan?: string;
+    duration?: PlanDuration;
     amount?: number;
     startDate?: string;
     endDate?: string;
@@ -678,6 +692,7 @@ export async function updateRestaurant(
 export type LinkedBusinessPatch = {
   status?: "active" | "disabled";
   plan?: string;
+  duration?: PlanDuration;
   amount?: number;
   startDate?: string;
   endDate?: string;
@@ -740,8 +755,19 @@ export type PlatformSettings = {
   graceDays: number;
   retentionDays: number;
   effectiveRetentionDays: number;
+  reminderDays: number;
+  remindersOn: boolean;
   updatedAt: string;
 };
+
+export type PlanReminders = {
+  reminders: Record<string, { endDate: string; sentAt?: string; error?: string }>;
+  mail: MailStatus;
+};
+
+export async function listPlanReminders(token: string): Promise<PlanReminders> {
+  return api<PlanReminders>("/admin/reminders", { headers: { Authorization: `Bearer ${token}` } });
+}
 
 export async function getPlatformSettings(
   token: string
@@ -753,7 +779,7 @@ export async function getPlatformSettings(
 
 export async function savePlatformSettings(
   token: string,
-  patch: { graceDays?: number; retentionDays?: number }
+  patch: { graceDays?: number; retentionDays?: number; reminderDays?: number; remindersOn?: boolean }
 ): Promise<{ settings: PlatformSettings; retentionChoices: number[] }> {
   return api<{ settings: PlatformSettings; retentionChoices: number[] }>("/admin/settings", {
     method: "PUT",
@@ -1632,6 +1658,7 @@ export type SignupRequest = {
   message: string;
   selectedPlan?: string;
   selectedProduct?: string;
+  purchase?: { planId: string; planLabel: string; duration: PlanDuration; price: number } | null;
   status: SignupStatus;
   createdAt: string;
   decidedAt: string;
@@ -1657,6 +1684,8 @@ export async function submitSignup(input: {
   message?: string;
   selectedPlan?: string;
   selectedProduct?: string;
+  planId?: string;
+  duration?: string;
 }): Promise<{
   request: SignupRequest;
   adminMail: MailDraft;

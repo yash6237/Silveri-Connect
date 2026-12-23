@@ -21,6 +21,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { PlanFeature } from "./lib/app-api";
+
+/** What a single product, sold without a dashboard, leaves out. */
+export const singleProductLimits = ["No dashboard", "You can't add or edit data yourself"];
+
 export type Category = "QR Review" | "Digital Menu" | "Digital Reward" | "Waiting Queue";
 
 export type Product = {
@@ -28,12 +33,14 @@ export type Product = {
   name: string;
   tagline: string;
   description: string;
-  price: string;
   badge?: string;
   badgeTone?: "amber" | "green" | "silver";
   category: Category;
   icon: LucideIcon;
+  /** Shown until the live points load. */
   features: string[];
+  /** The matching product in the plan catalogue. */
+  feature: PlanFeature;
   mockup: string;
 };
 
@@ -47,54 +54,54 @@ export const categories: Category[] = [
 export const products: Product[] = [
   {
     id: "ai-review",
+    feature: "review",
     name: "QR Review",
     tagline: "Turn a happy visit into a Google review before they leave.",
     description:
       "One scan opens a short, friendly flow: pick a rating, choose a draft that sounds human, and post it on Google. No typing, no app, no awkward ask.",
-    price: "From Rs 158.25/mo",
     badge: "Most popular",
     badgeTone: "amber",
     category: "QR Review",
     icon: Star,
-    features: ["QR review page", "AI-assisted draft", "Owner dashboard"],
+    features: ["User page + QR", "Total, positive and negative reviews"],
     mockup: "review",
   },
   {
     id: "qr-menu",
+    feature: "menu",
     name: "Digital Menu",
-    tagline: "A menu you can update from your phone, any time.",
+    tagline: "Your menu on every guest's phone.",
     description:
-      "Add sections, photos and prices in minutes. Guests scan the code on the table and get a clean mobile menu — no reprinting, no app, no waiting for a waiter.",
-    price: "From Rs 149/mo",
+      "Guests scan the code on the table and get a clean mobile menu — no reprinting, no app, no waiting for a waiter.",
     category: "Digital Menu",
     icon: QrCode,
-    features: ["QR menu page", "Owner menu editor", "Mobile-friendly browsing"],
+    features: ["User page + QR", "Menu scan numbers"],
     mockup: "menu",
   },
   {
     id: "loyalty",
+    feature: "rewards",
     name: "Digital Reward",
     tagline: "Reward the people who keep coming back.",
     description:
       "Give regulars points for their visits and let them claim a reward in the browser. One simple loyalty loop, without cards to print or apps to install.",
-    price: "From Rs 199/mo",
     category: "Digital Reward",
     icon: Gift,
-    features: ["Points per visit", "One-time claim QR", "Owner approval"],
+    features: ["User page + QR", "Reward request numbers"],
     mockup: "loyalty",
   },
   {
     id: "tapqueue",
+    feature: "queue",
     name: "Waiting Queue",
     tagline: "Give every guest a token, not a crowded waiting area.",
     description:
       "Guests sign in, join from a QR code, follow their position live and get a message when their turn is close. Staff call the next token from one simple screen.",
-    price: "From Rs 1299/mo",
     badge: "New",
     badgeTone: "amber",
     category: "Waiting Queue",
     icon: ListOrdered,
-    features: ["Customer login + token", "Live queue position", "Owner call screen"],
+    features: ["User page + QR", "Today's token numbers"],
     mockup: "queue",
   },
 ];

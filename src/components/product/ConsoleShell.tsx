@@ -198,7 +198,10 @@ export function ConsoleShell({
                             <li key={child.id}>
                               <button
                                 type="button"
-                                onClick={() => onNavigate(child.id)}
+                                onClick={() => {
+                                  setOpen(false);
+                                  onNavigate(child.id);
+                                }}
                                 aria-current={childIsActive ? "page" : undefined}
                                 className={clsx(
                                   "flex w-full items-center rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium transition",

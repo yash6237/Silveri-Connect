@@ -72,6 +72,8 @@ function cleanSelection(value) {
     "menu-reward",
     "queue-reward",
     "review-menu-queue",
+    "review-menu-reward",
+    "review-queue-reward",
     "all",
     "starter",
     "growth",
@@ -110,6 +112,8 @@ function selectionToModules(selection, type) {
   if (sel === "menu-reward") return combo(["menu", "reward"], "Digital Menu + Digital Reward");
   if (sel === "queue-reward") return combo(["queue", "reward"], "Waiting Queue + Digital Reward");
   if (sel === "review-menu-queue") return combo(["review", "menu", "queue"], "QR Review + Digital Menu + Waiting Queue");
+  if (sel === "review-menu-reward") return combo(["review", "menu", "reward"], "QR Review + Digital Menu + Digital Reward");
+  if (sel === "review-queue-reward") return combo(["review", "queue", "reward"], "QR Review + Waiting Queue + Digital Reward");
   if (sel === "all" || sel === "growth" || sel === "scale") {
     return { ...on("review", "menu", "queue", "reward"), plan: sel === "scale" ? "scale" : "growth", label: "All products" };
   }
@@ -133,6 +137,8 @@ function normalizeEntry(raw) {
     message: cleanText(raw.message, 400),
     selectedPlan,
     selectedProduct,
+    // The catalogue plan, duration and price at the time of sign-up.
+    purchase: raw.purchase?.planId ? raw.purchase : null,
     status: ["pending", "approved", "rejected", "expired"].includes(raw.status) ? raw.status : "pending",
     createdAt: String(raw.createdAt || ""),
     decidedAt: raw.decidedAt ? String(raw.decidedAt) : "",
@@ -165,6 +171,10 @@ export async function markAllSignupsSeen() {
 }
 
 export function signupSelection(entry) {
+  if (entry?.purchase) {
+    const { planId, planLabel, features } = entry.purchase;
+    return { ...Object.fromEntries(features.map((id) => [id, true])), plan: planId, label: planLabel };
+  }
   return selectionToModules(
     entry?.selectedProduct || entry?.selectedPlan,
     entry?.type || "restaurant"
@@ -227,6 +237,7 @@ export async function createSignupRequest(input) {
     message: input?.message,
     selectedPlan: input?.selectedPlan,
     selectedProduct: input?.selectedProduct,
+    purchase: input?.purchase,
     status: "pending",
     createdAt: new Date().toISOString(),
     expiresAt: nowMs() + TOKEN_TTL_MS,

@@ -7,11 +7,14 @@ import {
   type Restaurant,
 } from "../../../lib/app-api";
 import { findLinkedGroups, groupLabelsByBusiness } from "../../../lib/business-groups";
+import type { PlanChoice, PlanDuration } from "../../../lib/plans";
+import { PlanPicker } from "./PlanPicker";
 import { LinkedBusinessEditor } from "./LinkedBusinessEditor";
 import { BusinessLogo } from "../BusinessLogo";
 
 type Draft = {
   plan: string;
+  duration: PlanDuration | "";
   amount: string;
   startDate: string;
   endDate: string;
@@ -32,6 +35,7 @@ function addMonths(iso: string, months: number): string {
 function draftOf(rest: Restaurant): Draft {
   return {
     plan: rest.subscription?.plan || "",
+    duration: rest.subscription?.duration || "",
     amount: rest.subscription?.amount ? String(rest.subscription.amount) : "",
     startDate: rest.subscription?.startDate || "",
     endDate: rest.subscription?.endDate || "",
@@ -96,16 +100,15 @@ export function LiveSubscriptions({
     setDrafts((current) => ({ ...current, [rest.id]: { ...draftFor(rest), ...next } }));
   };
 
-  const pickPlan = (rest: Restaurant, planId: string) => {
-    const plan = plans.find((item) => item.id === planId);
+  const pickPlan = (rest: Restaurant, choice: PlanChoice | null) => {
     const current = draftFor(rest);
     const start = current.startDate || new Date().toISOString().slice(0, 10);
     patch(rest, {
-      plan: planId,
-      startDate: planId ? start : "",
-      endDate: plan ? addMonths(start, plan.months) : "",
-      amount:
-        plan && !current.amount ? String(plan.price || "") : current.amount,
+      plan: choice?.plan || "",
+      duration: choice?.duration || "",
+      startDate: choice ? start : "",
+      endDate: choice ? addMonths(start, choice.months) : "",
+      amount: choice?.price ? String(choice.price) : current.amount,
     });
   };
 
@@ -116,6 +119,7 @@ export function LiveSubscriptions({
     try {
       const updated = await updateRestaurant(token, rest.id, {
         plan: draft.plan,
+        duration: draft.duration || undefined,
         amount: draft.plan ? Math.max(0, Number(draft.amount) || 0) : 0,
         startDate: draft.plan ? draft.startDate : "",
         endDate: draft.plan ? draft.endDate : "",
@@ -251,18 +255,13 @@ export function LiveSubscriptions({
                 <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.8fr_1fr_1fr_auto]">
                   <label className="block">
                     <span className="text-[9.5px] uppercase tracking-[0.12em] text-silver-500">Plan</span>
-                    <select
-                      value={draft.plan}
-                      onChange={(event) => pickPlan(rest, event.target.value)}
+                    <PlanPicker
+                      plans={plans}
+                      plan={draft.plan}
+                      duration={draft.duration}
+                      onPick={(choice) => pickPlan(rest, choice)}
                       className="mt-0.5 min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/80 px-2 text-[11.5px] text-white focus:border-amber-500/50 focus:outline-none"
-                    >
-                      <option value="">No plan</option>
-                      {plans.map((plan) => (
-                        <option key={plan.id} value={plan.id}>
-                          {plan.label} ({plan.months} mo)
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </label>
                   <label className="block">
                     <span className="text-[9.5px] uppercase tracking-[0.12em] text-silver-500">Amount</span>

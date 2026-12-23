@@ -7,6 +7,7 @@ import {
   businessView as entitlementBusinessView,
   can as entitlementCan,
   normaliseProduct as normaliseEntitlementProduct,
+  isSingleProduct,
   visibleProducts as entitlementVisibleProducts,
 } from "../src/lib/entitlement-engine.mjs";
 import {
@@ -801,6 +802,10 @@ app.use("/api/owner", async (req, res, next) => {
     }
     req.pinScope = pinScope;
   }
+  if (isSingleProduct(business) && req.method !== "GET" && req.path.startsWith("/profile")) {
+    res.status(403).json({ error: SINGLE_PRODUCT_LOCKED });
+    return;
+  }
   req.ownerBusiness = business;
   runAsActor(
     pinScope
@@ -1500,6 +1505,7 @@ const createRestaurantSchema = z.object({
   ownerEmail: z.string().trim().max(160).optional().default(""),
   ownerPassword: z.string().max(120).optional().default(""),
   plan: z.string().trim().max(24).optional(),
+  duration: z.enum(["monthly", "quarterly", "halfYearly", "yearly"]).optional(),
   amount: z.number().min(0).max(10000000).optional(),
   startDate: z.string().trim().max(10).optional().default(""),
   endDate: z.string().trim().max(10).optional().default(""),
@@ -1516,6 +1522,15 @@ const LEGACY_PLAN_MONTHS = { "1m": 1, "2m": 2, "3m": 3, "12m": 12 };
  * map keeps plans created before the catalogue editable working even if the
  * catalogue document has not been seeded yet.
  */
+/** The duration being sold: the one asked for, else the plan's own length. */
+function soldAs(plan, duration) {
+  if (!plan) return null;
+  return planDuration(
+    plan,
+    duration || Object.keys(PLAN_DURATIONS).find((key) => PLAN_DURATIONS[key] === plan.months)
+  );
+}
+
 async function planMonthsFor(plan) {
   if (!plan) return 0;
   const item = await findPlan(plan);
@@ -1705,10 +1720,15 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     return;
   }
   const plan = cataloguePlan ? cataloguePlan.id : "";
+  const offer = soldAs(cataloguePlan, parsed.data.duration);
+  if (parsed.data.duration && !offer) {
+    res.status(400).json({ error: "This plan is not offered for that duration." });
+    return;
+  }
   const planStart = parsed.data.startDate || (plan ? todayISO() : "");
   const planEnd =
     parsed.data.endDate ||
-    (plan ? addPlanMonths(planStart || todayISO(), cataloguePlan.months) : "");
+    (plan ? addPlanMonths(planStart || todayISO(), offer?.months || cataloguePlan.months) : "");
   const brand = await ensureBrand(slugify(brandName), brandName);
   const id = `rest_${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
   const ownerToken = randomBytes(18).toString("base64url");
@@ -1740,9 +1760,11 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
     subscription: {
       plan,
       planLabel: cataloguePlan?.label || "",
-      amount: parsed.data.amount ?? cataloguePlan?.price ?? 0,
+      amount: parsed.data.amount ?? offer?.price ?? cataloguePlan?.price ?? 0,
       startDate: planStart,
       endDate: planEnd,
+      ...(cataloguePlan ? { tier: cataloguePlan.tier } : {}),
+      ...(offer ? { duration: offer.duration, listPrice: offer.price } : {}),
     },
     demoRating: parsed.data.demoRating ?? null,
     geo: {
@@ -1785,7 +1807,7 @@ app.post("/api/admin/restaurants", requireAdmin, async (req, res) => {
   if (plan) {
     await recordPayment(id, {
       plan,
-      amount: parsed.data.amount ?? cataloguePlan?.price ?? 0,
+      amount: parsed.data.amount ?? offer?.price ?? cataloguePlan?.price ?? 0,
       startDate: planStart,
       endDate: planEnd,
       note: "Plan started",
@@ -1835,6 +1857,20 @@ async function createBusinessFromSignup(entry, passHash) {
   };
   const features = ["review", "menu", "queue", "rewards"].filter((k) => selection[k]);
   const plan = selection.plan || "starter";
+  // The price shown at sign-up is what the client pays; the period starts on approval.
+  const purchase = entry.purchase;
+  const subscription = purchase
+    ? {
+        plan,
+        planLabel: selection.label,
+        amount: purchase.price,
+        startDate: todayISO(),
+        endDate: addPlanMonths(todayISO(), PLAN_DURATIONS[purchase.duration]),
+        tier: purchase.tier,
+        duration: purchase.duration,
+        listPrice: purchase.price,
+      }
+    : { plan, planLabel: selection.label, amount: 0, startDate: "", endDate: "" };
 
   const business = normalizeBusiness({
     id,
@@ -1857,7 +1893,7 @@ async function createBusinessFromSignup(entry, passHash) {
     category: type,
     services: [],
     status: "active",
-    subscription: { plan, planLabel: selection.label, amount: 0, startDate: "", endDate: "" },
+    subscription,
     demoRating: null,
     geo: { lat: null, lng: null },
     modules,
@@ -1941,6 +1977,8 @@ const updateRestaurantSchema = z
   })
   .partial();
 
+const SINGLE_PRODUCT_LOCKED = "Your plan has no dashboard, so data can only be viewed.";
+
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -2022,12 +2060,21 @@ async function applyRestaurantPatch(business, patch) {
     } else if (currentSub.plan) {
       plan = (await findPlan(currentSub.plan)) ? currentSub.plan : "";
     }
-    const chosen = cataloguePlan ? planDuration(cataloguePlan, patch.duration || "") : null;
-    if (patch.duration && !chosen) {
+    // Saving the same running plan again keeps the price it was sold at, even
+    // when the catalogue has changed since.
+    const samePlan =
+      Boolean(plan) &&
+      plan === currentSub.plan &&
+      (!patch.duration || patch.duration === currentSub.duration) &&
+      (patch.startDate === undefined || patch.startDate === currentSub.startDate);
+    const chosen = samePlan ? null : soldAs(cataloguePlan, patch.duration);
+    if (patch.duration && !chosen && !samePlan) {
       throw new HttpError(400, "This plan is not offered for that duration.");
     }
     const planMonths = chosen
       ? chosen.months
+      : samePlan && currentSub.duration
+        ? PLAN_DURATIONS[currentSub.duration]
       : cataloguePlan
       ? cataloguePlan.months
       : plan
@@ -2042,7 +2089,7 @@ async function applyRestaurantPatch(business, patch) {
       endDate = addPlanMonths(startDate || todayISO(), planMonths) || endDate;
     }
     const amount =
-      patch.amount !== undefined ? patch.amount : chosen ? chosen.price : Number(currentSub.amount) || 0;
+      patch.amount !== undefined ? patch.amount : patch.duration && chosen ? chosen.price : Number(currentSub.amount) || 0;
     next.subscription = {
       plan,
       planLabel: plan
@@ -2055,7 +2102,7 @@ async function applyRestaurantPatch(business, patch) {
       ...(cataloguePlan ? { tier: cataloguePlan.tier } : plan && currentSub.tier ? { tier: currentSub.tier } : {}),
       ...(chosen
         ? { duration: chosen.duration, listPrice: chosen.price }
-        : plan && !cataloguePlan && currentSub.duration
+        : plan && (samePlan || !cataloguePlan) && currentSub.duration
           ? { duration: currentSub.duration, listPrice: currentSub.listPrice }
           : {}),
     };
@@ -2152,6 +2199,7 @@ const bulkUpdateSchema = z.object({
     .pick({
       status: true,
       plan: true,
+      duration: true,
       amount: true,
       startDate: true,
       endDate: true,
@@ -2223,7 +2271,10 @@ app.get("/api/admin/restaurants/:id/payments", requireAdmin, async (req, res) =>
 /* ------------------------------------------------------------------ */
 
 app.get("/api/public/plans", async (_req, res) => {
-  const plans = await listPlans({ activeOnly: true });
+  const all = await listPlans();
+  const plans = all.filter((plan) => plan.active);
+  const pointsOf = (feature) =>
+    all.find((plan) => plan.tier === "starter" && plan.features?.length === 1 && plan.features[0] === feature)?.points || [];
   // A saved price must show on the next page load.
   res.set("Cache-Control", "no-store");
   res.json({
@@ -2236,6 +2287,9 @@ app.get("/api/public/plans", async (_req, res) => {
       prices: plan.prices,
       description: plan.description || "",
       points: plan.points || [],
+      ...(!plan.points?.length && plan.features?.length > 1
+        ? { groups: plan.features.map((product) => ({ product, points: pointsOf(product) })) }
+        : {}),
       products: plan.features || [],
       limits: plan.limits || {},
       custom: plan.custom || {},
@@ -2255,7 +2309,7 @@ const planCatalogueSchema = z.object({
         label: z.string().trim().min(1, "Plan name is required.").max(64),
         months: z.number().int().min(1).max(60),
         price: z.number().min(0).max(10000000).optional().default(0),
-        features: z.array(z.enum(["review", "menu", "queue", "rewards"])).max(4).optional(),
+        features: z.array(z.enum(["review", "menu", "queue", "rewards"])).max(4).nullable().optional(),
         tier: z.enum(["single", "starter", "growth", "scale", "custom", "free"]).optional(),
         description: z.string().trim().max(240).optional(),
         points: z.array(z.string().trim().max(120)).max(12).optional(),
@@ -2681,7 +2735,25 @@ app.post("/api/signup", rateLimit, async (req, res) => {
       });
       return;
     }
-    const entry = await createSignupRequest(req.body ?? {});
+    // Price and products always come from the catalogue, never from the page or its URL.
+    let purchase = null;
+    if (req.body?.planId) {
+      const plan = await findPlan(String(req.body.planId).trim().slice(0, 24));
+      const offer = plan?.active && plan.features?.length ? planDuration(plan, String(req.body.duration || "")) : null;
+      if (!offer) {
+        res.status(400).json({ error: "This plan is not available for that duration. Please choose again." });
+        return;
+      }
+      purchase = {
+        planId: plan.id,
+        planLabel: plan.label,
+        tier: plan.tier,
+        features: plan.features,
+        duration: offer.duration,
+        price: offer.price,
+      };
+    }
+    const entry = await createSignupRequest({ ...(req.body ?? {}), purchase });
     const adminMail = signupApprovalMail(entry);
     await logActivity({
       type: "signup_submitted",
@@ -6835,7 +6907,7 @@ app.post("/api/owner/queue/add", requireEntitlement("queue", "write"), async (re
   });
 });
 
-app.post("/api/owner/queue/next", requireEntitlement("queue", "write"), async (req, res) => {
+app.post("/api/owner/queue/next", requireEntitlement("queue", "operate"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -6869,7 +6941,7 @@ app.post("/api/owner/queue/next", requireEntitlement("queue", "write"), async (r
   res.json(queueOwnerState(business, after));
 });
 
-app.post("/api/owner/queue/:entryId/:action", requireEntitlement("queue", "write"), async (req, res) => {
+app.post("/api/owner/queue/:entryId/:action", requireEntitlement("queue", "operate"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
@@ -6879,6 +6951,10 @@ app.post("/api/owner/queue/:entryId/:action", requireEntitlement("queue", "write
   const action = req.params.action;
   if (!accepted.includes(action)) {
     res.status(400).json({ error: "Unknown queue action." });
+    return;
+  }
+  if (isSingleProduct(business) && !["recall", "visited", "no_show"].includes(action)) {
+    res.status(403).json({ error: SINGLE_PRODUCT_LOCKED });
     return;
   }
   const entries = await readQueueEntries(business.id);
@@ -8067,7 +8143,7 @@ app.get("/api/owner/reward/audit", requireEntitlement("rewards", "view"), async 
   res.json({ rows });
 });
 
-app.post("/api/owner/reward/:id/approve", requireEntitlement("rewards", "manage"), async (req, res) => {
+app.post("/api/owner/reward/:id/approve", requireEntitlement("rewards", "operate"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const claimId = String(req.params.id || "").trim().slice(0, 80);
@@ -8113,7 +8189,7 @@ app.post("/api/owner/reward/:id/approve", requireEntitlement("rewards", "manage"
   });
 });
 
-app.post("/api/owner/reward/:id/reject", requireEntitlement("rewards", "manage"), async (req, res) => {
+app.post("/api/owner/reward/:id/reject", requireEntitlement("rewards", "operate"), async (req, res) => {
   const business = await resolveOwnerBusiness(req);
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const claimId = String(req.params.id || "").trim().slice(0, 80);

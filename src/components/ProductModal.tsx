@@ -1,15 +1,20 @@
 import { useEffect, useRef } from "react";
-import { ArrowRight, Check, X } from "lucide-react";
-import type { Product } from "../data";
+import { X } from "lucide-react";
+import { singleProductLimits, type Product } from "../data";
+import type { PublicPlan } from "../lib/public-plans";
+import { NO_PRICES } from "../lib/plans";
+import { PlanPrice, PointList } from "./PlanPrice";
 import { Mockup } from "./Mockup";
 import { Badge } from "./ui";
 
 type ProductModalProps = {
   product: Product;
+  /** The single-product plan from the catalogue, when it is sold. */
+  plan?: PublicPlan;
   onClose: () => void;
 };
 
-export function ProductModal({ product, onClose }: ProductModalProps) {
+export function ProductModal({ product, plan, onClose }: ProductModalProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const previousRef = useRef<HTMLElement | null>(null);
@@ -90,16 +95,8 @@ export function ProductModal({ product, onClose }: ProductModalProps) {
           <div className="relative overflow-hidden border-b border-white/10 bg-[radial-gradient(circle_at_35%_20%,rgba(245,166,35,0.14),transparent_55%),linear-gradient(160deg,#17110c,#080604)] p-5 sm:p-7 md:border-b-0 md:border-r">
             <div className="relative">
               <Mockup kind={product.mockup} className="h-64 sm:h-80" />
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {product.features.map((feature) => (
-                  <span
-                    key={feature}
-                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[10.5px] text-silver-300"
-                  >
-                    <Check className="h-2.5 w-2.5 text-emerald-400" aria-hidden="true" />
-                    {feature}
-                  </span>
-                ))}
+              <div className="mt-5">
+                <PointList points={plan?.points ?? product.features} missing={singleProductLimits} />
               </div>
             </div>
           </div>
@@ -131,29 +128,18 @@ export function ProductModal({ product, onClose }: ProductModalProps) {
               {product.description}
             </p>
 
-            <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
-              <div className="text-[9.5px] uppercase tracking-[0.16em] text-silver-500">
-                Pricing
-              </div>
-              <div className="mt-1 text-lg font-semibold text-white">{product.price}</div>
-            </div>
-
-            <div className="mt-5">
-              <a
-                href={`/signup?product=${encodeURIComponent(product.id)}`}
-                onClick={() => {
+            <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+              <PlanPrice
+                plan={plan ?? { id: product.id, label: product.name, tier: "single", prices: NO_PRICES, description: "", points: [], products: [] }}
+                onLeave={() => {
                   restoreFocusRef.current = false;
                   onClose();
                 }}
-                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-sm font-bold text-ink-950 shadow-amber transition hover:bg-amber-400"
-              >
-                Buy now
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </a>
+              />
             </div>
 
             <p className="mt-3 text-center text-[10.5px] leading-relaxed text-silver-500">
-              After admin approval, your dashboard will show only the products you bought.
+              Your account starts after our team approves it. Need a dashboard? See the packages below.
             </p>
           </div>
         </div>

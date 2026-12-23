@@ -1,5 +1,5 @@
 export type EntitlementRole = "owner" | "client" | "customer" | "public";
-export type EntitlementAction = "view" | "write" | "manage";
+export type EntitlementAction = "view" | "operate" | "write" | "manage";
 
 export interface EntitlementBusiness {
   features?: string[] | null;
@@ -21,6 +21,7 @@ export function businessView(
   business?: EntitlementBusiness | null,
   role?: EntitlementRole
 ): EntitlementBusiness;
+export function isSingleProduct(business?: EntitlementBusiness | null): boolean;
 export function visibleProducts(
   business?: EntitlementBusiness | null,
   role?: EntitlementRole

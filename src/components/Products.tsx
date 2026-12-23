@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { ArrowRight, Check } from "lucide-react";
-import { categories, coreProducts, type Category, type Product } from "../data";
+import { ArrowRight } from "lucide-react";
+import { categories, coreProducts, singleProductLimits, type Category, type Product } from "../data";
+import { planOffers } from "../lib/plans";
+import { usePublicPlans, type PublicPlan } from "../lib/public-plans";
+import { inr, PointList } from "./PlanPrice";
 import { Mockup } from "./Mockup";
 import { ProductModal } from "./ProductModal";
 import { Badge, Reveal, Section, SectionHead } from "./ui";
@@ -11,12 +14,22 @@ import { Badge, Reveal, Section, SectionHead } from "./ui";
  * landing page: AI review, digital QR menu, digital rewards and waiting queue.
  */
 const products = coreProducts;
+const fromPrice = (plan: PublicPlan) => {
+  const offer = planOffers(plan)[0];
+  return offer ? `${inr(offer.price)} / ${offer.label.toLowerCase()}` : "Price on request";
+};
 
 type Filter = "All" | Category;
 
 export function Products() {
   const [filter, setFilter] = useState<Filter>("All");
   const [preview, setPreview] = useState<Product | null>(null);
+
+  const { plans } = usePublicPlans();
+  const singles = plans.filter((plan) => plan.tier === "single");
+  const planOf = (product: Product) => singles.find((plan) => plan.products.length === 1 && plan.products[0] === product.feature);
+  // A product type added by the admin has no pages yet: a card and an enquiry only.
+  const extra = singles.filter((plan) => plan.products.length === 0);
 
   const visible = useMemo(
     () => (filter === "All" ? products : products.filter((p) => p.category === filter)),
@@ -30,13 +43,8 @@ export function Products() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
             <SectionHead
               eyebrow="Four tools, one toolkit"
-              title={
-                <>
-                  Everything a local business needs,{" "}
-                  <span className="text-silver-400">in one place.</span>
-                </>
-              }
-              description="AI reviews, digital QR menus, digital rewards and a waiting queue — start with one and add the rest without a rebuild."
+              title="Single product, without dashboard"
+              description="Your customers get the page and the QR. You get a simple page with the basic numbers."
             />
             <p className="shrink-0 text-sm text-silver-500">
               <span className="font-semibold text-white">{visible.length}</span> of{" "}
@@ -69,7 +77,7 @@ export function Products() {
           </div>
         </Reveal>
 
-        <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {visible.map((product, index) => {
             const Icon = product.icon;
             return (
@@ -126,17 +134,9 @@ export function Products() {
                     {product.description}
                   </p>
 
-                  <ul className="mt-3 flex flex-wrap gap-1.5">
-                    {product.features.map((feature) => (
-                      <li
-                        key={feature}
-                        className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 text-[10.5px] text-silver-400"
-                      >
-                        <Check className="h-2.5 w-2.5 text-emerald-400" aria-hidden="true" />
-                        {feature}
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="mt-4">
+                    <PointList points={planOf(product)?.points ?? product.features} missing={singleProductLimits} />
+                  </div>
 
                   <div className="mt-auto flex items-end justify-between gap-3 pt-5">
                     <div>
@@ -144,27 +144,41 @@ export function Products() {
                         Pricing
                       </div>
                       <div className="mt-0.5 text-sm font-semibold text-white">
-                        {product.price}
+                        {planOf(product) ? fromPrice(planOf(product)!) : "Price on request"}
                       </div>
                     </div>
-                    <a
-                      href={`/signup?product=${encodeURIComponent(product.id)}`}
+                    <button
+                      type="button"
+                      onClick={() => setPreview(product)}
+                      aria-haspopup="dialog"
                       aria-label={`Buy now: ${product.name}`}
                       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 text-[11.5px] font-semibold text-amber-200 transition hover:bg-amber-500/20"
                     >
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       Buy now
-                    </a>
+                    </button>
                   </div>
                 </article>
               </Reveal>
             );
           })}
+          {filter === "All"
+            ? extra.map((plan) => (
+                <article key={plan.id} className="flex h-full flex-col rounded-2xl border border-white/10 bg-ink-800/50 p-5">
+                  <h3 className="text-[15px] font-semibold text-white">{plan.label}</h3>
+                  {plan.description ? <p className="mt-2 text-[13px] leading-relaxed text-silver-400">{plan.description}</p> : null}
+                  <div className="mt-4"><PointList points={plan.points} /></div>
+                  <a href="/#start" className="mt-auto inline-flex min-h-[44px] items-center pt-5 text-[12.5px] font-semibold text-amber-200 hover:text-amber-100">
+                    Contact us
+                  </a>
+                </article>
+              ))
+            : null}
         </div>
       </div>
 
       {preview ? (
-        <ProductModal product={preview} onClose={() => setPreview(null)} />
+        <ProductModal product={preview} plan={planOf(preview)} onClose={() => setPreview(null)} />
       ) : null}
     </Section>
   );

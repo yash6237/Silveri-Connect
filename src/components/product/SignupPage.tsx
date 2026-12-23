@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   ArrowRight,
   Building2,
@@ -8,7 +8,10 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { submitSignup, type SignupRequest } from "../../lib/app-api";
+import { submitSignup, type PlanFeature, type PlanTier, type SignupRequest } from "../../lib/app-api";
+import { planOffers } from "../../lib/plans";
+import { shortPlanName, usePublicPlans, type PublicPlan } from "../../lib/public-plans";
+import { inr } from "../PlanPrice";
 import { ProductShell } from "./ProductShell";
 import { ResendEmail } from "./ConfirmEmailPage";
 
@@ -20,40 +23,49 @@ const TYPES = [
 
 type Done = { request: SignupRequest; emailSent?: boolean };
 
-const PRODUCT_OPTIONS = [
-  { value: "", label: "Select a plan/product" },
-  { value: "review", label: "Starter - QR Review only" },
-  { value: "menu", label: "Starter - Digital Menu only" },
-  { value: "queue", label: "Starter - Waiting Queue only" },
-  { value: "reward", label: "Starter - Digital Reward only" },
-  { value: "review-menu", label: "Growth - QR Review + Digital Menu" },
-  { value: "review-queue", label: "Growth - QR Review + Waiting Queue" },
-  { value: "review-reward", label: "Growth - QR Review + Digital Reward" },
-  { value: "menu-queue", label: "Growth - Digital Menu + Waiting Queue" },
-  { value: "menu-reward", label: "Growth - Digital Menu + Digital Reward" },
-  { value: "queue-reward", label: "Growth - Waiting Queue + Digital Reward (custom)" },
-  { value: "review-menu-queue", label: "Growth - QR Review + Digital Menu + Waiting Queue" },
-  { value: "all", label: "Growth - All four products" },
-] as const;
+const TIERS: Array<{ tier: PlanTier; label: string }> = [
+  { tier: "single", label: "Single product, without dashboard" },
+  { tier: "starter", label: "Starter" },
+  { tier: "growth", label: "Growth" },
+];
 
-function readSelection() {
-  if (typeof window === "undefined") return { plan: "", product: "" };
+const OLD_PRODUCT: Record<string, PlanFeature[]> = {
+  "ai-review": ["review"],
+  "smart-review": ["review"],
+  "qr-menu": ["menu"],
+  loyalty: ["rewards"],
+  tapqueue: ["queue"],
+  "combo-a": ["review", "menu"],
+  "combo-b": ["review", "queue"],
+  all: ["review", "menu", "queue", "rewards"],
+};
+
+/** The plan a link asks for: a plan id, or the older `?plan=starter&product=menu` form. */
+function planFromUrl(plans: PublicPlan[]): PublicPlan | undefined {
   const params = new URLSearchParams(window.location.search);
-  const plan = (params.get("plan") || "").trim().toLowerCase();
-  const rawProduct = (params.get("product") || "").trim().toLowerCase();
-  const aliases: Record<string, string> = {
-    "ai-review": "review",
-    "smart-review": "review",
-    "qr-menu": "menu",
-    loyalty: "rewards",
-    tapqueue: "queue",
-  };
-  const product = aliases[rawProduct] || rawProduct;
-  return { plan, product };
+  const asked = (params.get("plan") || "").trim().toLowerCase();
+  const product = (params.get("product") || "").trim().toLowerCase();
+  const exact = plans.find((plan) => plan.id === asked);
+  if (exact || (!product && asked !== "growth")) return exact;
+  const wanted =
+    OLD_PRODUCT[product || "all"] ||
+    product.split("-").map((part) => (part === "reward" ? "rewards" : part) as PlanFeature);
+  return plans.find(
+    (plan) =>
+      plan.tier === (wanted.length === 1 ? "starter" : "growth") &&
+      plan.products.length === wanted.length &&
+      wanted.every((item) => plan.products.includes(item))
+  );
 }
 
 export function SignupPage() {
-  const initial = readSelection();
+  const { plans: allPlans, loading: plansLoading, error: plansError } = usePublicPlans();
+  const plans = allPlans.filter((plan) => plan.products.length > 0 && planOffers(plan).length > 0);
+  const [picked, setPicked] = useState<string | null>(null);
+  const plan = picked === null ? planFromUrl(plans) : plans.find((item) => item.id === picked);
+  const offers = plan ? planOffers(plan) : [];
+  const [duration, setDuration] = useState(() => new URLSearchParams(window.location.search).get("duration") || "");
+  const offer = offers.find((item) => item.duration === duration) ?? offers[0];
   const [form, setForm] = useState({
     businessName: "",
     ownerName: "",
@@ -64,20 +76,10 @@ export function SignupPage() {
     password: "",
     confirm: "",
     message: "",
-    selectedProduct:
-      initial.product ||
-      (initial.plan === "growth" || initial.plan === "scale" ? "all" : ""),
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<Done | null>(null);
-
-  const selectedPlan = useMemo(() => {
-    if (form.selectedProduct === "all") return initial.plan === "scale" ? "scale" : "growth";
-    if (["review", "menu", "queue", "reward"].includes(form.selectedProduct)) return "starter";
-    if (form.selectedProduct) return initial.plan === "scale" ? "scale" : "growth";
-    return initial.plan || "";
-  }, [form.selectedProduct, initial.plan]);
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -85,8 +87,8 @@ export function SignupPage() {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
-    if (!form.selectedProduct) {
-      setError("Please select a plan or product before signing up.");
+    if (!plan || !offer) {
+      setError("Please choose a plan before signing up.");
       return;
     }
     if (form.password !== form.confirm) {
@@ -108,8 +110,8 @@ export function SignupPage() {
         city: form.city,
         type: form.type,
         message: form.message,
-        selectedPlan,
-        selectedProduct: form.selectedProduct,
+        planId: plan.id,
+        duration: offer.duration,
       });
       setDone(result);
     } catch (err) {
@@ -132,26 +134,52 @@ export function SignupPage() {
           <h1 className="mt-4 text-xl font-semibold text-white">Create your business account</h1>
           <p className="mt-1 text-[12.5px] leading-relaxed text-silver-500">
             Choose your plan, submit your details, and wait for admin approval. After approval you
-            can sign in, and your dashboard will show only the products you bought.
+            can sign in and see the products you bought.
           </p>
 
           <form onSubmit={submit} className="mt-5 space-y-3">
-            <label className="block">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Selected plan / product
-              </span>
-              <select
-                value={form.selectedProduct}
-                onChange={(event) => set("selectedProduct", event.target.value)}
-                className={`mt-1.5 ${inputClass}`}
-              >
-                {PRODUCT_OPTIONS.map((option) => (
-                  <option key={option.value || "none"} value={option.value} className="bg-ink-900">
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="grid gap-3 sm:grid-cols-[1.6fr_1fr]">
+              <label className="block min-w-0">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">Plan</span>
+                <select
+                  required
+                  value={plan?.id || ""}
+                  onChange={(event) => setPicked(event.target.value)}
+                  className={`mt-1.5 ${inputClass}`}
+                >
+                  <option value="">{plansLoading ? "Loading plans…" : "Choose a plan"}</option>
+                  {TIERS.map(({ tier, label }) => {
+                    const rows = plans.filter((item) => item.tier === tier);
+                    return rows.length ? (
+                      <optgroup key={tier} label={label} className="bg-ink-900">
+                        {rows.map((item) => (
+                          <option key={item.id} value={item.id}>{shortPlanName(item)}</option>
+                        ))}
+                      </optgroup>
+                    ) : null;
+                  })}
+                </select>
+              </label>
+              <label className="block min-w-0">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">Duration</span>
+                <select
+                  value={offer?.duration || ""}
+                  disabled={!offer}
+                  onChange={(event) => setDuration(event.target.value)}
+                  className={`mt-1.5 ${inputClass}`}
+                >
+                  {offers.map((item) => (
+                    <option key={item.duration} value={item.duration} className="bg-ink-900">{item.label}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {offer ? (
+              <p className="text-[13px] text-silver-300" aria-live="polite">
+                Price: <strong className="text-white">{inr(offer.price)}</strong> for {offer.months === 1 ? "1 month" : `${offer.months} months`}
+              </p>
+            ) : null}
+            {plansError ? <p role="alert" className="text-[12px] text-red-300">{plansError}</p> : null}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">

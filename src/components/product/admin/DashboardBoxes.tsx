@@ -2,14 +2,15 @@ import clsx from "clsx";
 import { AlertTriangle, BarChart3, Mail, XCircle } from "lucide-react";
 import type { Restaurant } from "../../../lib/app-api";
 import { BusinessLogo } from "../BusinessLogo";
+import { aboutToExpire } from "./PlanNotifications";
 
-/** Anything at or below this many days counts as "about to expire". */
-export const EXPIRY_WINDOW_DAYS = 20;
 /** Inside this window the badge turns red instead of amber. */
-export const EXPIRY_URGENT_DAYS = 15;
+const EXPIRY_URGENT_DAYS = 5;
 
 type Props = {
   restaurants: Restaurant[];
+  /** The reminder days set under Plans → Notifications. */
+  expiryDays: number;
   onOpen: (business: Restaurant) => void;
   onRenew: (business: Restaurant) => void;
   onRemind: (business: Restaurant, status: "soon" | "expired") => void;
@@ -91,16 +92,8 @@ function BusinessRow({
   );
 }
 
-export function DashboardBoxes({ restaurants, onOpen, onRenew, onRemind }: Props) {
-  const expiring = restaurants
-    .filter(
-      (rest) =>
-        rest.status !== "disabled" &&
-        rest.subscription?.status === "active" &&
-        typeof rest.subscription.daysLeft === "number" &&
-        (rest.subscription.daysLeft as number) <= EXPIRY_WINDOW_DAYS
-    )
-    .sort((a, b) => (a.subscription?.daysLeft ?? 0) - (b.subscription?.daysLeft ?? 0));
+export function DashboardBoxes({ restaurants, expiryDays, onOpen, onRenew, onRemind }: Props) {
+  const expiring = aboutToExpire(restaurants, expiryDays);
 
   const expired = restaurants
     .filter((rest) => rest.status !== "disabled" && rest.subscription?.status === "expired")

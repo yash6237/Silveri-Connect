@@ -7,6 +7,8 @@ import {
   type Restaurant,
 } from "../../../lib/app-api";
 import { findLinkedGroups } from "../../../lib/business-groups";
+import { planChoices, planMonths, type PlanChoice, type PlanDuration } from "../../../lib/plans";
+import { PlanPicker } from "./PlanPicker";
 import { LinkedBusinesses } from "./LinkedBusinesses";
 
 function addMonths(iso: string, months: number): string {
@@ -47,6 +49,7 @@ export function LinkedBusinessEditor({
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPlan, setBulkPlan] = useState("");
+  const [bulkDuration, setBulkDuration] = useState<PlanDuration | "">("");
   const [bulkAmount, setBulkAmount] = useState("");
   const [bulkStart, setBulkStart] = useState("");
   const [bulkEnd, setBulkEnd] = useState("");
@@ -71,9 +74,11 @@ export function LinkedBusinessEditor({
 
   useEffect(() => {
     if (bulkPlan || plans.length === 0) return;
-    const first = plans[0];
+    const first = plans.filter((plan) => plan.active).flatMap(planChoices)[0];
+    if (!first) return;
     const start = new Date().toISOString().slice(0, 10);
-    setBulkPlan(first.id);
+    setBulkPlan(first.plan);
+    setBulkDuration(first.duration);
     setBulkAmount(String(first.price || ""));
     setBulkStart(start);
     setBulkEnd(addMonths(start, first.months));
@@ -96,13 +101,13 @@ export function LinkedBusinessEditor({
     });
   };
 
-  const pickBulkPlan = (planId: string) => {
-    const plan = plans.find((item) => item.id === planId);
+  const pickBulkPlan = (choice: PlanChoice | null) => {
     const start = bulkStart || new Date().toISOString().slice(0, 10);
-    setBulkPlan(planId);
+    setBulkPlan(choice?.plan || "");
+    setBulkDuration(choice?.duration || "");
     setBulkStart(start);
-    setBulkEnd(plan ? addMonths(start, plan.months) : "");
-    if (plan) setBulkAmount(String(plan.price || ""));
+    setBulkEnd(choice ? addMonths(start, choice.months) : "");
+    if (choice) setBulkAmount(String(choice.price || ""));
   };
 
   const applyBulk = async (update: LinkedBusinessPatch, label: string) => {
@@ -138,14 +143,17 @@ export function LinkedBusinessEditor({
       setError("Choose a plan for the selected businesses.");
       return;
     }
-    const plan = plans.find((item) => item.id === bulkPlan);
+    const listPrice = plans
+      .flatMap(planChoices)
+      .find((row) => row.plan === bulkPlan && row.duration === bulkDuration)?.price;
     const start = bulkStart || new Date().toISOString().slice(0, 10);
     void applyBulk(
       {
         plan: bulkPlan,
-        amount: Math.max(0, Number(bulkAmount) || Number(plan?.price) || 0),
+        duration: bulkDuration || undefined,
+        amount: Math.max(0, Number(bulkAmount) || Number(listPrice) || 0),
         startDate: start,
-        endDate: bulkEnd || addMonths(start, plan?.months || 0),
+        endDate: bulkEnd || addMonths(start, planMonths(plans, bulkPlan, bulkDuration)),
       },
       "plan updated"
     );
@@ -191,18 +199,14 @@ export function LinkedBusinessEditor({
           <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-[1.2fr_0.8fr_1fr_1fr_auto]">
             <label className="block">
               <span className="text-[9.5px] uppercase tracking-[0.12em] text-silver-500">Plan</span>
-              <select
-                value={bulkPlan}
-                onChange={(event) => pickBulkPlan(event.target.value)}
+              <PlanPicker
+                plans={plans}
+                plan={bulkPlan}
+                duration={bulkDuration}
+                onPick={pickBulkPlan}
+                emptyLabel="Choose plan"
                 className="mt-0.5 min-h-[32px] w-full rounded-lg border border-white/10 bg-ink-900/80 px-2 text-[11.5px] text-white focus:border-amber-500/50 focus:outline-none"
-              >
-                <option value="">Choose plan</option>
-                {plans.map((plan) => (
-                  <option key={plan.id} value={plan.id}>
-                    {plan.label} ({plan.months} mo)
-                  </option>
-                ))}
-              </select>
+              />
             </label>
             <label className="block">
               <span className="text-[9.5px] uppercase tracking-[0.12em] text-silver-500">Amount</span>

@@ -21,6 +21,7 @@ import {
   type SignupRequest,
   type SignupStatus,
 } from "../../../lib/app-api";
+import { PLAN_DURATIONS } from "../../../lib/plans";
 import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
 import { QuickRangePicker } from "../../ui/QuickRangePicker";
@@ -350,7 +351,12 @@ export function SignupsPanel({ token }: { token: string }) {
                     <p className="text-[10px] text-silver-500">
                       {row.type} · {row.city || "—"}
                     </p>
-                    {row.selectedProduct ? (
+                    {row.purchase ? (
+                      <p className="mt-0.5 text-[10.5px] text-amber-300">
+                        {row.purchase.planLabel} · {PLAN_DURATIONS.find((item) => item.key === row.purchase?.duration)?.label} · ₹
+                        {row.purchase.price.toLocaleString("en-IN")}
+                      </p>
+                    ) : row.selectedProduct ? (
                       <p className="mt-0.5 max-w-[220px] truncate text-[10px] text-amber-300">
                         {[row.selectedPlan, row.selectedProduct].filter(Boolean).join(" / ")}
                       </p>
