@@ -140,46 +140,12 @@ check("unified login: owner email → owner role", unifiedOwner.json?.role === "
 
 /* ------------------------------ Password reset ----------------------------- */
 
+// The full reset flow needs a mailbox, so it lives in smoke-mail-flows.mjs.
 const forgot = await call("/api/owner/forgot", { method: "POST", body: { email } });
+const forgotUnknown = await call("/api/owner/forgot", { method: "POST", body: { email: "nobody-here@example.com" } });
 check("forgot password 200", forgot.status === 200, String(forgot.status));
-check("forgot password returns a draft", Boolean(forgot.json?.mail?.link), JSON.stringify(forgot.json?.mail));
-const resetToken = String(forgot.json?.mail?.link || "").split("token=")[1] || "";
-
-const forgotUnknown = await call("/api/owner/forgot", {
-  method: "POST",
-  body: { email: "nobody-here@example.com" },
-});
-check("unknown email gets the same quiet answer", forgotUnknown.status === 200 && forgotUnknown.json?.mail === null);
-
-const shortReset = await call("/api/owner/reset", {
-  method: "POST",
-  body: { token: resetToken, password: "123" },
-});
-check("short password rejected", shortReset.status === 400, String(shortReset.status));
-
-const reset = await call("/api/owner/reset", {
-  method: "POST",
-  body: { token: resetToken, password: "brandnew123" },
-});
-check("reset password 200", reset.status === 200, JSON.stringify(reset.json));
-
-const oldPassword = await call("/api/owner/login", {
-  method: "POST",
-  body: { email, password: "secret123" },
-});
-check("old password stops working", oldPassword.status === 401, String(oldPassword.status));
-
-const newPassword = await call("/api/owner/login", {
-  method: "POST",
-  body: { email, password: "brandnew123" },
-});
-check("new password works", newPassword.status === 200, String(newPassword.status));
-
-const reuse = await call("/api/owner/reset", {
-  method: "POST",
-  body: { token: resetToken, password: "another123" },
-});
-check("reset link works once", reuse.status === 410, String(reuse.status));
+check("forgot password never returns the reset link", !/token|link|reset\?/i.test(JSON.stringify(forgot.json)), JSON.stringify(forgot.json));
+check("unknown email gets the same answer", JSON.stringify(forgotUnknown.json) === JSON.stringify(forgot.json));
 
 /* -------------------------------- Rejection -------------------------------- */
 

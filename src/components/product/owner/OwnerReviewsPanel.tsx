@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { ChevronLeft, ChevronRight, Loader2, RefreshCw, Search, Star } from "lucide-react";
-import { QuickRangePicker } from "../../ui/QuickRangePicker";
+import { ChevronLeft, ChevronRight, Loader2, MessageSquare, RefreshCw, Send, Star, UserCheck } from "lucide-react";
+import { FILTER_CONTROL, FilterDates, FilterSelect, LIST_ACTION, ListLayout } from "../../ui/ListLayout";
+import { StatCard } from "../../ui/StatCard";
 import {
   listOwnerReviews,
   type OwnerReviewList,
@@ -26,24 +27,25 @@ function shortDevice(deviceId: string, browser: string, platform: string): strin
   return deviceId.length > 12 ? `${deviceId.slice(0, 10)}…` : deviceId;
 }
 
+const NO_FILTERS = {
+  search: "",
+  category: "all",
+  rating: 0,
+  posted: "all" as ReviewParams["posted"],
+  sort: "newest" as ReviewParams["sort"],
+  from: "",
+  to: "",
+};
+
 export function OwnerReviewsPanel({ credential }: { credential: string }) {
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("all");
-  const [rating, setRating] = useState(0);
-  const [posted, setPosted] = useState<ReviewParams["posted"]>("all");
-  const [sort, setSort] = useState<ReviewParams["sort"]>("newest");
-  const [dates, setDates] = useState({ from: "", to: "" });
-  const [appliedDates, setAppliedDates] = useState({ from: "", to: "" });
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<OwnerReviewList | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const params = useMemo<ReviewParams>(
-    () => ({ search: query, category, rating, posted, sort, from: appliedDates.from, to: appliedDates.to, page, pageSize: 20 }),
-    [query, category, rating, posted, sort, appliedDates, page]
-  );
+  const params = useMemo<ReviewParams>(() => ({ ...applied, page, pageSize: 20 }), [applied, page]);
 
   const load = useCallback(async () => {
     if (!credential) return;
@@ -62,143 +64,90 @@ export function OwnerReviewsPanel({ credential }: { credential: string }) {
     void load();
   }, [load]);
 
-  const applySearch = () => {
-    setQuery(search.trim());
-    setPage(1);
-  };
-
   const rows = data?.rows ?? [];
 
   return (
-    <div className="mt-4 space-y-4">
-      <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        {[
-          { label: "Reviews", value: data?.summary.total ?? 0 },
-          { label: "Rated", value: data?.summary.rated ?? 0 },
-          { label: "Average", value: data?.summary.average ? data.summary.average.toFixed(1) : "—" },
-          { label: "Posted", value: data?.summary.posted ?? 0 },
-        ].map((card) => (
-          <div key={card.label} className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-              {card.label}
-            </div>
-            <p className="mt-1.5 font-display text-2xl font-semibold text-white">{card.value}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="panel p-4">
-        <p className="mb-3 text-[11px] text-silver-500">
+    <div className="mt-4">
+      <ListLayout
+        title="User reviews"
+        summary={data ? `${data.total} review${data.total === 1 ? "" : "s"}` : "Loading…"}
+        cards={
+          <>
+            <StatCard label="Reviews" value={data?.summary.total ?? 0} icon={MessageSquare} loading={!data && !error} />
+            <StatCard label="Rated" value={data?.summary.rated ?? 0} icon={UserCheck} loading={!data && !error} />
+            <StatCard label="Average" value={data?.summary.average ? data.summary.average.toFixed(1) : "—"} icon={Star} loading={!data && !error} />
+            <StatCard label="Posted" value={data?.summary.posted ?? 0} icon={Send} loading={!data && !error} />
+          </>
+        }
+        onApply={() => {
+          setApplied({ ...draft, search: draft.search.trim() });
+          setPage(1);
+        }}
+        onReset={() => {
+          setDraft(NO_FILTERS);
+          setApplied(NO_FILTERS);
+          setPage(1);
+        }}
+        filters={
+          <>
+            <input
+              value={draft.search}
+              onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
+              placeholder="Search review, name or phone"
+              aria-label="Search review, name or phone"
+              className={`${FILTER_CONTROL} sm:w-56`}
+            />
+            <FilterSelect
+              label="Category"
+              value={draft.category}
+              onChange={(value) => setDraft((current) => ({ ...current, category: value }))}
+              options={[
+                { value: "all", label: "Any category" },
+                ...(data?.categories ?? []).map((item) => ({ value: item, label: item })),
+              ]}
+            />
+            <FilterSelect
+              label="Rating"
+              value={String(draft.rating)}
+              onChange={(value) => setDraft((current) => ({ ...current, rating: Number(value) }))}
+              options={[
+                { value: "0", label: "Any rating" },
+                ...[5, 4, 3, 2, 1].map((value) => ({ value: String(value), label: `${value} star${value > 1 ? "s" : ""}` })),
+              ]}
+            />
+            <FilterSelect
+              label="Posted"
+              value={draft.posted ?? "all"}
+              onChange={(value) => setDraft((current) => ({ ...current, posted: value as ReviewParams["posted"] }))}
+              options={[
+                { value: "all", label: "Posted: any" },
+                { value: "yes", label: "Submitted" },
+                { value: "no", label: "Not submitted" },
+              ]}
+            />
+            <FilterSelect
+              label="Sort"
+              value={draft.sort ?? "newest"}
+              onChange={(value) => setDraft((current) => ({ ...current, sort: value as ReviewParams["sort"] }))}
+              options={[
+                { value: "newest", label: "Newest first" },
+                { value: "oldest", label: "Oldest first" },
+                { value: "rating", label: "Top rated" },
+              ]}
+            />
+            <FilterDates from={draft.from} to={draft.to} onChange={(range) => setDraft((value) => ({ ...value, ...range }))} />
+          </>
+        }
+        actions={
+            <button type="button" onClick={() => void load()} className={LIST_ACTION}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+            </button>
+        }
+      >
+        <p className="text-[11px] text-silver-500">
           Every review event for your business. Scans counts repeat visits from the same visitor; a reviewed row that is not posted means the guest picked a rating but never submitted it.
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-[200px] flex-1">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
-              aria-hidden="true"
-            />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") applySearch();
-              }}
-              placeholder="Search review, name or phone"
-              className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={applySearch}
-            className="inline-flex min-h-[38px] items-center rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
-          >
-            Apply
-          </button>
-          <select
-            value={category}
-            onChange={(event) => {
-              setCategory(event.target.value);
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="all">Any category</option>
-            {(data?.categories ?? []).map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-          <select
-            value={rating}
-            onChange={(event) => {
-              setRating(Number(event.target.value));
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value={0}>Any rating</option>
-            {[5, 4, 3, 2, 1].map((value) => (
-              <option key={value} value={value}>
-                {value} star
-              </option>
-            ))}
-          </select>
-          <select
-            value={posted}
-            onChange={(event) => {
-              setPosted(event.target.value as ReviewParams["posted"]);
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="all">Posted: any</option>
-            <option value="yes">Submitted</option>
-            <option value="no">Not submitted</option>
-          </select>
-          <select
-            value={sort}
-            onChange={(event) => {
-              setSort(event.target.value as ReviewParams["sort"]);
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-            aria-label="Sort reviews"
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="rating">Top rated</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition-transform duration-150 hover:border-white/30 hover:text-white active:scale-90"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Refresh
-          </button>
-        </div>
-        <div className="mt-2">
-          <QuickRangePicker
-            from={dates.from}
-            to={dates.to}
-            onApply={(from, to) => {
-              setDates({ from, to });
-              setAppliedDates({ from, to });
-              setPage(1);
-            }}
-            onReset={() => {
-              setDates({ from: "", to: "" });
-              setAppliedDates({ from: "", to: "" });
-              setPage(1);
-            }}
-          />
-        </div>
-        <p className="mt-2 text-[10.5px] text-silver-600">
-          {data ? `${data.total} review${data.total === 1 ? "" : "s"}` : "Loading..."}
-        </p>
-        {error ? <p className="mt-2 text-[11.5px] text-red-300">{error}</p> : null}
-      </section>
+        {error ? <p role="alert" className="text-[11.5px] text-red-300">{error}</p> : null}
 
       <section className="panel overflow-hidden p-4">
         {loading && !data ? (
@@ -328,6 +277,7 @@ export function OwnerReviewsPanel({ credential }: { credential: string }) {
           </>
         )}
       </section>
+      </ListLayout>
     </div>
   );
 }

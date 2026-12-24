@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import {
+  Archive,
   Check,
+  Clock,
   ClipboardCopy,
   Loader2,
   Mail,
   RefreshCw,
-  Search,
   ShieldCheck,
   UserPlus,
   X,
@@ -24,15 +25,18 @@ import {
 import { PLAN_DURATIONS } from "../../../lib/plans";
 import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
-import { QuickRangePicker } from "../../ui/QuickRangePicker";
+import { FILTER_CONTROL, FilterDates, FilterSelect, LIST_ACTION, ListLayout } from "../../ui/ListLayout";
+import { StatCard } from "../../ui/StatCard";
 
-const STATUS_TABS: { id: "all" | SignupStatus; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "pending", label: "Pending" },
-  { id: "approved", label: "Approved" },
-  { id: "rejected", label: "Rejected" },
-  { id: "expired", label: "Expired" },
+const STATUS_OPTIONS = [
+  { value: "all", label: "All statuses" },
+  { value: "pending", label: "Pending" },
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Rejected" },
+  { value: "expired", label: "Expired" },
 ];
+
+const NO_FILTERS = { search: "", status: "all", from: "", to: "", pageSize: 10 };
 
 const STATUS_CLASS: Record<SignupStatus, string> = {
   pending: "border-amber-400/30 bg-amber-400/10 text-amber-200",
@@ -72,17 +76,14 @@ export function SignupsPanel({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [status, setStatus] = useState<"all" | SignupStatus>("all");
-  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
   const [acting, setActing] = useState("");
   const [mailConfigured, setMailConfigured] = useState(true);
   const [mail, setMail] = useState<{ id: string; draft: MailDraft } | null>(null);
   const [copied, setCopied] = useState("");
   const { confirm } = useConfirm();
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
 
   const load = useCallback(
     async (silent = false) => {
@@ -128,7 +129,8 @@ export function SignupsPanel({ token }: { token: string }) {
   }, [rows]);
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const { status, from: fromDate, to: toDate } = applied;
+    const needle = applied.search.trim().toLowerCase();
     return rows.filter((row) => {
       if (status !== "all" && row.status !== status) return false;
       const t = new Date(row.createdAt || 0).getTime();
@@ -146,12 +148,9 @@ export function SignupsPanel({ token }: { token: string }) {
         .toLowerCase()
         .includes(needle);
     });
-  }, [rows, status, query, fromDate, toDate]);
+  }, [rows, applied]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [status, query, fromDate, toDate, pageSize]);
-
+  const { pageSize } = applied;
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paged = visible.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -212,80 +211,86 @@ export function SignupsPanel({ token }: { token: string }) {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-amber-400">
-            <UserPlus className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div>
-            <p className="text-[13px] font-semibold text-white">Signup approvals</p>
-            <p className="text-[11px] text-silver-500">
-              Approve to create the business + owner login. The 24-hour window starts when the
-              visitor submits.
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500" aria-hidden="true" />
+    <div className="mt-5 space-y-4">
+      <ListLayout
+        title="Signups"
+        summary={busy && !rows.length ? "Loading…" : `${visible.length} of ${rows.length} shown`}
+        cards={
+          <>
+            <StatCard label="Signups" value={rows.length} icon={UserPlus} />
+            <StatCard label="Pending" value={counts.pending || 0} icon={Clock} />
+            <StatCard label="Approved" value={counts.approved || 0} icon={Check} tone="text-emerald-400" />
+            <StatCard label="Rejected / expired" value={(counts.rejected || 0) + (counts.expired || 0)} icon={Archive} />
+          </>
+        }
+        onApply={() => {
+          setApplied({ ...draft, search: draft.search.trim() });
+          setPage(1);
+        }}
+        onReset={() => {
+          setDraft(NO_FILTERS);
+          setApplied(NO_FILTERS);
+          setPage(1);
+        }}
+        filters={
+          <>
             <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              value={draft.search}
+              onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
               placeholder="Search name, email, city"
-              className="min-h-[36px] w-56 rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+              aria-label="Search name, email, city"
+              className={`${FILTER_CONTROL} sm:w-56`}
             />
-          </div>
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={busy}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/10 px-3 text-[11.5px] font-semibold text-silver-300 transition hover:text-white disabled:opacity-60"
-          >
-            {busy ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            Refresh
-          </button>
-          <QuickRangePicker
-            from={fromDate}
-            to={toDate}
-            onApply={(nextFrom, nextTo) => {
-              setFromDate(nextFrom);
-              setToDate(nextTo);
-            }}
-            onReset={() => {
-              setFromDate("");
-              setToDate("");
-            }}
-          />
-          <button type="button" onClick={() => downloadCsv("silveri-signups", visible, [{ header: "Business", value: (r) => r.businessName },{ header: "Owner", value: (r) => r.ownerName || "" },{ header: "Email", value: (r) => r.email },{ header: "Phone", value: (r) => r.phone || "" },{ header: "City", value: (r) => r.city || "" },{ header: "Status", value: (r) => r.status },{ header: "Created", value: (r) => r.createdAt }])} disabled={visible.length === 0} className="inline-flex min-h-[36px] items-center rounded-lg border border-white/15 px-3 text-[11px] font-semibold text-silver-300 transition hover:bg-white/5 disabled:opacity-40">Export CSV</button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        {STATUS_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setStatus(tab.id)}
-            className={clsx(
-              "inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition",
-              status === tab.id
-                ? "border-amber-400/40 bg-amber-400/10 text-amber-200"
-                : "border-white/10 text-silver-400 hover:text-silver-200"
-            )}
-          >
-            {tab.label}
-            <span className="rounded-full bg-white/[0.06] px-1.5 text-[10px] text-silver-400">
-              {counts[tab.id] || 0}
-            </span>
-          </button>
-        ))}
-      </div>
-
+            <FilterSelect
+              label="Status"
+              value={draft.status}
+              onChange={(value) => setDraft((current) => ({ ...current, status: value }))}
+              options={STATUS_OPTIONS}
+            />
+            <FilterSelect
+              label="Rows per page"
+              value={String(draft.pageSize)}
+              onChange={(value) => setDraft((current) => ({ ...current, pageSize: Number(value) }))}
+              options={[10, 20, 50].map((size) => ({ value: String(size), label: `${size} / page` }))}
+            />
+            <FilterDates from={draft.from} to={draft.to} onChange={(range) => setDraft((value) => ({ ...value, ...range }))} />
+          </>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsv("silveri-signups", visible, [
+                  { header: "Business", value: (r) => r.businessName },
+                  { header: "Owner", value: (r) => r.ownerName || "" },
+                  { header: "Email", value: (r) => r.email },
+                  { header: "Phone", value: (r) => r.phone || "" },
+                  { header: "City", value: (r) => r.city || "" },
+                  { header: "Status", value: (r) => r.status },
+                  { header: "Created", value: (r) => r.createdAt },
+                ])
+              }
+              disabled={visible.length === 0}
+              className={LIST_ACTION}
+            >
+              Export CSV
+            </button>
+            <button type="button" onClick={() => void load()} disabled={busy} className={LIST_ACTION}>
+              <RefreshCw className={clsx("h-3.5 w-3.5", busy && "animate-spin")} aria-hidden="true" /> Refresh
+            </button>
+          </>
+        }
+        pagination={
+          visible.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] text-silver-500">
+              <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="rounded border border-white/10 px-2 py-1 disabled:opacity-40">Prev</button>
+              <span>Page {safePage} / {totalPages}</span>
+              <button type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="rounded border border-white/10 px-2 py-1 disabled:opacity-40">Next</button>
+            </div>
+          ) : null
+        }
+      >
       <p className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-[11px] leading-relaxed text-silver-500">
         New requests refresh automatically every 20 seconds. Approve or Reject stays available for
         24 hours after signup; after that a request expires and the applicant must sign up again.
@@ -308,22 +313,6 @@ export function SignupsPanel({ token }: { token: string }) {
         </p>
       ) : null}
 
-      <div className="space-y-2">
-        {visible.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-silver-500">
-            <span>Showing {paged.length} of {visible.length} filtered ({rows.length} total)</span>
-            <div className="flex items-center gap-2">
-              <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="rounded border border-white/10 bg-ink-950/70 px-2 py-1 text-white">
-                <option value={10}>10 / page</option>
-                <option value={20}>20 / page</option>
-                <option value={50}>50 / page</option>
-              </select>
-              <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="rounded border border-white/10 px-2 py-1 disabled:opacity-40">Prev</button>
-              <span>Page {safePage} / {totalPages}</span>
-              <button type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="rounded border border-white/10 px-2 py-1 disabled:opacity-40">Next</button>
-            </div>
-          </div>
-        ) : null}
         <div className="overflow-x-auto rounded-2xl border border-white/10 bg-ink-900/40 p-2">
         <table className="w-full min-w-[900px] border-separate border-spacing-y-1 px-1 text-left">
           <thead>
@@ -440,7 +429,7 @@ export function SignupsPanel({ token }: { token: string }) {
           </tbody>
         </table>
         </div>
-      </div>
+      </ListLayout>
 
       {mail ? (
         <div

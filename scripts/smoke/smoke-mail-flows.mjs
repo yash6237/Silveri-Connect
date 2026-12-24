@@ -32,7 +32,7 @@ const env = {
   LOCAL_DB_FILE: path.join(dir, "mail.db"),
   MAIL_WEBHOOK_URL: `http://127.0.0.1:${inbox.address().port}/`,
 };
-for (const key of ["RESEND_API_KEY", "NETLIFY", "NETLIFY_BLOBS_CONTEXT", "AWS_LAMBDA_FUNCTION_NAME", "LOCAL_STORE_FILE"]) {
+for (const key of ["RESEND_API_KEY", "SMTP_USER", "SMTP_PASS", "NETLIFY", "NETLIFY_BLOBS_CONTEXT", "AWS_LAMBDA_FUNCTION_NAME", "LOCAL_STORE_FILE"]) {
   delete env[key];
 }
 const server = spawn(process.execPath, [path.join(root, "server", "index.js")], { cwd: root, env, stdio: "ignore" });
@@ -124,7 +124,21 @@ try {
   await call(`/api/admin/restaurants/${near.id}`, { method: "PATCH", token: admin, body: { endDate: inDays(3) } });
   await run();
   check("a new end date gets its own reminder", reminded() === 2);
-  /* @@NEXT@@ */
+
+  const known = await post("/api/owner/forgot", { email: one });
+  const unknown = await post("/api/owner/forgot", { email: "nobody@example.test" });
+  const resetToken = decodeURIComponent(
+    mails.filter((row) => row.to === one).at(-1).text.match(/reset\?token=([^\s]+)/)?.[1] || ""
+  );
+  check("reset link goes to the owner inbox", Boolean(resetToken));
+  check("reset link is never in the API answer", !JSON.stringify(known.json).includes(resetToken), known.json);
+  check("known and unknown emails get the same answer", JSON.stringify(known.json) === JSON.stringify(unknown.json));
+  check("unknown email gets no mail", !mails.some((row) => row.to === "nobody@example.test"));
+  check("short password rejected", (await post("/api/owner/reset", { token: resetToken, password: "123" })).status === 400);
+  check("reset password works", (await post("/api/owner/reset", { token: resetToken, password: "brandnew123" })).status === 200);
+  check("old password stops working", (await login(one)).status === 401);
+  check("new password works", (await post("/api/auth/login", { email: one, password: "brandnew123" })).status === 200);
+  check("reset link works once", (await post("/api/owner/reset", { token: resetToken, password: "another123" })).status === 410);
 } catch (error) {
   check("mail flow test runs", false, error.message);
 } finally {

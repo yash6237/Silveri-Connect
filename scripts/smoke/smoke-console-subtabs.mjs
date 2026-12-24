@@ -66,13 +66,13 @@ check(
 );
 check(
   "owner search follows the super-admin pattern",
-  customers.includes("<QuickRangePicker") && customers.includes("Apply") && ownerReviews.includes("<QuickRangePicker")
+  [customers, ownerReviews, reviews].every((page) => page.includes("<ListLayout") && page.includes("<FilterDates"))
 );
 check(
   "owner customer tables carry scan metadata",
   customers.includes("Scans") && customers.includes("Device") && ownerReviews.includes("Scans")
 );
-check("admin reviews tab follows the sidebar", reviews.includes('section?: "reviews" | "categories"'));
+check("admin reviews tab follows the sidebar", reviews.includes('section: "reviews" | "categories"'));
 check(
   "child panels exist",
   fs.existsSync(path.join(root, "src/components/product/owner/OwnerPlanPanel.tsx")) &&

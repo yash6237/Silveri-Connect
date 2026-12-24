@@ -2,13 +2,12 @@ import { useMemo, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
-  ClipboardCopy,
   KeyRound,
   Loader2,
   Mail,
   ShieldCheck,
 } from "lucide-react";
-import { forgotPassword, resetPassword, type MailDraft } from "../../lib/app-api";
+import { forgotPassword, resetPassword } from "../../lib/app-api";
 import { ProductShell } from "./ProductShell";
 
 const inputClass =
@@ -19,8 +18,7 @@ export function ForgotPasswordPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
-  const [mail, setMail] = useState<MailDraft | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [mailReady, setMailReady] = useState(true);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -29,22 +27,11 @@ export function ForgotPasswordPage() {
     try {
       const result = await forgotPassword(email.trim());
       setSent(true);
-      setMail(result.mail);
+      setMailReady(result.mailConfigured);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send the reset link.");
     } finally {
       setBusy(false);
-    }
-  };
-
-  const copyMail = async () => {
-    if (!mail) return;
-    try {
-      await navigator.clipboard.writeText(`Subject: ${mail.subject}\n\n${mail.body}`);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      /* clipboard blocked — the text stays visible */
     }
   };
 
@@ -96,43 +83,14 @@ export function ForgotPasswordPage() {
           </form>
 
           {sent ? (
-            <div className="mt-4 space-y-2">
-              <p
-                role="status"
-                className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-emerald-200"
-              >
-                {mail
-                  ? "Reset link ready. Open it below."
-                  : "If that email belongs to an owner account, a reset link was created."}
-              </p>
-              {mail ? (
-                <div className="rounded-xl border border-white/10 bg-ink-950/60 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                      Reset draft
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void copyMail()}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[10.5px] font-semibold text-silver-300 transition hover:text-white"
-                    >
-                      <ClipboardCopy className="h-3 w-3" aria-hidden="true" /> {copied ? "Copied" : "Copy"}
-                    </button>
-                  </div>
-                  {mail.link ? (
-                    <a
-                      href={mail.link}
-                      className="mt-1.5 inline-flex items-center gap-1 break-all text-[11.5px] font-semibold text-amber-300 hover:text-amber-200"
-                    >
-                      Open reset link <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    </a>
-                  ) : null}
-                  <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10.5px] leading-relaxed text-silver-400">
-                    {mail.body}
-                  </pre>
-                </div>
-              ) : null}
-            </div>
+            <p
+              role="status"
+              className="mt-4 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-emerald-200"
+            >
+              {mailReady
+                ? "If that email belongs to an owner account, a reset link is on its way. Check your inbox and spam folder."
+                : "Reset emails are not available right now. Please contact Silveri Connect to change your password."}
+            </p>
           ) : null}
 
           <p className="mt-4 border-t border-white/5 pt-3 text-center text-[11px] text-silver-500">

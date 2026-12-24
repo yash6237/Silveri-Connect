@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Inbox, Mail, RefreshCw } from "lucide-react";
+import { CheckCircle2, Inbox, Mail, Phone, RefreshCw } from "lucide-react";
 import {
   listLeads,
   markLeadsSeen,
   updateLeadStatus,
 } from "../../../lib/app-api";
+import { downloadCsv } from "../../../lib/csv";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
+import { FILTER_CONTROL, FilterSelect, LIST_ACTION, ListLayout } from "../../ui/ListLayout";
 import { StatCard } from "../../ui/StatCard";
 import { useConfirm } from "../../ui/ConfirmDialog";
 import { useToast } from "../../ui/Toast";
@@ -31,12 +33,14 @@ function needOf(lead: Lead): string {
   return lead.message || lead.why || "";
 }
 
+const NO_FILTERS = { search: "", status: "all" };
+
 export function LeadsPanel({ token }: { token: string }) {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
   const [busyId, setBusyId] = useState("");
   const { confirm } = useConfirm();
   const { success, error: showError } = useToast();
@@ -68,9 +72,9 @@ export function LeadsPanel({ token }: { token: string }) {
   }, [load]);
 
   const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = applied.search.trim().toLowerCase();
     return leads.filter((lead) => {
-      if (status !== "all" && (lead.status || "new") !== status) return false;
+      if (applied.status !== "all" && (lead.status || "new") !== applied.status) return false;
       if (!term) return true;
       return [lead.name, lead.email, lead.business, lead.city, lead.phone, needOf(lead)]
         .filter(Boolean)
@@ -78,9 +82,9 @@ export function LeadsPanel({ token }: { token: string }) {
         .toLowerCase()
         .includes(term);
     });
-  }, [leads, search, status]);
+  }, [leads, applied]);
 
-  const newCount = leads.filter((lead) => (lead.status || "new") === "new").length;
+  const countOf = (status: string) => leads.filter((lead) => (lead.status || "new") === status).length;
 
   async function changeStatus(lead: Lead, nextStatus: string) {
     setBusyId(lead.id);
@@ -190,68 +194,82 @@ export function LeadsPanel({ token }: { token: string }) {
   ];
 
   return (
-    <div className="mt-5 space-y-4">
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-        <StatCard label="Total leads" value={leads.length} icon={Inbox} loading={loading} error={error} />
-        <StatCard label="New leads" value={newCount} icon={Mail} tone="text-amber-400" loading={loading} error={error} />
-        <StatCard label="Contacted" value={leads.length - newCount} icon={CheckCircle2} tone="text-emerald-400" loading={loading} error={error} />
-      </div>
-
-      <section className="panel p-4 sm:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-300">
-              Leads
-            </h2>
-            <p className="mt-0.5 text-[11px] text-silver-500">
-              Every request from the website, newest first. Admin only.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-2 text-[11px] hover:bg-white/5"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
-          </button>
-        </div>
+    <div className="mt-5">
+      <ListLayout
+        title="Leads"
+        summary={loading && !leads.length ? "Loading…" : `${filtered.length} of ${leads.length} shown · newest first`}
+        cards={
+          <>
+            <StatCard label="Total leads" value={leads.length} icon={Inbox} loading={loading} error={error} />
+            <StatCard label="New leads" value={countOf("new")} icon={Mail} loading={loading} error={error} />
+            <StatCard label="Contacted" value={countOf("contacted")} icon={Phone} loading={loading} error={error} />
+            <StatCard label="Done" value={countOf("done")} icon={CheckCircle2} tone="text-emerald-400" loading={loading} error={error} />
+          </>
+        }
+        onApply={() => setApplied(draft)}
+        onReset={() => {
+          setDraft(NO_FILTERS);
+          setApplied(NO_FILTERS);
+        }}
+        filters={
+          <>
+            <input
+              value={draft.search}
+              onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
+              placeholder="Search name, email, business"
+              aria-label="Search name, email, business"
+              className={`${FILTER_CONTROL} sm:w-56`}
+            />
+            <FilterSelect
+              label="Status"
+              value={draft.status}
+              onChange={(value) => setDraft((current) => ({ ...current, status: value }))}
+              options={[
+                { value: "all", label: "All statuses" },
+                { value: "new", label: "New" },
+                { value: "contacted", label: "Contacted" },
+                { value: "done", label: "Done" },
+              ]}
+            />
+          </>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsv("silveri-leads", filtered, [
+                  { header: "Name", value: (row) => row.name },
+                  { header: "Email", value: (row) => row.email },
+                  { header: "Business", value: (row) => row.business },
+                  { header: "Phone", value: (row) => row.phone },
+                  { header: "City", value: (row) => row.city },
+                  { header: "Products", value: (row) => (row.products || []).join("; ") },
+                  { header: "Need", value: needOf },
+                  { header: "Status", value: (row) => row.status || "new" },
+                  { header: "Created", value: (row) => row.createdAt },
+                ])
+              }
+              disabled={filtered.length === 0}
+              className={LIST_ACTION}
+            >
+              Export CSV
+            </button>
+            <button type="button" onClick={() => void load()} className={LIST_ACTION}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+            </button>
+          </>
+        }
+      >
         <DataTable
           rows={filtered}
           columns={columns}
           rowKey={(row) => row.id}
           loading={loading}
           error={error}
-          empty={leads.length === 0 ? "No leads yet." : "No leads match this search."}
-          search={{ value: search, onChange: setSearch, placeholder: "Search name, email, business" }}
-          toolbar={
-            <select
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              aria-label="Filter leads by status"
-              className="rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-xs text-white"
-            >
-              <option value="all">All statuses</option>
-              <option value="new">New</option>
-              <option value="contacted">Contacted</option>
-              <option value="done">Done</option>
-            </select>
-          }
-          csv={{
-            filename: "silveri-leads",
-            columns: [
-              { header: "Name", value: (row) => row.name },
-              { header: "Email", value: (row) => row.email },
-              { header: "Business", value: (row) => row.business },
-              { header: "Phone", value: (row) => row.phone },
-              { header: "City", value: (row) => row.city },
-              { header: "Products", value: (row) => (row.products || []).join("; ") },
-              { header: "Need", value: needOf },
-              { header: "Status", value: (row) => row.status || "new" },
-              { header: "Created", value: (row) => row.createdAt },
-            ],
-          }}
+          empty={leads.length === 0 ? "No leads yet." : "No leads match these filters."}
         />
-      </section>
+      </ListLayout>
     </div>
   );
 }

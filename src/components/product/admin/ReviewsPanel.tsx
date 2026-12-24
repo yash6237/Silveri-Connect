@@ -2,17 +2,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import {
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Eye,
+  FileText,
   Loader2,
   MessageSquare,
   Pencil,
   Plus,
+  QrCode,
   RefreshCw,
-  Search,
+  Send,
   ShieldCheck,
   Star,
+  Store,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -30,8 +35,8 @@ import {
 } from "../../../lib/app-api";
 import { downloadCsv } from "../../../lib/csv";
 import { useConfirm } from "../../ui/ConfirmDialog";
-import { HoverTabs } from "../../ui/HoverTabs";
-import { QuickRangePicker } from "../../ui/QuickRangePicker";
+import { FILTER_CONTROL, FilterDates, FilterSelect, LIST_ACTION, ListLayout } from "../../ui/ListLayout";
+import { StatCard } from "../../ui/StatCard";
 import { BusinessLogo } from "../BusinessLogo";
 
 type CategoryType = "restaurant" | "salon" | "shop";
@@ -76,6 +81,18 @@ function initials(name: string): string {
     .join("");
 }
 
+const NO_FILTERS = {
+  search: "",
+  businessId: "",
+  category: "all",
+  rating: 0,
+  posted: "all" as ReviewParams["posted"],
+  sort: "newest" as ReviewParams["sort"],
+  from: "",
+  to: "",
+  pageSize: 20,
+};
+
 /**
  * Reviews across every business: rating-only, picked text, Google posts and
  * private notes. The category manager beside it edits the chips guests see on
@@ -85,13 +102,11 @@ export function ReviewsPanel({
   token,
   restaurants,
   section,
-  onSectionChange,
 }: {
   token: string;
   restaurants: Restaurant[];
-  /** Driven by the sidebar child tab when the parent console provides it. */
-  section?: "reviews" | "categories";
-  onSectionChange?: (section: "reviews" | "categories") => void;
+  /** Driven by the sidebar child tab. */
+  section: "reviews" | "categories";
 }) {
   const [data, setData] = useState<AdminReviewList | null>(null);
   const [loading, setLoading] = useState(false);
@@ -102,47 +117,12 @@ export function ReviewsPanel({
     [restaurants]
   );
 
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [businessId, setBusinessId] = useState("");
-  const [category, setCategory] = useState("all");
-  const [rating, setRating] = useState(0);
-  const [posted, setPosted] = useState<ReviewParams["posted"]>("all");
-  const [sort, setSort] = useState<ReviewParams["sort"]>("newest");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [internalTab, setInternalTab] = useState<"reviews" | "categories">("reviews");
-  const tab = section ?? internalTab;
-  const setTab = (next: "reviews" | "categories") => {
-    setInternalTab(next);
-    onSectionChange?.(next);
-  };
+  const tab = section;
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setQuery(search.trim());
-      setPage(1);
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [search]);
-
-  const params = useMemo<ReviewParams>(
-    () => ({
-      search: query,
-      businessId,
-      category,
-      rating,
-      posted,
-      sort,
-      from,
-      to,
-      page,
-      pageSize,
-    }),
-    [query, businessId, category, rating, posted, sort, from, to, page, pageSize]
-  );
+  const params = useMemo<ReviewParams>(() => ({ ...applied, page }), [applied, page]);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -166,188 +146,129 @@ export function ReviewsPanel({
 
   return (
     <div className="space-y-4">
-      <HoverTabs
-        label="Reviews sections"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { id: "reviews", label: "Reviews" },
-          { id: "categories", label: "Review categories" },
-        ]}
-      />
-
       {tab === "reviews" ? (
-        <>
-      <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        {[
-          { label: "Reviews", value: summary?.total ?? 0 },
-          { label: "Average rating", value: summary ? summary.average.toFixed(1) : "0.0" },
-          { label: "Posted to Google", value: summary?.posted ?? 0 },
-          { label: "With text", value: summary?.withText ?? 0 },
-          { label: "Scanned first", value: summary?.scanned ?? 0 },
-          { label: "Categories used", value: summary?.categories ?? 0 },
-          { label: "Rated", value: summary?.rated ?? 0 },
-          {
-            label: "Businesses",
-            value: summary?.businesses ?? new Set(rows.map((row) => row.businessId)).size,
-          },
-        ].map((card) => (
-          <div key={card.label} className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-              {card.label}
-            </p>
-            <p className="mt-1.5 font-display text-2xl font-semibold text-white">{card.value}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="panel p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-[190px] flex-1">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
-              aria-hidden="true"
-            />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search business, customer, review"
-              className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
-            />
-          </label>
-          <QuickRangePicker
-            from={from}
-            to={to}
-            onApply={(nextFrom, nextTo) => {
-              setFrom(nextFrom);
-              setTo(nextTo);
-              setPage(1);
-            }}
-            onReset={() => {
-              setFrom("");
-              setTo("");
-              setPage(1);
-            }}
-          />
-          <select
-            value={businessId}
-            onChange={(event) => {
-              setBusinessId(event.target.value);
-              setPage(1);
-            }}
-            className="min-h-[38px] max-w-[190px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="">All businesses</option>
-            {restaurants.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={category}
-            onChange={(event) => {
-              setCategory(event.target.value);
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="all">Any category</option>
-            {(data?.categories ?? []).map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-          <select
-            value={rating}
-            onChange={(event) => {
-              setRating(Number(event.target.value));
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value={0}>Any rating</option>
-            {[5, 4, 3, 2, 1].map((value) => (
-              <option key={value} value={value}>
-                {value} star{value > 1 ? "s" : ""}
-              </option>
-            ))}
-          </select>
-          <select
-            value={posted}
-            onChange={(event) => {
-              setPosted(event.target.value as ReviewParams["posted"]);
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="all">Posted: any</option>
-            <option value="yes">Posted to Google</option>
-            <option value="no">Not posted</option>
-          </select>
-          <select
-            value={sort}
-            onChange={(event) => {
-              setSort(event.target.value as ReviewParams["sort"]);
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="rating">Highest rating</option>
-          </select>
-          <select
-            value={pageSize}
-            onChange={(event) => {
-              setPageSize(Number(event.target.value));
-              setPage(1);
-            }}
-            className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none"
-          >
-            {[10, 20, 50, 100].map((size) => (
-              <option key={size} value={size}>
-                {size} / page
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() =>
-              downloadCsv("silveri-reviews", rows, [
-                { header: "When", value: (r) => r.ts },
-                { header: "Business", value: (r) => r.businessName },
-                { header: "Customer", value: (r) => r.customerName || "" },
-                { header: "Phone", value: (r) => r.customerPhone || "" },
-                { header: "Rating", value: (r) => r.rating || "" },
-                { header: "Type", value: (r) => r.type },
-                { header: "Category", value: (r) => r.category || "" },
-                { header: "Review", value: (r) => r.review || "" },
-                { header: "Posted", value: (r) => (r.posted ? "yes" : "no") },
-              ])
-            }
-            disabled={rows.length === 0}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:border-white/30 hover:text-white disabled:opacity-40"
-          >
-            Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition-transform duration-150 hover:border-white/30 hover:text-white active:scale-90"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Refresh
-          </button>
-        </div>
-        <p className="mt-2 text-[10.5px] text-silver-600">
-          {data
+      <ListLayout
+        title="Reviews"
+        summary={
+          data
             ? `${data.total} review event${data.total === 1 ? "" : "s"} · posted counts real Google clicks only`
-            : "Loading reviews…"}
-        </p>
-        {error ? <p className="mt-2 text-[11.5px] text-red-300">{error}</p> : null}
-      </section>
+            : "Loading…"
+        }
+        cards={
+          <>
+            <StatCard label="Reviews" value={summary?.total ?? 0} icon={MessageSquare} loading={!data && !error} />
+            <StatCard label="Average rating" value={summary ? summary.average.toFixed(1) : "0.0"} icon={Star} loading={!data && !error} />
+            <StatCard label="Posted to Google" value={summary?.posted ?? 0} icon={Send} loading={!data && !error} />
+            <StatCard label="With text" value={summary?.withText ?? 0} icon={FileText} loading={!data && !error} />
+            <StatCard label="Scanned first" value={summary?.scanned ?? 0} icon={QrCode} loading={!data && !error} />
+            <StatCard label="Categories used" value={summary?.categories ?? 0} icon={Tag} loading={!data && !error} />
+            <StatCard label="Rated" value={summary?.rated ?? 0} icon={CheckCircle2} loading={!data && !error} />
+            <StatCard label="Businesses" value={summary?.businesses ?? new Set(rows.map((row) => row.businessId)).size} icon={Store} loading={!data && !error} />
+          </>
+        }
+        onApply={() => {
+          setApplied({ ...draft, search: draft.search.trim() });
+          setPage(1);
+        }}
+        onReset={() => {
+          setDraft(NO_FILTERS);
+          setApplied(NO_FILTERS);
+          setPage(1);
+        }}
+        filters={
+          <>
+            <input
+              value={draft.search}
+              onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
+              placeholder="Search business, customer, review"
+              aria-label="Search business, customer, review"
+              className={`${FILTER_CONTROL} sm:w-60`}
+            />
+            <FilterSelect
+              label="Business"
+              value={draft.businessId}
+              onChange={(value) => setDraft((current) => ({ ...current, businessId: value }))}
+              options={[
+                { value: "", label: "All businesses" },
+                ...restaurants.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+            />
+            <FilterSelect
+              label="Category"
+              value={draft.category}
+              onChange={(value) => setDraft((current) => ({ ...current, category: value }))}
+              options={[
+                { value: "all", label: "Any category" },
+                ...(data?.categories ?? []).map((item) => ({ value: item, label: item })),
+              ]}
+            />
+            <FilterSelect
+              label="Rating"
+              value={String(draft.rating)}
+              onChange={(value) => setDraft((current) => ({ ...current, rating: Number(value) }))}
+              options={[
+                { value: "0", label: "Any rating" },
+                ...[5, 4, 3, 2, 1].map((value) => ({ value: String(value), label: `${value} star${value > 1 ? "s" : ""}` })),
+              ]}
+            />
+            <FilterSelect
+              label="Google"
+              value={draft.posted ?? "all"}
+              onChange={(value) => setDraft((current) => ({ ...current, posted: value as ReviewParams["posted"] }))}
+              options={[
+                { value: "all", label: "Google: any" },
+                { value: "yes", label: "Posted" },
+                { value: "no", label: "Not posted" },
+              ]}
+            />
+            <FilterSelect
+              label="Sort"
+              value={draft.sort ?? "newest"}
+              onChange={(value) => setDraft((current) => ({ ...current, sort: value as ReviewParams["sort"] }))}
+              options={[
+                { value: "newest", label: "Newest first" },
+                { value: "oldest", label: "Oldest first" },
+                { value: "rating", label: "Highest rating" },
+              ]}
+            />
+            <FilterSelect
+              label="Rows per page"
+              value={String(draft.pageSize)}
+              onChange={(value) => setDraft((current) => ({ ...current, pageSize: Number(value) }))}
+              options={[10, 20, 50, 100].map((size) => ({ value: String(size), label: `${size} / page` }))}
+            />
+            <FilterDates from={draft.from} to={draft.to} onChange={(range) => setDraft((value) => ({ ...value, ...range }))} />
+          </>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsv("silveri-reviews", rows, [
+                  { header: "When", value: (r) => r.ts },
+                  { header: "Business", value: (r) => r.businessName },
+                  { header: "Customer", value: (r) => r.customerName || "" },
+                  { header: "Phone", value: (r) => r.customerPhone || "" },
+                  { header: "Rating", value: (r) => r.rating || "" },
+                  { header: "Type", value: (r) => r.type },
+                  { header: "Category", value: (r) => r.category || "" },
+                  { header: "Review", value: (r) => r.review || "" },
+                  { header: "Posted", value: (r) => (r.posted ? "yes" : "no") },
+                ])
+              }
+              disabled={rows.length === 0}
+              className={LIST_ACTION}
+            >
+              Export CSV
+            </button>
+            <button type="button" onClick={() => void load()} className={LIST_ACTION}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+            </button>
+          </>
+        }
+      >
+        {error ? <p role="alert" className="text-[11.5px] text-red-300">{error}</p> : null}
 
       <section className="panel overflow-hidden p-4">
         {loading && !data ? (
@@ -536,8 +457,7 @@ export function ReviewsPanel({
           </>
         )}
       </section>
-
-        </>
+      </ListLayout>
       ) : null}
 
       {tab === "categories" ? <CategoryManager token={token} restaurants={restaurants} /> : null}

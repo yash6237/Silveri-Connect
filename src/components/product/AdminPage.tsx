@@ -100,7 +100,7 @@ import { StatCard } from "../ui/StatCard";
 import { DataTable } from "../ui/DataTable";
 import { BusinessMultiSelect } from "../ui/BusinessMultiSelect";
 import { QuickRangePicker } from "../ui/QuickRangePicker";
-import { FILTER_CONTROL, FilterSelect, ListLayout } from "../ui/ListLayout";
+import { FILTER_CONTROL, FilterDates, FilterSelect, LIST_ACTION, ListLayout } from "../ui/ListLayout";
 import { getAdminQueue, type AdminQueueRow } from "../../lib/app-api";
 import { ConfirmProvider, useConfirm } from "../ui/ConfirmDialog";
 import { ToastProvider, useToast } from "../ui/Toast";
@@ -503,6 +503,7 @@ function AdminConsole() {
   const [queueTotal, setQueueTotal] = useState(0);
   const [queuePage, setQueuePage] = useState(1);
   const [queuePageSize, setQueuePageSize] = useState(20);
+  const [queueSizeDraft, setQueueSizeDraft] = useState(20);
   const [queueFrom, setQueueFrom] = useState("");
   const [queueTo, setQueueTo] = useState("");
   const [queueApplied, setQueueApplied] = useState<{ from: string; to: string }>({ from: "", to: "" });
@@ -3211,7 +3212,6 @@ function AdminConsole() {
           token={token}
           restaurants={restaurants}
           section={view === "reviews-categories" ? "categories" : "reviews"}
-          onSectionChange={(next) => setView(next === "categories" ? "reviews-categories" : "reviews")}
         />
       ) : null}
 
@@ -3228,15 +3228,76 @@ function AdminConsole() {
       {view === "business-queue-activity" ? (
         <div className="space-y-4">
           <ModuleActivityPanel key="queue" token={token} module="queue" restaurants={restaurants} />
-          <section className="panel p-4">
-            <div className="mb-3">
-              <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-                Guest tokens
-              </h2>
-              <p className="mt-0.5 text-[11px] text-silver-500">
-                Guest tokens across all businesses using the waiting-queue module.
-              </p>
-            </div>
+          <ListLayout
+            title="Guest tokens"
+            summary={`${queueTotal} ${queueTotal === 1 ? "token" : "tokens"} across all businesses`}
+            onApply={() => {
+              setQueueApplied({ from: queueFrom, to: queueTo });
+              setQueuePageSize(queueSizeDraft);
+              setQueuePage(1);
+            }}
+            onReset={() => {
+              setQueueFrom("");
+              setQueueTo("");
+              setQueueApplied({ from: "", to: "" });
+              setQueueSizeDraft(20);
+              setQueuePageSize(20);
+              setQueuePage(1);
+            }}
+            filters={
+              <>
+                <FilterDates
+                  from={queueFrom}
+                  to={queueTo}
+                  onChange={(range) => {
+                    setQueueFrom(range.from);
+                    setQueueTo(range.to);
+                  }}
+                />
+                <FilterSelect
+                  label="Waiting guests rows per page"
+                  value={String(queueSizeDraft)}
+                  onChange={(value) => setQueueSizeDraft(Number(value))}
+                  options={[10, 20, 50, 100].map((size) => ({ value: String(size), label: `${size} / page` }))}
+                />
+              </>
+            }
+            actions={
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const data = await getAdminQueue(token, {
+                      from: queueApplied.from || undefined,
+                      to: queueApplied.to || undefined,
+                      page: 1,
+                      pageSize: 1000,
+                    });
+                    downloadCsv("silveri-waiting-guests", data.rows || [], [
+                      { header: "Day", value: (row) => row.day },
+                      { header: "Business", value: (row) => row.businessName },
+                      { header: "Business ID", value: (row) => row.businessId },
+                      { header: "Guest", value: (row) => row.name },
+                      { header: "Phone", value: (row) => row.phone },
+                      { header: "Token", value: (row) => row.token ?? "" },
+                      { header: "Party size", value: (row) => row.partySize ?? "" },
+                      { header: "Status", value: (row) => row.status },
+                      { header: "Joined", value: (row) => row.joinedAt },
+                      { header: "Device ID", value: (row) => row.deviceId ?? "" },
+                      { header: "IP", value: (row) => row.ip ?? "" },
+                      { header: "User agent", value: (row) => row.userAgent ?? "" },
+                    ]);
+                    pushSuccess("Waiting guests exported.");
+                  } catch (err) {
+                    pushError(err instanceof Error ? err.message : "Export failed.");
+                  }
+                }}
+                className={LIST_ACTION}
+              >
+                Export all CSV
+              </button>
+            }
+          >
             <DataTable<AdminQueueRow>
               rows={queueRows}
               loading={queueLoading}
@@ -3250,85 +3311,16 @@ function AdminConsole() {
                 { key: "token", header: "Token", cell: (row) => row.token ?? "—" },
                 { key: "party", header: "Party", cell: (row) => row.partySize ?? "—" },
                 { key: "status", header: "Status", cell: (row) => row.status },
-                { key: "joined", header: "Joined", cell: (row) => row.joinedAt || "—" },
+                { key: "joined", header: "Joined", cell: (row) => (row.joinedAt ? new Date(row.joinedAt).toLocaleString() : "—") },
               ]}
-              dateFilter={{
-                from: queueFrom,
-                to: queueTo,
-                onFromChange: setQueueFrom,
-                onToChange: setQueueTo,
-                onApply: () => {
-                  setQueueApplied({ from: queueFrom, to: queueTo });
-                  setQueuePage(1);
-                },
-                onReset: () => {
-                  setQueueFrom("");
-                  setQueueTo("");
-                  setQueueApplied({ from: "", to: "" });
-                  setQueuePage(1);
-                },
-              }}
               pagination={{
                 page: queuePage,
                 pageSize: queuePageSize,
                 total: queueTotal,
                 onPageChange: setQueuePage,
               }}
-              toolbar={
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="text-[11px] text-silver-400">
-                    Rows
-                    <select
-                      value={queuePageSize}
-                      onChange={(event) => {
-                        setQueuePageSize(Number(event.target.value));
-                        setQueuePage(1);
-                      }}
-                      className="ml-1 min-h-[32px] rounded-lg border border-white/15 bg-ink-950/70 px-2 text-[11px] text-white"
-                      aria-label="Waiting guests rows per page"
-                    >
-                      {[10, 20, 50, 100].map((size) => (
-                        <option key={size} value={size}>{size}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const data = await getAdminQueue(token, {
-                        from: queueApplied.from || undefined,
-                        to: queueApplied.to || undefined,
-                        page: 1,
-                        pageSize: 1000,
-                      });
-                      downloadCsv("silveri-waiting-guests", data.rows || [], [
-                        { header: "Day", value: (row) => row.day },
-                        { header: "Business", value: (row) => row.businessName },
-                        { header: "Business ID", value: (row) => row.businessId },
-                        { header: "Guest", value: (row) => row.name },
-                        { header: "Phone", value: (row) => row.phone },
-                        { header: "Token", value: (row) => row.token ?? "" },
-                        { header: "Party size", value: (row) => row.partySize ?? "" },
-                        { header: "Status", value: (row) => row.status },
-                        { header: "Joined", value: (row) => row.joinedAt },
-                        { header: "Device ID", value: (row) => row.deviceId ?? "" },
-                        { header: "IP", value: (row) => row.ip ?? "" },
-                        { header: "User agent", value: (row) => row.userAgent ?? "" },
-                      ]);
-                      pushSuccess("Waiting guests exported.");
-                    } catch (err) {
-                      pushError(err instanceof Error ? err.message : "Export failed.");
-                    }
-                  }}
-                  className="inline-flex min-h-[32px] items-center rounded-lg border border-white/15 px-2.5 py-1.5 text-[10.5px] font-semibold text-silver-200 transition hover:border-white/30 hover:text-white"
-                >
-                  Export all CSV
-                  </button>
-                </div>
-              }
             />
-          </section>
+          </ListLayout>
         </div>
       ) : null}
 

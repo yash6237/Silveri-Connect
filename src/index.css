@@ -529,5 +529,22 @@
   box-shadow: 0 1px 0 0 rgba(0, 0, 0, 0.05) inset;
 }
 
+/* ------------------------------------------------------------------ */
+/* Dropdowns. The browser arrow sits against the border and ignores    */
+/* padding, so every <select> draws the same chevron as our own menus. */
+/* Outside @layer on purpose: it must win over px-* on each select.    */
+/* ------------------------------------------------------------------ */
+select:not([multiple]) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a89f90' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
+  background-size: 0.875rem;
+  text-overflow: ellipsis;
+}
 
-
+.console-shell[data-theme="light"] select:not([multiple]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}

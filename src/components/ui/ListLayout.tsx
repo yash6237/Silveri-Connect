@@ -10,6 +10,10 @@ import { quickRanges } from "./QuickRangePicker";
 export const FILTER_CONTROL =
   "min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none";
 
+/** Small button on the title row of a list: Export CSV, Refresh. */
+export const LIST_ACTION =
+  "inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 px-3 text-[11px] font-semibold text-silver-200 transition hover:border-white/30 hover:text-white disabled:opacity-40";
+
 export function ListLayout({
   title,
   summary,

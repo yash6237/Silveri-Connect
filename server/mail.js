@@ -3,9 +3,12 @@
  *
  * No mail provider is configured out of the box, so the default behaviour is
  * "draft mode": the API returns a ready subject + body that the admin can copy
- * from the dashboard. Set RESEND_API_KEY (or MAIL_WEBHOOK_URL) and the exact
- * same endpoint starts sending for real - no code change needed.
+ * from the dashboard. Set SMTP_USER + SMTP_PASS (Gmail by default),
+ * RESEND_API_KEY or MAIL_WEBHOOK_URL and the exact same endpoint starts sending
+ * for real - no code change needed.
  */
+
+import nodemailer from "nodemailer";
 
 import { passwordResetMail, signupApprovalMail } from "./signup.js";
 
@@ -13,7 +16,13 @@ import { passwordResetMail, signupApprovalMail } from "./signup.js";
 // drafts stay in signup.js so existing callers and smoke tests keep working.
 export { passwordResetMail, signupApprovalMail };
 
-const MAIL_FROM = process.env.MAIL_FROM || "Silveri Connect <onboarding@resend.dev>";
+const SMTP_USER = (process.env.SMTP_USER || "").trim();
+// Google shows app passwords in groups of four; the spaces are not part of it.
+const SMTP_PASS = (process.env.SMTP_PASS || "").replace(/\s+/g, "");
+const SMTP_HOST = process.env.SMTP_HOST || "smtp.gmail.com";
+const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
+const MAIL_FROM =
+  process.env.MAIL_FROM || `Silveri Connect <${SMTP_USER && SMTP_PASS ? SMTP_USER : "onboarding@resend.dev"}>`;
 const REPLY_TO = process.env.MAIL_REPLY_TO || "";
 
 function clean(value, max = 200) {
@@ -29,7 +38,9 @@ export function mailStatus() {
     ? "resend"
     : process.env.MAIL_WEBHOOK_URL
       ? "webhook"
-      : "none";
+      : SMTP_USER && SMTP_PASS
+        ? "smtp"
+        : "none";
   return { provider, configured: provider !== "none", from: MAIL_FROM };
 }
 
@@ -164,6 +175,22 @@ async function postJson(url, headers, payload) {
   return { ok: res.ok, status: res.status, data };
 }
 
+let transport = null;
+function smtpTransport() {
+  transport ||= nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: SMTP_PORT,
+    secure: SMTP_PORT === 465,
+    // Never send the password in clear text, except to this machine in tests.
+    requireTLS: SMTP_PORT !== 465 && SMTP_HOST !== "127.0.0.1",
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 8000,
+  });
+  return transport;
+}
+
 /**
  * Send one plain-text mail. Returns { sent, provider, id?, error? } and never
  * throws, so an admin action cannot fail just because mail is not configured.
@@ -198,6 +225,29 @@ export async function sendMail({ to, subject, body }) {
       return { sent: false, provider: "webhook", error: `Mail webhook failed (${result.status}).` };
     }
     return { sent: true, provider: "webhook" };
+  }
+
+  if (status.provider === "smtp") {
+    try {
+      const info = await smtpTransport().sendMail({
+        from: MAIL_FROM,
+        to,
+        subject,
+        text: body,
+        replyTo: REPLY_TO || undefined,
+      });
+      return { sent: true, provider: "smtp", id: info.messageId || "" };
+    } catch (err) {
+      console.warn("[mail] smtp failed", err?.code || "");
+      return {
+        sent: false,
+        provider: "smtp",
+        error:
+          err?.code === "EAUTH"
+            ? "The mail account rejected the login. Gmail needs an app password."
+            : "Mail delivery failed.",
+      };
+    }
   }
 
   return { sent: false, provider: "none", error: "Mail provider not configured - copy the draft instead." };

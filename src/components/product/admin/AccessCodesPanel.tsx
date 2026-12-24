@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
-import { CalendarPlus, Copy, Info, KeyRound, Loader2, RefreshCw, ShieldOff, Undo2 } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarPlus, CheckCircle2, Copy, Info, KeyRound, Loader2, RefreshCw, ShieldOff, TimerOff, Undo2, Users } from "lucide-react";
 import {
   copyText,
   createAccessCode,
@@ -15,6 +15,18 @@ import {
 } from "../../../lib/app-api";
 import { CLIENT_COMBOS } from "../../../lib/entitlements";
 import { useConfirm } from "../../ui/ConfirmDialog";
+import { FILTER_CONTROL, FilterSelect, LIST_ACTION, ListLayout } from "../../ui/ListLayout";
+import { StatCard } from "../../ui/StatCard";
+
+const NO_FILTERS = { search: "", businessId: "", state: "all" };
+
+type CodeState = "Active" | "Locked" | "Expired" | "Revoked";
+
+function codeState(code: AccessCode): CodeState {
+  if (code.revokedAt) return "Revoked";
+  if (code.expiresAt !== null && code.expiresAt <= Date.now()) return "Expired";
+  return code.lockedUntil > Date.now() ? "Locked" : "Active";
+}
 
 /** Admin-only 4-digit code tooling. The plaintext value is shown exactly once,
  *  immediately after create/rotate; the server never returns it again. */
@@ -31,6 +43,8 @@ export function AccessCodesPanel({
   const [label, setLabel] = useState("");
   const [expiryDays, setExpiryDays] = useState("30");
   const [codes, setCodes] = useState<AccessCode[]>([]);
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -46,17 +60,29 @@ export function AccessCodesPanel({
     if (!token) return;
     setLoading(true);
     try {
-      setCodes(await listAccessCodes(token, businessId || undefined));
+      setCodes(await listAccessCodes(token));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load assistants.");
     } finally {
       setLoading(false);
     }
-  }, [token, businessId]);
+  }, [token]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const visible = useMemo(() => {
+    const term = applied.search.trim().toLowerCase();
+    return codes.filter((code) => {
+      if (applied.businessId && code.businessId !== applied.businessId) return false;
+      if (applied.state !== "all" && codeState(code) !== applied.state) return false;
+      if (!term) return true;
+      const business = businesses.find((item) => item.id === code.businessId)?.name;
+      return [code.id, code.label, business].filter(Boolean).join(" ").toLowerCase().includes(term);
+    });
+  }, [codes, applied, businesses]);
+  const countOf = (state: CodeState) => codes.filter((code) => codeState(code) === state).length;
 
   const selected = businesses.find((item) => item.id === businessId);
   const availableScopes = CLIENT_COMBOS.filter((combo) =>
@@ -120,14 +146,6 @@ export function AccessCodesPanel({
               choose here. The 4-digit code is shown once.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={loading}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition hover:text-white disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" /> Refresh
-          </button>
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
@@ -138,7 +156,7 @@ export function AccessCodesPanel({
               onChange={(event) => { setBusinessId(event.target.value); setOneTimePin(""); }}
               className="mt-1 min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 px-2.5 text-[12px] text-white focus:border-amber-500/50 focus:outline-none"
             >
-              <option value="">All businesses</option>
+              <option value="">Choose a business</option>
               {businesses.map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
               ))}
@@ -228,12 +246,58 @@ export function AccessCodesPanel({
         <p role="status" className="rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-3.5 py-2.5 text-[12px] text-emerald-200">{message}</p>
       ) : null}
 
+      <ListLayout
+        title="Assistants"
+        summary={loading && !codes.length ? "Loading…" : `${visible.length} of ${codes.length} shown`}
+        cards={
+          <>
+            <StatCard label="Assistants" value={codes.length} icon={Users} />
+            <StatCard label="Active" value={countOf("Active")} icon={CheckCircle2} tone="text-emerald-400" />
+            <StatCard label="Expired" value={countOf("Expired")} icon={TimerOff} />
+            <StatCard label="Revoked" value={countOf("Revoked")} icon={ShieldOff} />
+          </>
+        }
+        onApply={() => setApplied(draft)}
+        onReset={() => {
+          setDraft(NO_FILTERS);
+          setApplied(NO_FILTERS);
+        }}
+        filters={
+          <>
+            <input
+              value={draft.search}
+              onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
+              placeholder="Search code ID, assistant, business"
+              aria-label="Search code ID, assistant, business"
+              className={`${FILTER_CONTROL} sm:w-60`}
+            />
+            <FilterSelect
+              label="Business"
+              value={draft.businessId}
+              onChange={(value) => setDraft((current) => ({ ...current, businessId: value }))}
+              options={[
+                { value: "", label: "All businesses" },
+                ...businesses.map((item) => ({ value: item.id, label: item.name })),
+              ]}
+            />
+            <FilterSelect
+              label="State"
+              value={draft.state}
+              onChange={(value) => setDraft((current) => ({ ...current, state: value }))}
+              options={[
+                { value: "all", label: "All statuses" },
+                ...["Active", "Locked", "Expired", "Revoked"].map((state) => ({ value: state, label: state })),
+              ]}
+            />
+          </>
+        }
+        actions={
+          <button type="button" onClick={() => void refresh()} disabled={loading} className={LIST_ACTION}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" /> Refresh
+          </button>
+        }
+      >
       <section className="panel overflow-hidden">
-        <div className="border-b border-white/10 px-5 py-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-            Assistants {businessId ? "" : "(all businesses)"}
-          </h2>
-        </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-[11.5px]">
             <thead className="bg-white/[0.02] text-[10px] uppercase tracking-wider text-silver-500">
@@ -249,11 +313,10 @@ export function AccessCodesPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {codes.map((code) => {
-                const locked = code.lockedUntil > Date.now();
+              {visible.map((code) => {
+                const state = codeState(code);
+                const revoked = state === "Revoked";
                 const expired = code.expiresAt !== null && code.expiresAt <= Date.now();
-                const revoked = Boolean(code.revokedAt);
-                const state = revoked ? "Revoked" : expired ? "Expired" : locked ? "Locked" : "Active";
                 return (
                   <Fragment key={code.id}>
                   <tr className="text-silver-300">
@@ -343,13 +406,14 @@ export function AccessCodesPanel({
                   </Fragment>
                 );
               })}
-              {!codes.length && !loading ? (
-                <tr><td colSpan={8} className="px-5 py-6 text-center text-silver-600">No assistants yet.</td></tr>
+              {!visible.length && !loading ? (
+                <tr><td colSpan={8} className="px-5 py-6 text-center text-silver-600">{codes.length ? "No assistants match these filters." : "No assistants yet."}</td></tr>
               ) : null}
             </tbody>
           </table>
         </div>
       </section>
+      </ListLayout>
 
       <section className="panel p-5">
         <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">

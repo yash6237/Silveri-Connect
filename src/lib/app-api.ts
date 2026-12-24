@@ -1760,7 +1760,7 @@ export async function rejectSignup(
 
 export async function forgotPassword(
   email: string
-): Promise<{ ok: boolean; mail: MailDraft | null; sent?: boolean }> {
+): Promise<{ ok: boolean; mailConfigured: boolean }> {
   return api("/owner/forgot", { method: "POST", body: JSON.stringify({ email }) });
 }
 

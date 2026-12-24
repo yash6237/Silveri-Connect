@@ -104,7 +104,7 @@ export function BusinessMultiSelect({
         className={`${FILTER_CONTROL} flex items-center justify-between gap-2 text-left`}
       >
         <span className="truncate">{label}</span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-silver-400" aria-hidden="true" />
       </button>
       {open ? (
         <div className="absolute left-0 top-full z-40 mt-1 w-full min-w-[17rem] rounded-xl border border-white/15 bg-ink-900 p-2 shadow-2xl shadow-black/50">

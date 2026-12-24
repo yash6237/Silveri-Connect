@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, QrCode, RefreshCw, Search, Star, Users } from "lucide-react";
-import { QuickRangePicker } from "../../ui/QuickRangePicker";
+import { ChevronLeft, ChevronRight, Loader2, QrCode, RefreshCw, Star, UserCheck, Users } from "lucide-react";
+import { FILTER_CONTROL, FilterDates, FilterSelect, LIST_ACTION, ListLayout } from "../../ui/ListLayout";
+import { StatCard } from "../../ui/StatCard";
 import { listOwnerUsers, type VisitorList, type VisitorParams } from "../../../lib/app-api";
 
 function shortDevice(user: { browser?: string; platform?: string; deviceId?: string }): string {
@@ -17,14 +18,18 @@ function reviewStatus(user: { reviews: number; posted: number }): { text: string
   return { text: "No review", done: false };
 }
 
+const NO_FILTERS = {
+  search: "",
+  source: "all" as VisitorParams["source"],
+  reviewed: "all" as VisitorParams["reviewed"],
+  posted: "all" as VisitorParams["posted"],
+  from: "",
+  to: "",
+};
+
 export function CustomersPanel({ credential }: { credential: string }) {
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [source, setSource] = useState<VisitorParams["source"]>("all");
-  const [reviewed, setReviewed] = useState<VisitorParams["reviewed"]>("all");
-  const [posted, setPosted] = useState<VisitorParams["posted"]>("all");
-  const [dates, setDates] = useState({ from: "", to: "" });
-  const [appliedDates, setAppliedDates] = useState({ from: "", to: "" });
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
   const [page, setPage] = useState(1);
   const [pageSize] = useState(25);
   const [data, setData] = useState<VisitorList | null>(null);
@@ -32,8 +37,8 @@ export function CustomersPanel({ credential }: { credential: string }) {
   const [error, setError] = useState("");
 
   const params = useMemo<VisitorParams>(
-    () => ({ search: query, source, reviewed, posted, sort: "newest", page, pageSize, from: appliedDates.from, to: appliedDates.to }),
-    [query, source, reviewed, posted, page, pageSize, appliedDates]
+    () => ({ ...applied, sort: "newest", page, pageSize }),
+    [applied, page, pageSize]
   );
 
   const load = useCallback(async () => {
@@ -47,94 +52,82 @@ export function CustomersPanel({ credential }: { credential: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  const applySearch = () => {
-    setQuery(search.trim());
-    setPage(1);
-  };
-
   const users = data?.users ?? [];
   const summary = data?.summary;
   const rows = users.filter((u) => u.reviews > 0);
 
   return (
-    <div className="mt-4 space-y-4">
-      <section className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        {[
-          { label: "Customers", value: summary?.visitors ?? 0, icon: Users },
-          { label: "Known name", value: summary?.known ?? 0, icon: Users },
-          { label: "Scanned QR", value: summary?.scanned ?? 0, icon: QrCode },
-          { label: "Review given", value: summary?.reviewed ?? 0, icon: Star },
-        ].map((card) => (
-          <div key={card.label} className="rounded-2xl border border-white/10 bg-ink-900/60 p-3.5">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-silver-500">
-              <card.icon className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-              {card.label}
-            </div>
-            <p className="mt-1.5 font-display text-2xl font-semibold text-white">{card.value}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="panel p-4">
-        <p className="mb-3 text-[11px] text-silver-500">{"Customers who gave a review/feedback. Scan count shows repeat visits from the same visitor; a reviewed-but-not-submitted row means the guest picked a rating but never posted it."}</p>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-[200px] flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500" aria-hidden="true" />
+    <div className="mt-4">
+      <ListLayout
+        title="Customer reviews"
+        summary={data ? `${data.total} customer${data.total === 1 ? "" : "s"}` : "Loading…"}
+        cards={
+          <>
+            <StatCard label="Customers" value={summary?.visitors ?? 0} icon={Users} loading={!data && !error} />
+            <StatCard label="Known name" value={summary?.known ?? 0} icon={UserCheck} loading={!data && !error} />
+            <StatCard label="Scanned QR" value={summary?.scanned ?? 0} icon={QrCode} loading={!data && !error} />
+            <StatCard label="Review given" value={summary?.reviewed ?? 0} icon={Star} loading={!data && !error} />
+          </>
+        }
+        onApply={() => {
+          setApplied({ ...draft, search: draft.search.trim() });
+          setPage(1);
+        }}
+        onReset={() => {
+          setDraft(NO_FILTERS);
+          setApplied(NO_FILTERS);
+          setPage(1);
+        }}
+        filters={
+          <>
             <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              onKeyDown={(event) => { if (event.key === "Enter") applySearch(); }}
+              value={draft.search}
+              onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
               placeholder="Search name or phone"
-              className="min-h-[38px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[12px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
+              aria-label="Search name or phone"
+              className={`${FILTER_CONTROL} sm:w-56`}
             />
-          </label>
-          <button
-            type="button"
-            onClick={applySearch}
-            className="inline-flex min-h-[38px] items-center rounded-lg bg-amber-500 px-3 text-[11px] font-bold text-ink-950 transition hover:bg-amber-400"
-          >
-            Apply
-          </button>
-          <select value={source} onChange={(event) => { setSource(event.target.value as VisitorParams["source"]); setPage(1); }} className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none">
-            <option value="all">Any source</option>
-            <option value="qr">QR scan</option>
-            <option value="direct">Direct link</option>
-          </select>
-          <select value={reviewed} onChange={(event) => { setReviewed(event.target.value as VisitorParams["reviewed"]); setPage(1); }} className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none">
-            <option value="all">Review: any</option>
-            <option value="yes">Review given</option>
-            <option value="no">No review yet</option>
-          </select>
-          <select value={posted} onChange={(event) => { setPosted(event.target.value as VisitorParams["posted"]); setPage(1); }} className="min-h-[38px] rounded-lg border border-white/10 bg-ink-950/70 px-2 text-[12px] text-white focus:border-white/30 focus:outline-none">
-            <option value="all">Posted: any</option>
-            <option value="yes">Submitted</option>
-            <option value="no">Not submitted</option>
-          </select>
-          <button type="button" onClick={() => void load()} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.03] px-3 text-[11px] font-semibold text-neutral-300 transition-transform duration-150 hover:border-white/30 hover:text-white active:scale-90">
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Refresh
-          </button>
-        </div>
-        <div className="mt-2">
-          <QuickRangePicker
-            from={dates.from}
-            to={dates.to}
-            onApply={(from, to) => {
-              setDates({ from, to });
-              setAppliedDates({ from, to });
-              setPage(1);
-            }}
-            onReset={() => {
-              setDates({ from: "", to: "" });
-              setAppliedDates({ from: "", to: "" });
-              setPage(1);
-            }}
-          />
-        </div>
-        <p className="mt-2 text-[10.5px] text-silver-600">{data ? `${data.total} customer${data.total === 1 ? "" : "s"}` : "Loading..."}</p>
-        {error ? <p className="mt-2 text-[11.5px] text-red-300">{error}</p> : null}
-      </section>
+            <FilterSelect
+              label="Source"
+              value={draft.source ?? "all"}
+              onChange={(value) => setDraft((current) => ({ ...current, source: value as VisitorParams["source"] }))}
+              options={[
+                { value: "all", label: "Any source" },
+                { value: "qr", label: "QR scan" },
+                { value: "direct", label: "Direct link" },
+              ]}
+            />
+            <FilterSelect
+              label="Review"
+              value={draft.reviewed ?? "all"}
+              onChange={(value) => setDraft((current) => ({ ...current, reviewed: value as VisitorParams["reviewed"] }))}
+              options={[
+                { value: "all", label: "Review: any" },
+                { value: "yes", label: "Review given" },
+                { value: "no", label: "No review yet" },
+              ]}
+            />
+            <FilterSelect
+              label="Posted"
+              value={draft.posted ?? "all"}
+              onChange={(value) => setDraft((current) => ({ ...current, posted: value as VisitorParams["posted"] }))}
+              options={[
+                { value: "all", label: "Posted: any" },
+                { value: "yes", label: "Submitted" },
+                { value: "no", label: "Not submitted" },
+              ]}
+            />
+            <FilterDates from={draft.from} to={draft.to} onChange={(range) => setDraft((value) => ({ ...value, ...range }))} />
+          </>
+        }
+        actions={
+            <button type="button" onClick={() => void load()} className={LIST_ACTION}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+            </button>
+        }
+      >
+        <p className="text-[11px] text-silver-500">Customers who gave a review/feedback. Scan count shows repeat visits from the same visitor; a reviewed-but-not-submitted row means the guest picked a rating but never posted it.</p>
+        {error ? <p role="alert" className="text-[11.5px] text-red-300">{error}</p> : null}
 
       <section className="panel overflow-hidden p-4">
         {loading && !data ? (
@@ -208,6 +201,7 @@ export function CustomersPanel({ credential }: { credential: string }) {
           </div>
         ) : null}
       </section>
+      </ListLayout>
     </div>
   );
 }

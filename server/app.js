@@ -2898,29 +2898,19 @@ app.post("/api/owner/forgot", rateLimit, async (req, res) => {
     res.status(400).json({ error: "Enter your email." });
     return;
   }
-  const business = await getBusinessByOwnerEmail(email);
-  // Always answer the same way so the endpoint cannot be used to probe which
-  // emails exist. Only a real owner gets a reset draft back.
-  if (!business) {
-    res.json({ ok: true, mail: null });
-    return;
+  // The reset link goes to the owner's inbox and nowhere else: anyone can type
+  // an email here. The answer is the same for every email, so it cannot be used
+  // to probe which owners exist.
+  const { configured } = mailStatus();
+  if (configured && (await getBusinessByOwnerEmail(email))) {
+    const reset = await createPasswordReset(email);
+    if (reset) {
+      const mail = passwordResetMail(reset);
+      const result = await sendMail({ to: email, subject: mail.subject, body: mail.body });
+      if (!result.sent) console.warn("[mail] password reset not delivered");
+    }
   }
-  const reset = await createPasswordReset(email);
-  if (!reset) {
-    res.json({ ok: true, mail: null });
-    return;
-  }
-  const mail = passwordResetMail(reset);
-  let sent = false;
-  if (mailStatus().configured) {
-    const result = await sendMail({
-      to: email,
-      subject: mail.subject,
-      body: mail.body,
-    });
-    sent = Boolean(result?.sent);
-  }
-  res.json({ ok: true, mail, sent });
+  res.json({ ok: true, mailConfigured: configured });
 });
 
 app.post("/api/owner/reset", rateLimit, async (req, res) => {

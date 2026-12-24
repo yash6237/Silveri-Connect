@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { Loader2, Search, Save, Power } from "lucide-react";
+import { CalendarClock, CheckCircle2, CreditCard, Loader2, Power, Save, TimerOff } from "lucide-react";
 import {
   updateRestaurant,
   type PlanOption,
@@ -8,6 +8,8 @@ import {
 } from "../../../lib/app-api";
 import { findLinkedGroups, groupLabelsByBusiness } from "../../../lib/business-groups";
 import type { PlanChoice, PlanDuration } from "../../../lib/plans";
+import { FILTER_CONTROL, FilterSelect, ListLayout } from "../../ui/ListLayout";
+import { StatCard } from "../../ui/StatCard";
 import { PlanPicker } from "./PlanPicker";
 import { LinkedBusinessEditor } from "./LinkedBusinessEditor";
 import { BusinessLogo } from "../BusinessLogo";
@@ -20,6 +22,19 @@ type Draft = {
   endDate: string;
   status: "active" | "disabled";
 };
+
+const NO_FILTERS = { search: "", state: "all" };
+const EXPIRING_DAYS = 30;
+
+type PlanState = "active" | "expiring" | "expired";
+
+/** Same rule as the list order: days left on the subscription. */
+function planState(rest: Restaurant): PlanState {
+  const left = rest.subscription?.daysLeft;
+  if (typeof left !== "number") return "active";
+  if (left < 0) return "expired";
+  return left <= EXPIRING_DAYS ? "expiring" : "active";
+}
 
 function addMonths(iso: string, months: number): string {
   if (!iso || months <= 0) return "";
@@ -61,7 +76,8 @@ export function LiveSubscriptions({
   onUpdated: (next: Restaurant) => void;
   onToast: (message: string) => void;
 }) {
-  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [applied, setApplied] = useState(NO_FILTERS);
   const [page, setPage] = useState(1);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState("");
@@ -73,10 +89,16 @@ export function LiveSubscriptions({
     [restaurants]
   );
 
+  const subscribed = useMemo(
+    () => restaurants.filter((rest) => Boolean(rest.subscription?.plan)),
+    [restaurants]
+  );
+  const countOf = (state: PlanState) => subscribed.filter((rest) => planState(rest) === state).length;
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return restaurants
-      .filter((rest) => Boolean(rest.subscription?.plan))
+    const q = applied.search.toLowerCase();
+    return subscribed
+      .filter((rest) => applied.state === "all" || planState(rest) === applied.state)
       .filter((rest) =>
         q
           ? [rest.name, rest.ownerName, rest.owner?.email, rest.city]
@@ -85,7 +107,7 @@ export function LiveSubscriptions({
           : true
       )
       .sort((a, b) => (a.subscription?.daysLeft ?? 0) - (b.subscription?.daysLeft ?? 0));
-  }, [restaurants, search]);
+  }, [subscribed, applied]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pages);
@@ -157,51 +179,92 @@ export function LiveSubscriptions({
   };
 
   return (
-    <section className="panel p-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-[13px] font-semibold uppercase tracking-[0.14em] text-silver-400">
-            Live subscriptions
-          </h2>
-          <p className="mt-0.5 text-[11px] text-silver-500">
-            Choose a business and edit its plan, amount and dates right here. Saving also records a payment entry.
-          </p>
+    <div className="space-y-4">
+      <LinkedBusinessEditor
+        token={token}
+        restaurants={restaurants}
+        plans={plans}
+        onUpdated={onUpdated}
+        onToast={onToast}
+        onApplied={(ids) =>
+          setDrafts((current) => {
+            const next = { ...current };
+            for (const id of ids) delete next[id];
+            return next;
+          })
+        }
+        compact
+      />
+      <ListLayout
+        title="Live subscriptions"
+        summary={`${filtered.length} of ${subscribed.length} shown · saving also records a payment entry`}
+        cards={
+          <>
+            <StatCard label="Subscriptions" value={subscribed.length} icon={CreditCard} />
+            <StatCard label="Active" value={countOf("active")} icon={CheckCircle2} tone="text-emerald-400" />
+            <StatCard label={`Ends in ${EXPIRING_DAYS} days`} value={countOf("expiring")} icon={CalendarClock} />
+            <StatCard label="Expired" value={countOf("expired")} icon={TimerOff} />
+          </>
+        }
+        onApply={() => {
+          setApplied({ ...draft, search: draft.search.trim() });
+          setPage(1);
+        }}
+        onReset={() => {
+          setDraft(NO_FILTERS);
+          setApplied(NO_FILTERS);
+          setPage(1);
+        }}
+        filters={
+          <>
+            <input
+              value={draft.search}
+              onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
+              placeholder="Search business, owner, email"
+              aria-label="Search business, owner, email"
+              className={`${FILTER_CONTROL} sm:w-56`}
+            />
+            <FilterSelect
+              label="Plan status"
+              value={draft.state}
+              onChange={(value) => setDraft((current) => ({ ...current, state: value }))}
+              options={[
+                { value: "all", label: "All statuses" },
+                { value: "active", label: "Active" },
+                { value: "expiring", label: `Ends in ${EXPIRING_DAYS} days` },
+                { value: "expired", label: "Expired" },
+              ]}
+            />
+          </>
+        }
+        pagination={
+          pages > 1 ? (
+        <div className="flex items-center justify-between gap-2 text-[10.5px] text-silver-500">
+          <span>
+            {filtered.length} subscriptions · page {safePage} of {pages}
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={safePage <= 1}
+              className="min-h-[28px] rounded-md border border-white/12 px-2 font-semibold text-silver-300 disabled:opacity-40"
+            >
+              Prev
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.min(pages, current + 1))}
+              disabled={safePage >= pages}
+              className="min-h-[28px] rounded-md border border-white/12 px-2 font-semibold text-silver-300 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
         </div>
-        <label className="relative min-w-[200px]">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-silver-500"
-            aria-hidden="true"
-          />
-          <input
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Search business, owner, email"
-            className="min-h-[34px] w-full rounded-lg border border-white/10 bg-ink-950/70 pl-8 pr-2.5 text-[11.5px] text-white placeholder:text-silver-600 focus:border-white/30 focus:outline-none"
-          />
-        </label>
-      </div>
-
-      <div className="mt-4">
-        <LinkedBusinessEditor
-          token={token}
-          restaurants={restaurants}
-          plans={plans}
-          onUpdated={onUpdated}
-          onToast={onToast}
-          onApplied={(ids) =>
-            setDrafts((current) => {
-              const next = { ...current };
-              for (const id of ids) delete next[id];
-              return next;
-            })
-          }
-          compact
-        />
-      </div>
-
+          ) : null
+        }
+      >
       {error ? <p className="mt-2 text-[11px] text-red-300">{error}</p> : null}
 
       {rows.length === 0 ? (
@@ -317,32 +380,7 @@ export function LiveSubscriptions({
           })}
         </div>
       )}
-
-      {pages > 1 ? (
-        <div className="mt-3 flex items-center justify-between gap-2 text-[10.5px] text-silver-500">
-          <span>
-            {filtered.length} subscriptions · page {safePage} of {pages}
-          </span>
-          <div className="flex gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
-              disabled={safePage <= 1}
-              className="min-h-[28px] rounded-md border border-white/12 px-2 font-semibold text-silver-300 disabled:opacity-40"
-            >
-              Prev
-            </button>
-            <button
-              type="button"
-              onClick={() => setPage((current) => Math.min(pages, current + 1))}
-              disabled={safePage >= pages}
-              className="min-h-[28px] rounded-md border border-white/12 px-2 font-semibold text-silver-300 disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      ) : null}
-    </section>
+      </ListLayout>
+    </div>
   );
 }
