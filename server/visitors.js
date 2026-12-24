@@ -1,4 +1,4 @@
-import { dbGet, dbList } from "./store.js";
+import { dbGetAll, mapLimit, dbList } from "./store.js";
 
 /**
  * Visitors (a business's end customers) built from the append-only event log.
@@ -100,9 +100,11 @@ export async function readQueueCustomers(businessIds, days = QUEUE_LINK_DAYS) {
   // even when several outlets have been busy for weeks.
   let budget = 250;
 
-  for (const businessId of businessIds) {
+  const lists = await mapLimit(businessIds, (businessId) => dbList(`queue/${businessId}/`));
+  const wanted = [];
+  for (const [index, businessId] of businessIds.entries()) {
     if (budget <= 0) break;
-    const keys = await dbList(`queue/${businessId}/`);
+    const keys = lists[index];
     // Newest day first, then stop once the day folder is older than the cutoff.
     const sorted = keys
       .map((key) => ({
@@ -114,21 +116,24 @@ export async function readQueueCustomers(businessIds, days = QUEUE_LINK_DAYS) {
 
     for (const row of sorted) {
       if (budget <= 0) break;
-      // eslint-disable-next-line no-await-in-loop
       const dayMs = Date.parse(`${row.day}T23:59:59+05:30`);
       if (Number.isFinite(dayMs) && dayMs < cutoff) break;
       budget -= 1;
-      // eslint-disable-next-line no-await-in-loop
-      const entry = await dbGet(row.key);
-      if (entry) byDevice.entries.push({ ...entry, businessId });
-      const device = String(entry?.deviceId || "").trim();
-      if (!entry || !device) continue;
-      const existing = byDevice.get(`${businessId}|${device}`);
-      const stamp = Number(entry.joinedAtMs) || Date.parse(entry.joinedAt) || 0;
-      const existingStamp = Number(existing?.joinedAtMs) || Date.parse(existing?.joinedAt) || 0;
-      if (!existing || stamp > existingStamp) {
-        byDevice.set(`${businessId}|${device}`, { ...entry, businessId });
-      }
+      wanted.push({ key: row.key, businessId });
+    }
+  }
+
+  const entries = await dbGetAll(wanted.map((row) => row.key));
+  for (const [index, { businessId }] of wanted.entries()) {
+    const entry = entries[index];
+    if (entry) byDevice.entries.push({ ...entry, businessId });
+    const device = String(entry?.deviceId || "").trim();
+    if (!entry || !device) continue;
+    const existing = byDevice.get(`${businessId}|${device}`);
+    const stamp = Number(entry.joinedAtMs) || Date.parse(entry.joinedAt) || 0;
+    const existingStamp = Number(existing?.joinedAtMs) || Date.parse(existing?.joinedAt) || 0;
+    if (!existing || stamp > existingStamp) {
+      byDevice.set(`${businessId}|${device}`, { ...entry, businessId });
     }
   }
 

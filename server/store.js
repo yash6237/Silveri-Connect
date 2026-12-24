@@ -196,6 +196,32 @@ export async function dbGet(key) {
   return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
 }
 
+const READS_AT_ONCE = 40;
+
+/** Runs `work` for every item, a few at a time, and keeps the order. */
+export async function mapLimit(items, work, limit = READS_AT_ONCE) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      out[index] = await work(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+/**
+ * Values for many keys, in the same order; a missing key gives null. On the
+ * live site every read is a network call, so reading them one by one is what
+ * makes a page slow.
+ */
+export function dbGetAll(keys) {
+  return mapLimit(keys, dbGet);
+}
+
 export async function dbSet(key, value) {
   if (DRIVER === "blobs") {
     const blobs = await getBlobs();

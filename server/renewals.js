@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { dbDel, dbGet, dbList, dbSet } from "./store.js";
+import { dbDel, dbGet, dbGetAll, dbList, dbSet } from "./store.js";
 
 /**
  * Renewal requests are owner-initiated asks for the admin to renew a plan.
@@ -37,9 +37,7 @@ function normalizeRequest(raw) {
 export async function listRenewalRequests() {
   const keys = await dbList(PREFIX);
   const out = [];
-  for (const key of keys) {
-    // eslint-disable-next-line no-await-in-loop
-    const row = await dbGet(key);
+  for (const row of await dbGetAll(keys)) {
     if (row) out.push(normalizeRequest(row));
   }
   out.sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));

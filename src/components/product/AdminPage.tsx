@@ -75,6 +75,8 @@ import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { BusinessLogo } from "./BusinessLogo";
 import { DashboardBoxes } from "./admin/DashboardBoxes";
 import { LiveSubscriptions } from "./admin/LiveSubscriptions";
+import type { ProductKey } from "../../lib/entitlements";
+import { ManageBusiness } from "./admin/ManageBusiness";
 import { PlanNotifications } from "./admin/PlanNotifications";
 import { PlanPicker } from "./admin/PlanPicker";
 import { PlansPanel } from "./admin/PlansPanel";
@@ -162,9 +164,9 @@ type ModuleScope = "review" | "menu" | "queue";
  *  The Actions column needs a fixed width: an `auto` track would size to the
  *  header word on one row and to the action buttons on another. */
 const BUSINESS_ROW_GRID =
-  "lg:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.9fr)_208px]";
+  "lg:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.9fr)_276px]";
 /** Module tabs show only the client + actions; owner/plan/expiry are billing data. */
-const BUSINESS_ROW_GRID_SCOPED = "lg:grid-cols-[minmax(0,1fr)_208px]";
+const BUSINESS_ROW_GRID_SCOPED = "lg:grid-cols-[minmax(0,1fr)_276px]";
 
 /** Page title + one-line description for every sidebar item. */
 const VIEW_META: Record<AdminView, { title: string; subtitle: string }> = {
@@ -499,6 +501,10 @@ function AdminConsole() {
   const [renewalBusy, setRenewalBusy] = useState("");
   const [adminSummary, setAdminSummary] = useState<AdminSummary | null>(null);
   const [activity, setActivity] = useState<Array<Record<string, unknown>>>([]);
+  /** Client console the super admin has open, and the product it was opened from. */
+  const [managing, setManaging] = useState<{ id: string; product?: ProductKey } | null>(null);
+  /** False until the first business list arrives, so an empty list never shows early. */
+  const [listReady, setListReady] = useState(false);
   const [queueRows, setQueueRows] = useState<AdminQueueRow[]>([]);
   const [queueTotal, setQueueTotal] = useState(0);
   const [queuePage, setQueuePage] = useState(1);
@@ -521,18 +527,19 @@ function AdminConsole() {
         from: scope.from || undefined,
         to: scope.to || undefined,
       };
-      const [list, overviewData, summaryData, activityData, scanData] = await Promise.all([
-        listRestaurants(authToken),
-        getAdminOverview(authToken, query),
-        getAdminSummary(authToken, query),
-        listActivity(authToken, 40),
-        listAdminScans(authToken, { ...query, limit: 200 }),
+      // Each report shows as soon as it arrives; the slowest one holds nothing back.
+      await Promise.all([
+        listRestaurants(authToken).then((list) => {
+          setRestaurants(list);
+          setListReady(true);
+        }),
+        getAdminOverview(authToken, query).then(setOverview),
+        getAdminSummary(authToken, query).then(setAdminSummary),
+        listActivity(authToken, 40).then((data) => setActivity(Array.isArray(data.activity) ? data.activity : [])),
+        listAdminScans(authToken, { ...query, limit: 200 }).then((data) =>
+          setScans(Array.isArray(data.scans) ? data.scans : [])
+        ),
       ]);
-      setRestaurants(list);
-      setOverview(overviewData);
-      setAdminSummary(summaryData);
-      setActivity(Array.isArray(activityData.activity) ? activityData.activity : []);
-      setScans(Array.isArray(scanData.scans) ? scanData.scans : []);
       setDataError("");
     },
     []
@@ -1265,6 +1272,7 @@ function AdminConsole() {
     void getAdminSession(token).then(setAdminSession).catch(() => setAdminSession(null));
   }, [token]);
 
+  const [teamError, setTeamError] = useState("");
   const refreshTeamData = useCallback(async () => {
     if (!token) return;
     const [accounts, requests] = await Promise.allSettled([
@@ -1272,6 +1280,7 @@ function AdminConsole() {
       listAdminApprovals(token),
     ]);
     if (accounts.status === "fulfilled") setAdminAccounts(accounts.value);
+    setTeamError(accounts.status === "rejected" ? "Could not load the admins. Press Refresh to try again." : "");
     if (requests.status === "fulfilled") setApprovals(requests.value);
   }, [token]);
 
@@ -1362,6 +1371,7 @@ function AdminConsole() {
   }
 
   const isSuperAdmin = adminSession?.role === "super_admin";
+  const managed = managing ? restaurants.find((rest) => rest.id === managing.id) : undefined;
   const adminNav: ConsoleNavGroup[] = [
     {
       label: "Main",
@@ -1484,6 +1494,7 @@ function AdminConsole() {
       active={view}
       onNavigate={(id) => {
         setView(id as AdminView);
+        setManaging(null);
         setPage(1);
       }}
       actions={
@@ -1610,7 +1621,8 @@ function AdminConsole() {
                     const admin = await createAdminAccount(token, teamDraft);
                     pushSuccess(`${admin.email} can now sign in.`);
                     setTeamDraft({ email: "", password: "", name: "" });
-                    await refreshTeamData();
+                    // The live store can list a new record a little late, so show it from the answer.
+                    setAdminAccounts((current) => [...current.filter((item) => item.id !== admin.id), admin]);
                   } catch (err) {
                     pushError(err instanceof Error ? err.message : "Could not hire admin.");
                   } finally {
@@ -1687,7 +1699,7 @@ function AdminConsole() {
                     </tr>
                   ))}
                   {!adminAccounts.length ? (
-                    <tr><td colSpan={4} className="py-4 text-center text-silver-500">No admins hired yet.</td></tr>
+                    <tr><td colSpan={4} className="py-4 text-center text-silver-500">{teamError || "No admins hired yet."}</td></tr>
                   ) : null}
                 </tbody>
               </table>
@@ -2163,7 +2175,21 @@ function AdminConsole() {
         </div>
       ) : null}
 
-      {isBusinessList ? (
+      {managed ? (
+        <ManageBusiness
+          key={managed.id}
+          token={token}
+          business={managed}
+          product={managing?.product}
+          onBack={() => {
+            setManaging(null);
+            // The client's own numbers may have changed while it was open.
+            void load(token, appliedFilters).catch(() => undefined);
+          }}
+        />
+      ) : null}
+
+      {isBusinessList && !managed ? (
         <div className="mt-5 space-y-4">
           <ListLayout
             title={
@@ -2276,7 +2302,9 @@ function AdminConsole() {
               <div className="rounded-2xl border border-dashed border-white/12 bg-white/[0.02] p-6 text-center">
                 <QrCode className="mx-auto h-6 w-6 text-silver-600" aria-hidden="true" />
                 <p className="mt-2 text-[12.5px] text-silver-400">
-                  {restaurants.length === 0
+                  {!listReady
+                    ? "Loading businesses…"
+                    : restaurants.length === 0
                     ? "No businesses yet. Add the first one."
                     : scopedBusinesses.length === 0
                       ? "No client uses this module yet. Turn it on from All Business → Edit."
@@ -2422,6 +2450,15 @@ function AdminConsole() {
                             />
                             {isOpen ? "Hide" : "View"}
                           </button>
+                          {isSuperAdmin ? (
+                            <button
+                              type="button"
+                              onClick={() => setManaging({ id: rest.id, product: businessScope ?? undefined })}
+                              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 text-[10.5px] font-semibold text-amber-300 transition hover:bg-amber-500/20"
+                            >
+                              Manage
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => openEdit(rest)}
@@ -3215,7 +3252,13 @@ function AdminConsole() {
         />
       ) : null}
 
-      {view === "business-rewards" ? <AdminRewardsPanel token={token} restaurants={restaurants} /> : null}
+      {view === "business-rewards" && !managed ? (
+        <AdminRewardsPanel
+          token={token}
+          restaurants={restaurants}
+          onManage={isSuperAdmin ? (id) => setManaging({ id, product: "rewards" }) : undefined}
+        />
+      ) : null}
 
       {view === "business-rewards-activity" ? (
         <ModuleActivityPanel key="reward" token={token} module="reward" restaurants={restaurants} />

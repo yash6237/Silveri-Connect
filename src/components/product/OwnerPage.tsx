@@ -26,22 +26,14 @@ import { pinScopeFromToken, scopeFromFeatures, type ProductKey } from "../../lib
 import { ProductShell } from "./ProductShell";
 import { ConsoleShell, type ConsoleNavGroup } from "./ConsoleShell";
 import { BusinessLogo } from "./BusinessLogo";
-import { ReviewTextsEditor } from "./admin/ReviewTextsEditor";
-import { MenuManager } from "./owner/MenuManager";
 import { CustomersPanel } from "./owner/CustomersPanel";
 import { OwnerProfilePanel } from "./owner/OwnerProfilePanel";
-import { QueueConsole } from "./owner/QueueConsole";
-import { QueueUsers } from "./owner/QueueUsers";
 import { SingleOwnerPage } from "./owner/SingleOwnerPage";
-import { TabLinkCard } from "./owner/TabLinkCard";
-import { RewardConsole } from "./owner/RewardConsole";
+import { PRODUCTS, ProductSection, SECTIONS, type ProductTab } from "./owner/ProductSection";
 import { InsightsPanel } from "./owner/InsightsPanel";
 import { HistoryPanel } from "./owner/HistoryPanel";
-import { HoverTabs } from "../ui/HoverTabs";
 import { QuickRangePicker } from "../ui/QuickRangePicker";
 import { RatingDonut } from "./admin/RatingDonut";
-import { OwnerCategoriesPanel } from "./owner/OwnerCategoriesPanel";
-import { OwnerReviewsPanel } from "./owner/OwnerReviewsPanel";
 import { OwnerPlanPanel } from "./owner/OwnerPlanPanel";
 import { ConfirmProvider } from "../ui/ConfirmDialog";
 import { ToastProvider } from "../ui/Toast";
@@ -58,50 +50,13 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 type Tab =
+  | ProductTab
   | "overview"
   | "my-plan"
-  | "texts"
-  | "texts-categories"
-  | "review-feedback"
-  | "review-activity"
-  | "menu-categories"
-  | "menu"
-  | "menu-activity"
-  | "queue"
-  | "queue-users"
-  | "queue-waiting"
-  | "queue-activity"
-  | "rewards"
-  | "rewards-activity"
   | "customers"
   | "history"
   | "profile";
 
-/** Child pages of every product: the sidebar and the in-page tabs both use this list. */
-const SECTIONS: Record<ProductKey, Array<{ id: Tab; label: string }>> = {
-  review: [
-    { id: "texts", label: "Review texts" },
-    { id: "texts-categories", label: "Categories" },
-    { id: "review-feedback", label: "User reviews" },
-    { id: "review-activity", label: "Activity log" },
-  ],
-  menu: [
-    { id: "menu-categories", label: "Category" },
-    { id: "menu", label: "Menu items" },
-    { id: "menu-activity", label: "Activity log" },
-  ],
-  queue: [
-    { id: "queue", label: "Live queue" },
-    { id: "queue-users", label: "Queue users" },
-    { id: "queue-waiting", label: "Waiting list" },
-    { id: "queue-activity", label: "Activity log" },
-  ],
-  rewards: [
-    { id: "rewards", label: "User rewards" },
-    { id: "rewards-activity", label: "Activity log" },
-  ],
-};
-const PRODUCTS = Object.keys(SECTIONS) as ProductKey[];
 const PRODUCT_NAV: Record<ProductKey, { label: string; icon: typeof QrCode }> = {
   review: { label: "Custom review", icon: QrCode },
   menu: { label: "Digital Menu", icon: UtensilsCrossed },
@@ -710,34 +665,14 @@ export function OwnerPage({ token }: { token: string }) {
         </div>
       ) : activeProduct ? (
         <div className="mt-4 space-y-4">
-          <TabLinkCard product={activeProduct} storeRef={storeRef} storeName={restaurant.name} />
-          <HoverTabs
-            label={`${PRODUCT_NAV[activeProduct].label} sections`}
-            options={SECTIONS[activeProduct]}
-            value={tab}
-            onChange={setTab}
+          <ProductSection
+            product={activeProduct}
+            tab={tab as ProductTab}
+            onTab={setTab}
+            credential={credential}
+            storeRef={storeRef}
+            storeName={restaurant.name}
           />
-          {tab === "texts" ? (
-            <ReviewTextsEditor scope="owner" credential={credential} />
-          ) : tab === "texts-categories" ? (
-            <OwnerCategoriesPanel credential={credential} />
-          ) : tab === "review-feedback" ? (
-            <OwnerReviewsPanel credential={credential} />
-          ) : tab === "menu-categories" || tab === "menu" ? (
-            <MenuManager
-              credential={credential}
-              view={tab === "menu" ? "items" : "categories"}
-              onView={(view) => setTab(view === "items" ? "menu" : "menu-categories")}
-            />
-          ) : tab === "queue" ? (
-            <QueueConsole credential={credential} />
-          ) : tab === "queue-users" || tab === "queue-waiting" ? (
-            <QueueUsers key={tab} credential={credential} waitingOnly={tab === "queue-waiting"} />
-          ) : tab === "rewards" ? (
-            <RewardConsole credential={credential} />
-          ) : (
-            <HistoryPanel key={tab} credential={credential} kindFilter={activeProduct === "rewards" ? "reward" : activeProduct} />
-          )}
         </div>
       ) : null}
     </ConsoleShell>

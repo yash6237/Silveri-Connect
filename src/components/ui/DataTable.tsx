@@ -47,7 +47,7 @@ type Props<T> = {
   hideSearch?: boolean;
   csv?: { filename: string; columns: CsvColumn<T>[]; rows?: T[] };
   toolbar?: ReactNode;
-  /** Dashboard boxes: fixed height, rows scroll under a sticky header. */
+  /** Every table scrolls under a fixed header; dashboard boxes are shorter. */
   scroll?: boolean;
 };
 
@@ -141,14 +141,12 @@ export function DataTable<T>({
         <div className="rounded-lg border border-dashed border-white/15 p-6 text-center text-sm text-silver-400">{empty}</div>
       ) : (
         <div
-          className={`rounded-xl border border-white/10 ${scroll ? "max-h-[420px] overflow-auto" : "overflow-x-auto"}`}
-          tabIndex={scroll ? 0 : undefined}
+          className={`rounded-xl border border-white/10 table-scroll ${scroll ? "!max-h-[420px]" : ""}`}
+          tabIndex={0}
         >
           <table className="w-full min-w-[42rem] text-left text-sm">
             <thead
-              className={`text-[10px] uppercase tracking-wider text-silver-400 ${
-                scroll ? "sticky top-0 z-10 bg-ink-900" : "bg-white/5"
-              }`}
+              className="text-[10px] uppercase tracking-wider text-silver-400"
             >
               <tr>
                 {columns.map((column) => (

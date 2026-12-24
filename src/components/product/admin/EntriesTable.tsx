@@ -177,7 +177,7 @@ export function EntriesTable({
           No entries match that search.
         </p>
       ) : (
-        <div className="-mx-1 overflow-x-auto">
+        <div className="-mx-1 table-scroll">
           <table className="w-full min-w-[760px] border-separate border-spacing-y-1 px-1 text-left">
             <thead>
               <tr className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">

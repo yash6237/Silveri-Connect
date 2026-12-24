@@ -298,7 +298,7 @@ export function AccessCodesPanel({
         }
       >
       <section className="panel overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="table-scroll">
           <table className="w-full min-w-[760px] text-left text-[11.5px]">
             <thead className="bg-white/[0.02] text-[10px] uppercase tracking-wider text-silver-500">
               <tr>

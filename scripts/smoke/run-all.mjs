@@ -149,6 +149,7 @@ try {
   results.push(run("smoke-owner-history.mjs"));
   results.push(run("smoke-activity-log.mjs"));
   results.push(run("smoke-client-changes.mjs"));
+  results.push(run("smoke-admin-manage.mjs"));
   results.push(run("smoke-mail-flows.mjs"));
   results.push(run("smoke-smtp.mjs"));
   results.push(run("smoke-linked-businesses.mjs"));

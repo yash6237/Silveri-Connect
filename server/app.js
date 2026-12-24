@@ -2,7 +2,7 @@ import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual } from 
 import cors from "cors";
 import express from "express";
 import { z } from "zod";
-import { dbGet, dbSet, dbList, dbDel, storageDriver, storageLocation } from "./store.js";
+import { dbGet, dbGetAll, mapLimit, dbSet, dbList, dbDel, storageDriver, storageLocation } from "./store.js";
 import {
   businessView as entitlementBusinessView,
   can as entitlementCan,
@@ -17,6 +17,7 @@ import {
   qrStatsFrom,
   readEventEntries,
   readEvents,
+  countFeedback,
   readFeedback,
   readScans,
   recordEvent,
@@ -44,7 +45,6 @@ import {
   ACTIVITY_MODULES,
   ACTIVITY_ROLES,
   logActivity,
-  listActivity,
   listBusinessActivity,
   queryActivity,
   runAsActor,
@@ -647,6 +647,16 @@ function ownerPayload(req) {
   return null;
 }
 
+/** The super admin working inside one client's console (see /admin/restaurants/:id/console). */
+function isManagedSession(req) {
+  const payload = ownerPayload(req);
+  return payload?.role === "owner" && payload.managedBy === "super_admin";
+}
+
+function consoleActorId(req, business) {
+  return isManagedSession(req) ? "super_admin" : business.owner?.email || "owner";
+}
+
 function withPlanGrace(business, settings) {
   const sub = business.subscription;
   if (!sub?.plan) {
@@ -778,6 +788,17 @@ app.use("/api/owner", async (req, res, next) => {
   const business = await resolveOwnerBusiness(req);
   if (!business) {
     res.status(401).json({ error: "Missing or invalid access token." });
+    return;
+  }
+  // The super admin runs the client's products like the owner does, also while
+  // the plan is expired or has no dashboard. Account settings stay with the owner.
+  if (isManagedSession(req)) {
+    if (PIN_DENIED_PATHS.some((path) => req.path === path || req.path.startsWith(`${path}/`))) {
+      res.status(403).json({ error: "Change account settings from All Business → Edit." });
+      return;
+    }
+    req.ownerBusiness = business;
+    runAsActor({ role: "super_admin", id: payload.managerId || "super_admin" }, next);
     return;
   }
   const settings = await readPlatformSettings();
@@ -1119,7 +1140,9 @@ app.use("/api/admin", (req, res, next) => {
     path.startsWith("/approvals") ||
     // Clearing a red "new" badge is a local read-state, not a business write.
     path.endsWith("/mark-seen") ||
-    (path === "/team" && isRead);
+    (path === "/team" && isRead) ||
+    // Super admin only: the route itself refuses a hired admin, nothing to approve.
+    path.endsWith("/console");
   if (isRead || exempt) {
     next();
     return;
@@ -1284,6 +1307,10 @@ function eventScopeFromQuery(req) {
   };
 }
 
+async function businessesInScope(scope) {
+  return scope.restaurantId ? [await getBusiness(scope.restaurantId)].filter(Boolean) : listBusinesses();
+}
+
 async function scopedEvents(scope) {
   const prefix = scope.restaurantId ? restEventPrefix(scope.restaurantId) : undefined;
   return filterEventsByDate(await readEvents(prefix), scope.from, scope.to);
@@ -1319,14 +1346,15 @@ app.get("/api/admin/activity", requireAdmin, async (req, res) => {
  * from a prefix-scoped read; the browser never counts rows itself. */
 app.get("/api/admin/summary", requireAdmin, async (req, res) => {
   const scope = eventScopeFromQuery(req);
-  const businesses = scope.restaurantId
-    ? [await getBusiness(scope.restaurantId)].filter(Boolean)
-    : await listBusinesses();
-  const events = summarize(await scopedEvents(scope));
-  const scans = await scanStats(scope);
-  const leads = await listLeads();
-  const signups = await listSignups();
-  const activity = await listActivity(200);
+  const [businesses, scoped, scans, leads, signups, activity] = await Promise.all([
+    businessesInScope(scope),
+    scopedEvents(scope),
+    scanStats(scope),
+    listLeads(),
+    listSignups(),
+    queryActivity({ pageSize: 1 }),
+  ]);
+  const events = summarize(scoped);
   const today = todayISO();
   const soon = businesses.filter((business) => {
     const end = String(business.subscription?.endDate || "").slice(0, 10);
@@ -1365,7 +1393,7 @@ app.get("/api/admin/summary", requireAdmin, async (req, res) => {
       endDate: business.subscription?.endDate || "",
       daysLeft: business.subscription?.daysLeft ?? null,
     })),
-    activityCount: activity.length,
+    activityCount: Math.min(200, activity.total),
   });
 });
 
@@ -1438,16 +1466,15 @@ app.get("/api/owner/review-categories", async (req, res) => {
 
 app.get("/api/admin/overview", requireAdmin, async (req, res) => {
   const scope = eventScopeFromQuery(req);
-  const businesses = scope.restaurantId
-    ? [await getBusiness(scope.restaurantId)].filter(Boolean)
-    : await listBusinesses();
-  const summary = summarize(await scopedEvents(scope));
+  const [businesses, events] = await Promise.all([businessesInScope(scope), scopedEvents(scope)]);
+  const summary = summarize(events);
+  const feedbackCounts = await mapLimit(businesses, (business) => countFeedback(business.id, 100));
   const totals = blankStats();
   let qrCount = 0;
   let feedbackCount = 0;
   const perRestaurant = [];
 
-  for (const business of businesses) {
+  for (const [index, business] of businesses.entries()) {
     qrCount += Array.isArray(business.qrs) ? business.qrs.length : 0;
     const stats = withAnalytics(business, summary).stats;
     addStats(totals, stats);
@@ -1460,8 +1487,7 @@ app.get("/api/admin/overview", requireAdmin, async (req, res) => {
       stats,
     });
 
-    const fresh = await readFeedback(business.id, 100);
-    feedbackCount += fresh.length + (Array.isArray(business.feedback) ? business.feedback.length : 0);
+    feedbackCount += feedbackCounts[index] + (Array.isArray(business.feedback) ? business.feedback.length : 0);
   }
 
   res.json({
@@ -1592,9 +1618,7 @@ async function recordPayment(businessId, { plan, amount, startDate, endDate, not
 async function listPayments(businessId) {
   const keys = await dbList(`payment/${businessId}/`);
   const out = [];
-  for (const key of keys) {
-    // eslint-disable-next-line no-await-in-loop
-    const row = await dbGet(key);
+  for (const row of await dbGetAll(keys)) {
     if (row) out.push(row);
   }
   out.sort((a, b) => String(b.paidAt).localeCompare(String(a.paidAt)));
@@ -1670,8 +1694,8 @@ function storePageLink(business, purpose, qrId = "") {
 
 app.get("/api/admin/restaurants", requireAdmin, async (req, res) => {
   const scope = eventScopeFromQuery(req);
-  const businesses = await listBusinesses();
-  const summary = summarize(await scopedEvents(scope));
+  const [businesses, events] = await Promise.all([listBusinesses(), scopedEvents(scope)]);
+  const summary = summarize(events);
   const restaurants = businesses.map((business) => withAnalytics(business, summary));
   restaurants.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   res.json({ restaurants });
@@ -2227,6 +2251,23 @@ const bulkUpdateSchema = z.object({
       features: true,
     })
     .refine((value) => Object.keys(value).length > 0, "Choose at least one change."),
+});
+
+/** Opens one client's products for the super admin. The key works for this business only. */
+app.post("/api/admin/restaurants/:id/console", requireSuperAdmin, async (req, res) => {
+  const business = await getBusiness(req.params.id);
+  if (!business) {
+    res.status(404).json({ error: "Business not found." });
+    return;
+  }
+  const token = signToken({
+    role: "owner",
+    biz: business.id,
+    managedBy: "super_admin",
+    managerId: req.adminPayload.email || "super_admin",
+    exp: Date.now() + TOKEN_TTL_MS,
+  });
+  res.json({ token });
 });
 
 app.post("/api/admin/restaurants/bulk", requireAdmin, async (req, res) => {
@@ -4306,9 +4347,7 @@ app.get("/api/public/customer/:id", async (req, res) => {
   const keys = await dbList(`custlog/${id}/`);
   const visits = [];
   const logoCache = new Map();
-  for (const key of keys.slice(-40)) {
-    // eslint-disable-next-line no-await-in-loop
-    const item = await dbGet(key);
+  for (const item of await dbGetAll(keys.slice(-40))) {
     // eslint-disable-next-line no-await-in-loop
     if (item) visits.push(await visitWithLogo(item, logoCache));
   }
@@ -4523,14 +4562,8 @@ function phoneDigits(value) {
 async function listManualCustomers(businessId = "") {
   const prefix = businessId ? `${CUSTOMER_PREFIX}${businessId}/` : CUSTOMER_PREFIX;
   const keys = (await dbList(prefix)).sort().slice(-500);
-  const customers = [];
-  for (const key of keys) {
-    // eslint-disable-next-line no-await-in-loop
-    const value = await dbGet(key);
-    if (!value) continue;
-    customers.push({ key, ...value });
-  }
-  return customers;
+  const values = await dbGetAll(keys);
+  return keys.flatMap((key, index) => (values[index] ? [{ key, ...values[index] }] : []));
 }
 
 function manualCustomerRow(customer, business) {
@@ -5572,7 +5605,7 @@ app.put("/api/owner/menu", requireEntitlement("menu", "manage"), async (req, res
   await logActivity({
     type: "menu_save",
     businessId: business.id,
-    actorId: business.owner?.email || "owner",
+    actorId: consoleActorId(req, business),
     actorRole: "owner",
     message: `Menu published: ${sections.length} section${sections.length === 1 ? "" : "s"}`,
     meta: { sections: sections.length, changes: menuChanges(business.menu?.sections, updated.menu.sections) },
@@ -5610,7 +5643,7 @@ app.post(
     await logActivity({
       type: "menu_image",
       businessId: business.id,
-      actorId: business.owner?.email || "owner",
+      actorId: consoleActorId(req, business),
       actorRole: "owner",
       message: "Menu image uploaded",
       meta: { type },
@@ -5641,9 +5674,7 @@ async function readOrders(businessIds = []) {
     );
   }
   const orders = [];
-  for (const key of keys.slice(-800)) {
-    // eslint-disable-next-line no-await-in-loop
-    const value = await dbGet(key);
+  for (const value of await dbGetAll(keys.slice(-800))) {
     if (value && typeof value === "object") orders.push(value);
   }
   return orders.sort((a, b) => Number(b.ts) - Number(a.ts));
@@ -5797,9 +5828,7 @@ async function readQueueEntries(businessId, day = queueToday()) {
   await pruneOldQueue(businessId);
   const seen = new Set();
   const entries = [];
-  for (const key of await dbList(queueDayPrefix(businessId, day))) {
-    // eslint-disable-next-line no-await-in-loop
-    const entry = await dbGet(key);
+  for (const entry of await dbGetAll(await dbList(queueDayPrefix(businessId, day)))) {
     if (!entry || entry.day !== day || seen.has(entry.id)) continue;
     seen.add(entry.id);
     entries.push(entry);
@@ -6857,11 +6886,10 @@ app.get("/api/owner/queue/audit", async (req, res) => {
     return;
   }
   const entryId = typeof req.query.entry === "string" ? req.query.entry.trim().slice(0, 60) : "";
-  const keys = (await dbList(`queueaudit/${business.id}/`)).sort().reverse();
+  const all = (await dbList(`queueaudit/${business.id}/`)).sort().reverse();
+  const keys = entryId ? all : all.slice(0, 60);
   const rows = [];
-  for (const key of keys) {
-    // eslint-disable-next-line no-await-in-loop
-    const row = await dbGet(key);
+  for (const row of await dbGetAll(keys)) {
     if (!row || (entryId && row.entryId !== entryId)) continue;
     rows.push(row);
     if (rows.length >= 60) break;
@@ -6920,7 +6948,7 @@ app.post("/api/owner/queue/add", requireEntitlement("queue", "write"), async (re
     await saveQueueEntry(business.id, entry);
     return entry;
   });
-  await auditQueueChange(business.id, entry, "", "waiting", business.owner?.email || "owner", "", {
+  await auditQueueChange(business.id, entry, "", "waiting", consoleActorId(req, business), "", {
     source: "walkin",
     partySize: entry.partySize,
     activityType: "queue_join",
@@ -6939,7 +6967,7 @@ app.post("/api/owner/queue/next", requireEntitlement("queue", "operate"), async 
     res.status(401).json({ error: "Missing or invalid access token." });
     return;
   }
-  const actor = business.owner?.email || "owner";
+  const actor = consoleActorId(req, business);
   const entries = await readQueueEntries(business.id);
   // A token must be explicitly confirmed visited or no-show before the next
   // one is called. Auto-closing it here would invent a visit the guest never
@@ -6979,7 +7007,7 @@ app.post("/api/owner/queue/:entryId/:action", requireEntitlement("queue", "opera
     res.status(400).json({ error: "Unknown queue action." });
     return;
   }
-  if (isSingleProduct(business) && !["recall", "visited", "no_show"].includes(action)) {
+  if (isSingleProduct(business) && !isManagedSession(req) && !["recall", "visited", "no_show"].includes(action)) {
     res.status(403).json({ error: SINGLE_PRODUCT_LOCKED });
     return;
   }
@@ -6989,7 +7017,7 @@ app.post("/api/owner/queue/:entryId/:action", requireEntitlement("queue", "opera
     res.status(404).json({ error: "Queue entry not found." });
     return;
   }
-  const actor = business.owner?.email || "owner";
+  const actor = consoleActorId(req, business);
   const from = entry.status;
   const reason =
     typeof req.body?.reason === "string" && req.body.reason.trim()
@@ -7067,7 +7095,7 @@ app.post("/api/owner/queue/reset", requireEntitlement("queue", "manage"), async 
   await logActivity({
     type: "queue_reset",
     businessId: business.id,
-    actorId: business.owner?.email || "owner",
+    actorId: consoleActorId(req, business),
     actorRole: "owner",
     message: `Queue reset for ${queueToday()}`,
     meta: { removed: keys.length },
@@ -7089,7 +7117,7 @@ app.post("/api/owner/queue/open", requireEntitlement("queue", "manage"), async (
   await logActivity({
     type: "queue_open",
     businessId: business.id,
-    actorId: business.owner?.email || "owner",
+    actorId: consoleActorId(req, business),
     actorRole: "owner",
     message: `Queue ${open ? "opened" : "paused"}`,
     meta: {
@@ -7125,15 +7153,18 @@ app.get("/api/admin/queue", requireAdmin, async (req, res) => {
   const names = new Map(businesses.map((business) => [business.id, business.name || ""]));
   const all = [];
 
+  const wanted = [];
   for (const key of await dbList("queue/")) {
-    // eslint-disable-next-line no-await-in-loop
     const match = /^queue\/([^/]+)\/(\d{4}-\d{2}-\d{2})\//.exec(key);
     if (!match) continue;
     const [, id, day] = match;
     if (day < from || day > to) continue;
     if (businessId && id !== businessId) continue;
-    // eslint-disable-next-line no-await-in-loop
-    const entry = await dbGet(key);
+    wanted.push({ key, id, day });
+  }
+  const entries = await dbGetAll(wanted.map((row) => row.key));
+  for (const [index, { id, day }] of wanted.entries()) {
+    const entry = entries[index];
     if (!entry || !entry.id) continue;
     all.push({
       id: entry.id,
@@ -7328,12 +7359,13 @@ function rewardOwnerUnavailable(req, res, business) {
 
 /* One engine view for the whole API. A PIN scope can only narrow, never add. */
 function entitlementView(business, req) {
+  const managed = isManagedSession(req);
   return entitlementBusinessView({
     features: business.features,
     modules: business.modules,
     pinScope: pinScopeOf(req) || undefined,
-    tier: business.subscription?.tier || business.tier || "",
-    status: business.status || "",
+    tier: managed ? "" : business.subscription?.tier || business.tier || "",
+    status: managed ? "" : business.status || "",
   });
 }
 
@@ -7385,9 +7417,7 @@ app.get("/api/owner/entitlements", requireBusinessScope, (req, res) => {
 async function readRecentPrefixed(prefix, limit = 100) {
   const keys = (await dbList(prefix)).sort().reverse().slice(0, limit);
   const rows = [];
-  for (const key of keys) {
-    // eslint-disable-next-line no-await-in-loop
-    const row = await dbGet(key);
+  for (const row of await dbGetAll(keys)) {
     if (row) rows.push(row);
   }
   return rows;
@@ -7435,15 +7465,11 @@ app.get("/api/owner/insights", requireBusinessScope, async (req, res) => {
     ]);
 
   const claims = [];
-  for (const key of claimKeys) {
-    // eslint-disable-next-line no-await-in-loop
-    const claim = await dbGet(key);
+  for (const claim of await dbGetAll(claimKeys)) {
     if (claim) claims.push(claim);
   }
   const credits = [];
-  for (const key of creditKeys) {
-    // eslint-disable-next-line no-await-in-loop
-    const credit = await dbGet(key);
+  for (const credit of await dbGetAll(creditKeys)) {
     if (credit?.businessId === business.id) credits.push(credit);
   }
   const isToday = (value) => Boolean(value) && queueDayOf(value) === today;
@@ -7688,23 +7714,19 @@ function rewardOwnerClaimView(claim) {
 
 async function rewardWalletFor(businessId, customerId) {
   let points = 0;
-  for (const key of await dbList(`${REWARD_CREDIT_PREFIX}${customerId}/`)) {
-    // eslint-disable-next-line no-await-in-loop
-    const credit = await dbGet(key);
+  for (const credit of await dbGetAll(await dbList(`${REWARD_CREDIT_PREFIX}${customerId}/`))) {
     if (credit && (!businessId || credit.businessId === businessId)) {
       points += Number(credit.points) || 0;
     }
   }
-  const keys = await dbList(`${REWARD_CUSTOMER_CLAIM_PREFIX}${customerId}/`);
-  const claims = [];
-  for (const key of keys) {
-    // eslint-disable-next-line no-await-in-loop
-    const ref = await dbGet(key);
-    if (!ref || (businessId && ref.businessId !== businessId)) continue;
-    // eslint-disable-next-line no-await-in-loop
-    const claim = await dbGet(rewardClaimKey(ref.businessId, ref.claimId));
-    if (claim) claims.push(claim);
-  }
+  const refs = await dbGetAll(await dbList(`${REWARD_CUSTOMER_CLAIM_PREFIX}${customerId}/`));
+  const claims = (
+    await dbGetAll(
+      refs
+        .filter((ref) => ref && (!businessId || ref.businessId === businessId))
+        .map((ref) => rewardClaimKey(ref.businessId, ref.claimId))
+    )
+  ).filter(Boolean);
   claims.sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)));
   const counts = { pending: 0, approved: 0, rejected: 0 };
   for (const claim of claims) {
@@ -8097,7 +8119,7 @@ app.post("/api/owner/reward/qr", requireEntitlement("rewards", "manage"), async 
   await logActivity({
     type: "reward_qr_created",
     businessId: business.id,
-    actorId: business.owner?.email || "owner",
+    actorId: consoleActorId(req, business),
     actorRole: pinScopeOf(req) ? "client" : "owner",
     message: `Reward QR created: ${qrId}`,
     meta: { qrId, campaignId, maxClaims },
@@ -8174,9 +8196,7 @@ app.get("/api/owner/reward/claims", requireEntitlement("rewards", "view"), async
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const status = String(req.query.status || "").trim();
   const rows = [];
-  for (const key of await dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`)) {
-    // eslint-disable-next-line no-await-in-loop
-    const claim = await dbGet(key);
+  for (const claim of await dbGetAll(await dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`))) {
     if (!claim) continue;
     if (status && claim.status !== status) continue;
     rows.push(rewardOwnerClaimView(claim));
@@ -8251,9 +8271,7 @@ app.get("/api/owner/reward/summary", requireEntitlement("rewards", "view"), asyn
     pointsIssued: 0,
     pointsPerClaim: rewardPointsFor(business),
   };
-  for (const key of await dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`)) {
-    // eslint-disable-next-line no-await-in-loop
-    const claim = await dbGet(key);
+  for (const claim of await dbGetAll(await dbList(`${REWARD_CLAIM_PREFIX}${business.id}/`))) {
     if (!claim) continue;
     summary.total += 1;
     if (claim.status === "pending_approval") summary.pending += 1;
@@ -8270,9 +8288,7 @@ app.get("/api/owner/reward/audit", requireEntitlement("rewards", "view"), async 
   if (!business || rewardOwnerUnavailable(req, res, business)) return;
   const keys = (await dbList(`${REWARD_AUDIT_PREFIX}${business.id}/`)).sort().reverse();
   const rows = [];
-  for (const key of keys.slice(0, 100)) {
-    // eslint-disable-next-line no-await-in-loop
-    const row = await dbGet(key);
+  for (const row of await dbGetAll(keys.slice(0, 100))) {
     if (row) rows.push(row);
   }
   res.json({ rows });
@@ -8291,7 +8307,7 @@ app.post("/api/owner/reward/:id/approve", requireEntitlement("rewards", "operate
     res.status(409).json({ error: "This claim has already been decided." });
     return;
   }
-  const actor = pinScopeOf(req) ? req.pinScope?.[0] || "staff" : business.owner?.email || "owner";
+  const actor = pinScopeOf(req) ? req.pinScope?.[0] || "staff" : consoleActorId(req, business);
   const role = pinScopeOf(req) ? "client" : "owner";
   const now = new Date().toISOString();
   // Idempotent by claim id: a retried approval overwrites the same key with the
@@ -8342,7 +8358,7 @@ app.post("/api/owner/reward/:id/reject", requireEntitlement("rewards", "operate"
     res.status(400).json({ error: "Add a reason before rejecting a reward claim." });
     return;
   }
-  const actor = pinScopeOf(req) ? req.pinScope?.[0] || "staff" : business.owner?.email || "owner";
+  const actor = pinScopeOf(req) ? req.pinScope?.[0] || "staff" : consoleActorId(req, business);
   const role = pinScopeOf(req) ? "client" : "owner";
   const now = new Date().toISOString();
   claim.status = "rejected";

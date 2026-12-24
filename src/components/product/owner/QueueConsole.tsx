@@ -371,7 +371,7 @@ export function QueueConsole({ credential }: { credential: string }) {
         </button>
       </form>
 
-      <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr]">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1.2fr]">
         <section className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4 text-center">
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-300/90">
             Now serving

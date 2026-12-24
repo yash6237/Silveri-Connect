@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { dbGet, dbList, dbSet } from "./store.js";
+import { dbGet, dbGetAll, dbList, dbSet } from "./store.js";
 
 /**
  * Analytics that cannot be lost.
@@ -287,6 +287,11 @@ export function qrStatsFrom(byQr, restId, qrId) {
   return byQr.get(`${restId}|${qrId}`) ?? blankStats();
 }
 
+/** Number of feedback texts, up to `limit`. Counts keys, reads no text. */
+export async function countFeedback(restId, limit) {
+  return Math.min(limit, (await dbList(`${FEEDBACK_PREFIX}${restId}${SEP}`)).length);
+}
+
 /** Feedback text, newest first. */
 export async function readFeedback(restId, limit = 40) {
   const prefix = `${FEEDBACK_PREFIX}${restId}${SEP}`;
@@ -298,8 +303,7 @@ export async function readFeedback(restId, limit = 40) {
   });
 
   const items = [];
-  for (const key of keys.slice(0, limit)) {
-    const value = await dbGet(key);
+  for (const value of await dbGetAll(keys.slice(0, limit))) {
     if (value) items.push(value);
   }
   return items;
@@ -310,18 +314,10 @@ export async function readFeedback(restId, limit = 40) {
  * dashboard never fans out into hundreds of reads.
  */
 export async function hydrateReviews(events, limit = 24) {
-  let budget = limit;
-  const out = [];
-  for (const event of events) {
-    if (event.hasReview && budget > 0) {
-      budget -= 1;
-      const value = await dbGet(event.key);
-      out.push({ ...event, review: value?.review ?? null, ...value });
-      continue;
-    }
-    out.push({ ...event, review: null });
-  }
-  return out;
+  const wanted = events.filter((event) => event.hasReview).slice(0, limit);
+  const values = new Map();
+  (await dbGetAll(wanted.map((event) => event.key))).forEach((value, index) => values.set(wanted[index], value));
+  return events.map((event) => ({ ...event, review: values.get(event)?.review ?? null, ...values.get(event) }));
 }
 
 /**

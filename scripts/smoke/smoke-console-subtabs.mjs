@@ -20,7 +20,7 @@ function check(name, ok, extra = "") {
 }
 
 const shell = read("src/components/product/ConsoleShell.tsx");
-const owner = read("src/components/product/OwnerPage.tsx");
+const owner = read("src/components/product/OwnerPage.tsx") + read("src/components/product/owner/ProductSection.tsx");
 const admin = read("src/components/product/AdminPage.tsx");
 const history = read("src/components/product/owner/HistoryPanel.tsx");
 const reviews = read("src/components/product/admin/ReviewsPanel.tsx");

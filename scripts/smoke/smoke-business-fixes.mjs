@@ -422,7 +422,7 @@ check(
 );
 
 const shareSrc = read("src/components/product/LinkShareActions.tsx");
-const ownerPageSrc = read("src/components/product/OwnerPage.tsx");
+const ownerPageSrc = read("src/components/product/OwnerPage.tsx") + read("src/components/product/owner/ProductSection.tsx");
 const ownerLinkSrc = read("src/components/product/owner/TabLinkCard.tsx");
 const qrBundleSrc = read("src/components/product/QrBundle.tsx");
 const insightsSrc = read("src/components/product/owner/InsightsPanel.tsx");

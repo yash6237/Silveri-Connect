@@ -97,8 +97,10 @@ const entryPayload = JSON.stringify({
   previous: pub.json?.previous,
   entry: pub.json?.entry,
 });
+// A random entry id can be ten digits by chance (about 1 in 110), so ids are left out.
+const withoutIds = (json) => String(json).replace(/"qe_[0-9a-f]+"/g, '"id"');
 check("public snapshot loads", pub.status === 200);
-check("public entries contain no 10-digit phone", !/\d{10}/.test(entryPayload), entryPayload.slice(0, 200));
+check("public entries contain no 10-digit phone", !/\d{10}/.test(withoutIds(entryPayload)), entryPayload.slice(0, 200));
 check("public entries carry no phone key", !entryPayload.includes('"phone"'), entryPayload.slice(0, 200));
 check(
   "public entries carry no server-only fields",
@@ -113,7 +115,7 @@ const mine = await call(
 );
 check("own token is returned", mine.json?.entry?.id === entry.id);
 check("own token still hides the phone", !("phone" in (mine.json?.entry || {})));
-check("own token has no verified phone digits", !/\d{10}/.test(JSON.stringify(mine.json?.entry)));
+check("own token has no verified phone digits", !/\d{10}/.test(withoutIds(JSON.stringify(mine.json?.entry))));
 check(
   "own token hides server-only fields",
   !JSON.stringify(mine.json?.entry).includes("joinedAtMs") &&

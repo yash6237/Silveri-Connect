@@ -313,7 +313,7 @@ export function SignupsPanel({ token }: { token: string }) {
         </p>
       ) : null}
 
-        <div className="overflow-x-auto rounded-2xl border border-white/10 bg-ink-900/40 p-2">
+        <div className="table-scroll rounded-2xl border border-white/10 bg-ink-900/40 p-2">
         <table className="w-full min-w-[900px] border-separate border-spacing-y-1 px-1 text-left">
           <thead>
             <tr className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">

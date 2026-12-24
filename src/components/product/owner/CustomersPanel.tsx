@@ -139,7 +139,7 @@ export function CustomersPanel({ credential }: { credential: string }) {
           </div>
         ) : (
           <>
-            <div className="-mx-1 hidden overflow-x-auto sm:block">
+            <div className="-mx-1 hidden table-scroll sm:block">
               <table className="w-full min-w-[860px] border-separate border-spacing-y-1 px-1 text-left">
                 <thead>
                   <tr className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">

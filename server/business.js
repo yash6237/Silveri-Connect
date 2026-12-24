@@ -1,5 +1,5 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { dbGet, dbList, dbSet } from "./store.js";
+import { dbGet, dbList, dbSet, mapLimit } from "./store.js";
 import { cleanLogoUrl } from "./media-url.js";
 
 /**
@@ -285,9 +285,8 @@ function needsMigration(raw, normalized) {
 /** Read + lazily migrate one business. */
 export async function getBusiness(id) {
   if (!id) return null;
-  const raw = await dbGet(`rest/${id}`);
+  const [raw, pool] = await Promise.all([dbGet(`rest/${id}`), dbGet(`pool/${id}`)]);
   if (!raw) return null;
-  const pool = await dbGet(`pool/${id}`);
   const doc = normalizeBusiness(raw, pool);
   if (needsMigration(raw, doc)) {
     await dbSet(`rest/${id}`, doc);
@@ -303,14 +302,7 @@ export async function saveBusiness(doc) {
 
 export async function listBusinesses() {
   const keys = await dbList("rest/");
-  const out = [];
-  for (const key of keys) {
-    const id = key.slice("rest/".length);
-    // eslint-disable-next-line no-await-in-loop
-    const doc = await getBusiness(id);
-    if (doc) out.push(doc);
-  }
-  return out;
+  return (await mapLimit(keys, (key) => getBusiness(key.slice("rest/".length)))).filter(Boolean);
 }
 
 export async function getBusinessBySlug(slug, fallbackId = "") {
@@ -357,13 +349,7 @@ export async function listOwnerBusinesses(email) {
     const all = await listBusinesses();
     return all.filter((doc) => doc.owner?.email === email);
   }
-  const out = [];
-  for (const id of ids) {
-    // eslint-disable-next-line no-await-in-loop
-    const doc = await getBusiness(id);
-    if (doc && doc.owner?.email === email) out.push(doc);
-  }
-  return out;
+  return (await mapLimit(ids, (id) => getBusiness(id))).filter((doc) => doc && doc.owner?.email === email);
 }
 
 export async function addOwnerStore(email, id) {

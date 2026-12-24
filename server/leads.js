@@ -1,4 +1,4 @@
-﻿import { dbDel, dbGet, dbList, dbSet } from "./store.js";
+﻿import { dbDel, dbGet, dbGetAll, dbList, dbSet } from "./store.js";
 
 /**
  * Leads / pricing requirement requests. Stored as leads/<id>.
@@ -29,9 +29,7 @@ export async function createLead(input) {
 export async function listLeads() {
   const keys = (await dbList(PREFIX)).sort().reverse();
   const rows = [];
-  for (const key of keys) {
-    // eslint-disable-next-line no-await-in-loop
-    const value = await dbGet(key);
+  for (const value of await dbGetAll(keys)) {
     if (value) rows.push(value);
   }
   return rows;

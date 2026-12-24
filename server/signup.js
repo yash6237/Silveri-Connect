@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { hashPassword } from "./business.js";
-import { dbDel, dbGet, dbList, dbSet } from "./store.js";
+import { dbDel, dbGet, dbGetAll, dbList, dbSet } from "./store.js";
 
 /**
  * Signup approval + password reset tokens.
@@ -267,11 +267,10 @@ export async function createSignupRequest(input) {
 
 export async function listSignups() {
   const keys = await dbList("signup/");
+  const ids = await dbGetAll(keys.filter((key) => key.startsWith("signup/email/")));
   const rows = [];
-  for (const key of keys) {
-    if (!key.startsWith("signup/email/")) continue;
-    const id = await dbGet(key);
-    const entry = normalizeEntry(await dbGet(`signup/${id}`));
+  for (const raw of await dbGetAll(ids.map((id) => `signup/${id}`))) {
+    const entry = normalizeEntry(raw);
     if (entry) {
       if (entry.status === "pending" && entry.expiresAt && entry.expiresAt < nowMs()) {
         entry.status = "expired";

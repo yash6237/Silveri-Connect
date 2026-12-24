@@ -46,17 +46,6 @@ function formatWhen(iso: string): string {
   });
 }
 
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
-}
-
-function shortDevice(value: string): string {
-  if (!value) return "—";
-  return value.length > 12 ? `${value.slice(0, 10)}…` : value;
-}
-
 function displayName(user: VisitorUser): string {
   if (user.name) return user.name;
   return user.known ? "Saved customer" : "Anonymous visitor";
@@ -359,14 +348,12 @@ export function UsersPanel({
         ) : (
           <>
             {/* Desktop table */}
-            <div className="-mx-1 hidden overflow-x-auto lg:block">
-              <table className="w-full min-w-[1080px] border-separate border-spacing-y-1 px-1 text-left">
+            <div className="-mx-1 hidden table-scroll lg:block">
+              <table className="w-full min-w-[760px] border-separate border-spacing-y-1 px-1 text-left">
                 <thead>
                   <tr className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-silver-500">
                     <th className="px-2 py-1">Customer</th>
                     <th className="px-2 py-1">Business</th>
-                    <th className="px-2 py-1">Device / IP</th>
-                    <th className="px-2 py-1">First / last seen</th>
                     <th className="px-2 py-1">QR scans</th>
                     <th className="px-2 py-1">Review posted</th>
                     <th className="px-2 py-1">Waiting Queue registered</th>
@@ -399,14 +386,6 @@ export function UsersPanel({
                             </span>
                           </span>
                         </span>
-                      </td>
-                      <td className="px-2 py-2 font-mono text-[10px] text-silver-400">
-                        <span className="block">{shortDevice(user.deviceId)}</span>
-                        <span className="block">{user.ip || "—"}</span>
-                      </td>
-                      <td className="whitespace-nowrap px-2 py-2 text-[10.5px] text-silver-400">
-                        <span className="block">{formatDate(user.firstSeen)}</span>
-                        <span className="block">{formatWhen(user.lastSeen)}</span>
                       </td>
                       <td className="px-2 py-2 text-white">{user.scans}</td>
                       {[user.posted, user.queueCount, user.rewardCount].map((count, index) => (
@@ -461,10 +440,6 @@ export function UsersPanel({
                         />
                         <span className="truncate">{user.businessName}</span>
                       </dd>
-                    </div>
-                    <div>
-                      <dt className="text-silver-600">Last seen</dt>
-                      <dd className="text-silver-300">{formatWhen(user.lastSeen)}</dd>
                     </div>
                     {[
                       ["QR scans", String(user.scans)],

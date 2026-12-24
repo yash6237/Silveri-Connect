@@ -1781,6 +1781,14 @@ export async function ownerLogin(
   });
 }
 
+/** Super admin only: a key for one client's console, used inside the admin page. */
+export async function openClientConsole(token: string, businessId: string): Promise<{ token: string }> {
+  return api(`/admin/restaurants/${encodeURIComponent(businessId)}/console`, {
+    method: "POST",
+    headers: adminHeaders(token),
+  });
+}
+
 export async function getOwnerStores(credential: string): Promise<OwnerStore[]> {
   const params = new URLSearchParams();
   if (!credential.includes(".")) params.set("token", credential);
