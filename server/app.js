@@ -37,6 +37,7 @@ import {
   leadMail,
   mailStatus,
   renewalMail,
+  ADMIN_INBOX,
   sendMail,
   signupApprovedMail,
   signupRejectedMail,
@@ -2698,7 +2699,7 @@ app.post("/api/admin/restaurants/:id/review-texts/reset", requireAdmin, async (r
 /* Renewal mail: draft always works, sending starts when a provider is set. */
 /** Copy-mode by default; real send only when a provider + admin inbox exist. */
 async function notifyAdmin(draft) {
-  const to = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const to = ADMIN_INBOX;
   const status = mailStatus();
   if (!to || !status.configured) {
     return { sent: false, provider: status.provider, drafted: true };

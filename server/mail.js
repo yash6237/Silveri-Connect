@@ -25,6 +25,12 @@ const MAIL_FROM =
   process.env.MAIL_FROM || `Silveri Connect <${SMTP_USER && SMTP_PASS ? SMTP_USER : "onboarding@resend.dev"}>`;
 const REPLY_TO = process.env.MAIL_REPLY_TO || "";
 
+/**
+ * Inbox for signup and lead alerts. Never ADMIN_EMAIL: that is only a login
+ * name and may be an address nobody here owns. Empty means no alert is sent.
+ */
+export const ADMIN_INBOX = (process.env.ADMIN_NOTIFY_EMAIL || SMTP_USER).trim().toLowerCase();
+
 function clean(value, max = 200) {
   return String(value || "").trim().slice(0, max);
 }
@@ -147,7 +153,7 @@ export function leadMail(lead, baseUrl = "https://silveri-connect.netlify.app") 
     ? lead.products.join(", ")
     : "Not specified";
   return {
-    to: clean(process.env.ADMIN_EMAIL, 160).toLowerCase(),
+    to: ADMIN_INBOX,
     subject: `New Silveri Connect requirement: ${clean(lead?.business, 80) || clean(lead?.name, 80) || "lead"}`,
     body: [
       `A new requirement was submitted.`,

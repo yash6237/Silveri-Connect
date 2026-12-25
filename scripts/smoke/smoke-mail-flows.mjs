@@ -27,6 +27,7 @@ const env = {
   PORT: String(port),
   ADMIN_PASSWORD: "smoke-admin-password",
   ADMIN_EMAIL: "admin@example.test",
+  ADMIN_NOTIFY_EMAIL: "alerts@example.test",
   AUTH_RATE_LIMIT: "300",
   STORE_DRIVER: "sqlite",
   LOCAL_DB_FILE: path.join(dir, "mail.db"),
@@ -69,6 +70,8 @@ try {
   const mail = mails.find((row) => row.to === one);
   const token = decodeURIComponent(mail?.text?.match(/token=([^\s]+)/)?.[1] || "");
   check("signup sends a confirmation link", created.json?.emailSent === true && Boolean(token), created.json);
+  check("signup alert goes to the alert inbox", mails.some((row) => row.to === "alerts@example.test"), mails.map((row) => row.to));
+  check("nothing is mailed to the admin login name", !mails.some((row) => row.to === "admin@example.test"));
   check("the link token is never in the API answer", !JSON.stringify(created.json).includes(token));
   await post(`/api/admin/signups/${created.json.request.id}/approve`, {}, admin);
   const early = await login(one);
