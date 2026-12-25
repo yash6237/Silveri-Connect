@@ -7,7 +7,7 @@
  *   SMS_PROVIDER      fast2sms | twilio | webhook | none
  *   WHATSAPP_PROVIDER meta | webhook | none
  *   QUEUE_NOTIFY_CHANNEL  comma list: webhook,telegram,sms,whatsapp,all
- *   QUEUE_OTP_MODE    auto | off | dev | sms | whatsapp | any
+ *   QUEUE_OTP_MODE    auto | off | dev | sms | whatsapp | any | email | email-dev
  *
  * `auto` requires OTP only when an SMS/WhatsApp provider exists, and `dev`
  * returns the code in the API response so the flow can be tested locally.
@@ -56,11 +56,17 @@ export function whatsappProvider() {
 
 export function queueOtpMode() {
   const raw = String(process.env.QUEUE_OTP_MODE || "auto").toLowerCase();
-  if (raw === "off" || raw === "dev") return raw;
+  if (raw === "off" || raw === "dev" || raw === "email") return raw;
+  if (raw === "email-dev") return "dev";
   const hasProvider = smsProvider() !== "none" || whatsappProvider() !== "none";
   if (raw === "auto") return hasProvider ? "auto" : "off";
   if (["sms", "whatsapp", "any"].includes(raw)) return raw;
   return hasProvider ? "auto" : "off";
+}
+
+/** The code goes to the customer's email; the mobile number itself is not verified. */
+export function otpByEmail() {
+  return String(process.env.QUEUE_OTP_MODE || "").toLowerCase().startsWith("email");
 }
 
 export function otpRequired() {

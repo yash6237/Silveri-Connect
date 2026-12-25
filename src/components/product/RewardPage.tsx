@@ -130,9 +130,10 @@ export function RewardPage({
     return () => window.clearInterval(timer);
   }, [refreshWallet]);
 
-  const verify = async (input: { phone: string; code: string; name: string }) => {
+  const verify = async (input: { phone: string; email: string; code: string; name: string }) => {
     const result = await verifyRewardOtp({
       phone: input.phone,
+      email: input.email,
       code: input.code,
       businessId,
       name: input.name || undefined,
@@ -144,7 +145,7 @@ export function RewardPage({
     return result.otpVerificationId;
   };
 
-  const signIn = async (input: { phone: string; code: string; name: string }) => {
+  const signIn = async (input: { phone: string; email: string; code: string; name: string }) => {
     await verify(input);
     setError("");
     setNotice(confirming ? "Mobile number confirmed. Now tap Generate reward." : "");
@@ -168,7 +169,7 @@ export function RewardPage({
     setError("");
     setNotice("");
     try {
-      if (!verificationId) verificationId = await verify({ phone: customer.phone, code: "", name: "" });
+      if (!verificationId) verificationId = await verify({ phone: customer.phone, email: "", code: "", name: "" });
       await claimReward({
         businessId,
         qr: qrValid ? qr : undefined,
@@ -236,8 +237,9 @@ export function RewardPage({
                   : "Enter your mobile number to generate a reward and see your points."
               }
               otpRequired={info.otp.required}
+              otpEmail={Boolean(info.otp.email)}
               initialPhone={customer.phone}
-              onRequestOtp={(phone) => requestRewardOtp({ phone, businessId })}
+              onRequestOtp={(phone, email) => requestRewardOtp({ phone, email, businessId })}
               onSubmit={signIn}
             />
           </div>

@@ -106,6 +106,21 @@ export function renewalMail(business, status = "soon") {
   return { to, subject, body: lines.join("\n"), expired, daysLeft: Number.isFinite(daysLeft) ? daysLeft : null };
 }
 
+/** One-time code for the queue and reward pages. */
+export function otpMail(to, code, businessName) {
+  const name = clean(businessName, 120) || "Silveri Connect";
+  return {
+    to: clean(to, 160),
+    subject: `${code} is your ${name} code`,
+    body: [
+      `Your ${name} code is ${code}`,
+      "",
+      "It works once and expires in 5 minutes. Do not share it with anyone.",
+      "If you did not ask for it, ignore this email.",
+    ].join("\n"),
+  };
+}
+
 /** Owner copy after admin approval: login is now open. */
 export function signupApprovedMail(entry, baseUrl = "https://silveri-connect.netlify.app") {
   const name = clean(entry?.businessName, 120) || "your business";

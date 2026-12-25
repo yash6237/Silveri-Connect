@@ -204,7 +204,7 @@ export function PublicQueuePage({ slug }: { slug: string }) {
       : undefined,
   });
 
-  const signIn = async (input: { phone: string; code: string; name: string }) => {
+  const signIn = async (input: { phone: string; email: string; code: string; name: string }) => {
     if (isPreview) {
       setPreviewCode(input.code);
       setCustomer({ token: "", phone: input.phone });
@@ -340,10 +340,11 @@ export function PublicQueuePage({ slug }: { slug: string }) {
               title="Get your token"
               hint="Enter your mobile number. It is used only for your token and turn updates."
               otpRequired={Boolean(snapshot.otp?.required)}
+              otpEmail={!isPreview && Boolean(snapshot.otp?.email)}
               initialPhone={customer.phone}
               disabled={isPreview && paused}
-              onRequestOtp={(phone) =>
-                isPreview ? sendQueueOtp(slug, phone) : requestCustomerOtp({ phone, businessId })
+              onRequestOtp={(phone, email) =>
+                isPreview ? sendQueueOtp(slug, phone) : requestCustomerOtp({ phone, email, businessId })
               }
               onSubmit={signIn}
             />

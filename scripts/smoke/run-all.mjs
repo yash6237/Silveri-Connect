@@ -152,6 +152,7 @@ try {
   results.push(run("smoke-admin-manage.mjs"));
   results.push(run("smoke-mail-flows.mjs"));
   results.push(run("smoke-smtp.mjs"));
+  results.push(run("smoke-email-otp.mjs"));
   results.push(run("smoke-linked-businesses.mjs"));
   results.push(run("smoke-console-subtabs.mjs"));
   results.push(run("smoke-admin-roles.mjs"));

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
+import { readLocal, writeLocal } from "./session";
 
 type OtpResult = { required: boolean; channel?: string; devCode?: string };
 
@@ -8,14 +9,17 @@ const FIELD =
 const PRIMARY =
   "inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 text-[13px] font-bold text-ink-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50";
 
+const EMAIL_KEY = "silveri_customer_email";
+
 /**
- * Mobile number → "Generate OTP" → OTP → "Submit". The server checks the OTP;
+ * Mobile number (and email, when the OTP goes by email) → "Generate OTP" → OTP → "Submit". The server checks the OTP;
  * nothing opens until `onSubmit` resolves.
  */
 export function MobileSignIn({
   title,
   hint,
   otpRequired,
+  otpEmail = false,
   initialPhone = "",
   disabled = false,
   onRequestOtp,
@@ -24,12 +28,15 @@ export function MobileSignIn({
   title: string;
   hint: string;
   otpRequired: boolean;
+  /** The OTP goes to an email, so the form asks for one. */
+  otpEmail?: boolean;
   initialPhone?: string;
   disabled?: boolean;
-  onRequestOtp: (phone: string) => Promise<OtpResult>;
-  onSubmit: (input: { phone: string; code: string; name: string }) => Promise<void>;
+  onRequestOtp: (phone: string, email: string) => Promise<OtpResult>;
+  onSubmit: (input: { phone: string; email: string; code: string; name: string }) => Promise<void>;
 }) {
   const [phone, setPhone] = useState(initialPhone);
+  const [email, setEmail] = useState(() => (otpEmail ? readLocal(EMAIL_KEY) : ""));
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState<OtpResult | null>(null);
@@ -51,9 +58,9 @@ export function MobileSignIn({
 
   const requestOtp = () =>
     run(async () => {
-      const result = await onRequestOtp(digits);
+      const result = await onRequestOtp(digits, email.trim());
       if (!result.required) {
-        await onSubmit({ phone: digits, code: "", name: name.trim() });
+        await onSubmit({ phone: digits, email: email.trim(), code: "", name: name.trim() });
         return;
       }
       setCode("");
@@ -67,15 +74,22 @@ export function MobileSignIn({
       setError("Please enter a valid 10-digit mobile number.");
       return;
     }
+    if (otpEmail && !/^\S+@\S+\.\S{2,}$/.test(email.trim())) {
+      setError("Please enter a valid email address.");
+      return;
+    }
     if (otpRequired && !sent) {
       void requestOtp();
       return;
     }
     if (otpRequired && code.length < 4) {
-      setError("Enter the OTP we sent to your mobile.");
+      setError(`Enter the OTP we sent to your ${otpEmail ? "email" : "mobile"}.`);
       return;
     }
-    void run(() => onSubmit({ phone: digits, code, name: name.trim() }));
+    void run(async () => {
+      await onSubmit({ phone: digits, email: email.trim(), code, name: name.trim() });
+      if (otpEmail) writeLocal(EMAIL_KEY, email.trim());
+    });
   };
 
   return (
@@ -97,6 +111,22 @@ export function MobileSignIn({
           className={FIELD}
         />
       </label>
+
+      {otpEmail ? (
+        <label className="mt-3 block text-[12px] font-semibold text-silver-300">
+          Email <span className="font-normal text-silver-500">(your OTP comes here)</span>
+          <input
+            type="email"
+            autoComplete="email"
+            maxLength={160}
+            value={email}
+            disabled={Boolean(sent) || busy}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com"
+            className={FIELD}
+          />
+        </label>
+      ) : null}
 
       {sent ? (
         <label className="mt-3 block text-[12px] font-semibold text-silver-300">
@@ -126,6 +156,9 @@ export function MobileSignIn({
         </label>
       )}
 
+      {sent && otpEmail && !sent.devCode ? (
+        <p className="mt-2 text-[12px] text-silver-400">Check your inbox and spam folder. The OTP works for 5 minutes.</p>
+      ) : null}
       {sent?.devCode ? <p className="mt-2 text-[12px] text-emerald-300">Local test OTP: {sent.devCode}</p> : null}
       {error ? (
         <p role="alert" className="mt-3 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
@@ -149,7 +182,7 @@ export function MobileSignIn({
             }}
             className="min-h-[36px] text-silver-400 hover:text-white"
           >
-            Change number
+            {otpEmail ? "Change details" : "Change number"}
           </button>
           <button
             type="button"

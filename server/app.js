@@ -38,6 +38,7 @@ import {
   mailStatus,
   renewalMail,
   ADMIN_INBOX,
+  otpMail,
   sendMail,
   signupApprovedMail,
   signupRejectedMail,
@@ -115,6 +116,7 @@ import {
 import {
   deliverOtp,
   notifyQueueTurn,
+  otpByEmail,
   otpRequired,
   queueChannels,
   queueOtpMode,
@@ -6092,7 +6094,8 @@ function customerPayload(req) {
 
 async function findOrCreateCustomer(phone, name, businessId) {
   const mobileHash = customerPhoneHash(phone);
-  const id = (await dbGet(`${CUSTOMER_PHONE_PREFIX}${mobileHash}`))?.id || `cust_${randomBytes(8).toString("hex")}`;
+  const known = await dbGet(`${CUSTOMER_PHONE_PREFIX}${mobileHash}`);
+  const id = known?.id || `cust_${randomBytes(8).toString("hex")}`;
   const existing = (await dbGet(`${CUSTOMER_AUTH_PREFIX}${id}`)) || {};
   const record = {
     id,
@@ -6104,30 +6107,157 @@ async function findOrCreateCustomer(phone, name, businessId) {
     updatedAt: new Date().toISOString(),
   };
   await dbSet(`${CUSTOMER_AUTH_PREFIX}${id}`, record);
-  await dbSet(`${CUSTOMER_PHONE_PREFIX}${mobileHash}`, { id });
+  await dbSet(`${CUSTOMER_PHONE_PREFIX}${mobileHash}`, { ...known, id });
   return record;
 }
 
 /**
- * Cost guard: real SMS costs money, so cap per number and per store per day.
- * Shared store WiFi also means IP limits alone are not enough. Returns the
- * message to show when a cap is reached, otherwise counts this code.
+ * Counts one more code for `key` today, or returns false when `cap` is reached.
  */
-async function otpDailyCap(scope, phone) {
-  const phoneCap = Math.max(1, Number(process.env.QUEUE_OTP_PHONE_CAP) || 6);
+async function countOtp(key, cap) {
+  const count = Number((await dbGet(key))?.count || 0);
+  if (count >= cap) return false;
+  await dbSet(key, { count: count + 1 });
+  return true;
+}
+
+/**
+ * Cost guard: real SMS costs money and a mailbox has a daily limit, so cap per
+ * person and per store per day. Shared store WiFi also means IP limits alone
+ * are not enough. Returns the message to show when a cap is reached.
+ */
+async function otpDailyCap(scope, phone, email = "") {
+  const personCap = Math.max(1, Number(process.env.QUEUE_OTP_PHONE_CAP) || 6);
   const storeCap = Math.max(1, Number(process.env.QUEUE_OTP_STORE_CAP) || 300);
   const day = queueToday();
-  const phoneHash = createHash("sha256").update(phone).digest("hex").slice(0, 20);
-  const phoneCountKey = `otpcount/${scope}/${phoneHash}/${day}`;
-  const storeCountKey = `otpcount-store/${scope}/${day}`;
-  const phoneCount = Number((await dbGet(phoneCountKey))?.count || 0);
-  const storeCount = Number((await dbGet(storeCountKey))?.count || 0);
-  if (phoneCount >= phoneCap) return "This number has reached today's code limit. Please ask the staff to add you.";
-  if (storeCount >= storeCap) return "Too many codes requested today. Please ask the staff to add you.";
-  await dbSet(phoneCountKey, { count: phoneCount + 1, day });
-  await dbSet(storeCountKey, { count: storeCount + 1, day });
+  const short = (value) => createHash("sha256").update(value).digest("hex").slice(0, 20);
+  const busy = "Too many codes requested today. Please ask the staff to add you.";
+  if (scope) {
+    if (!(await countOtp(`otpcount/${scope}/${short(phone)}/${day}`, personCap))) {
+      return "This number has reached today's code limit. Please ask the staff to add you.";
+    }
+    if (!(await countOtp(`otpcount-store/${scope}/${day}`, storeCap))) return busy;
+  }
+  if (email) {
+    if (!(await countOtp(`otpcount/email/${short(email)}/${day}`, personCap))) {
+      return "This email has reached today's code limit. Please ask the staff to add you.";
+    }
+    // Sign-up and password mails share this mailbox, so codes never use it up.
+    const mailCap = Math.max(1, Number(process.env.QUEUE_OTP_EMAIL_CAP) || 350);
+    if (!(await countOtp(`otpcount-email/${day}`, mailCap))) return busy;
+  }
   return "";
 }
+
+/** One spelling per mailbox: Gmail ignores dots and anything after a plus. */
+function otpEmailOf(req) {
+  const value = String(req.body?.email || "").trim().toLowerCase();
+  if (value.length > 160 || !/^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]{2,}$/.test(value)) return "";
+  const [name, domain] = value.split("@");
+  if (domain !== "gmail.com" && domain !== "googlemail.com") return value;
+  const box = name.split("+")[0].replace(/\./g, "");
+  return box ? `${box}@gmail.com` : "";
+}
+
+/** What a code is tied to: the mobile, plus the email when codes go by email. */
+function otpIdentity(req, phone) {
+  if (!otpByEmail()) return { who: phone, email: "" };
+  const email = otpEmailOf(req);
+  return email ? { who: `${phone}|${email}`, email } : { error: "Please enter a valid email address." };
+}
+
+/** Makes one code and sends it. Every sign-in page uses this. */
+async function issueOtp(req, res, { scope, phone, businessId = "", businessName, purpose, failed }) {
+  const mode = queueOtpMode();
+  if (mode === "off") {
+    res.json({ required: false, mode });
+    return;
+  }
+  const { who, email, error } = otpIdentity(req, phone);
+  if (error) {
+    res.status(400).json({ error });
+    return;
+  }
+  const key = otpStoreKey(scope, who);
+  const existing = await dbGet(key);
+  if (existing && Date.now() - Number(existing.sentAt || 0) < OTP_COOLDOWN_MS) {
+    const wait = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - Number(existing.sentAt || 0))) / 1000);
+    res.status(429).json({ error: `Please wait ${wait}s before requesting another code.` });
+    return;
+  }
+  // Uniform 6-digit code (no modulo bias). Only its keyed hash is stored.
+  const code = String(randomInt(100000, 1000000));
+  const record = {
+    id: `otp_${randomBytes(4).toString("hex")}`,
+    hash: otpCodeHash(scope, who, code),
+    expiresAt: Date.now() + OTP_TTL_MS,
+    attempts: 0,
+    sentAt: Date.now(),
+    channel: mode === "dev" ? "dev" : "pending",
+  };
+  if (mode === "dev") {
+    await dbSet(key, record);
+    res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
+    return;
+  }
+  const capped = await otpDailyCap(businessId, phone, email);
+  if (capped) {
+    res.status(429).json({ error: capped });
+    return;
+  }
+  const delivery = email
+    ? { ...(await sendMail(otpMail(email, code, businessName))), channel: "email" }
+    : await deliverOtp(phone, code, businessName, purpose);
+  if (!delivery.sent) {
+    res.status(502).json({ error: failed });
+    return;
+  }
+  await dbSet(key, { ...record, channel: delivery.channel });
+  res.json({ required: true, mode, channel: delivery.channel });
+}
+
+const CUSTOMER_EMAIL_PREFIX = "custemail/";
+
+/**
+ * An email code proves the mailbox, not the mobile number. So one mobile stays
+ * with the first email that verified it, and one email with one mobile: nobody
+ * opens another person's history, or collects rewards with many addresses.
+ * Returns the message to show when the pair does not match.
+ */
+async function bindCustomerEmail(phone, email) {
+  const mobileHash = customerPhoneHash(phone);
+  const emailHash = createHmac("sha256", AUTH_SECRET).update(`customer-email:${email}`).digest("hex").slice(0, 32);
+  const phoneKey = `${CUSTOMER_PHONE_PREFIX}${mobileHash}`;
+  const [byPhone, byEmail] = await dbGetAll([phoneKey, `${CUSTOMER_EMAIL_PREFIX}${emailHash}`]);
+  if (byPhone?.emailHash && byPhone.emailHash !== emailHash) {
+    return "This mobile number is used with another email. Enter that email, or ask the staff.";
+  }
+  if (byEmail && byEmail.mobileHash !== mobileHash) {
+    return "This email is used with another mobile number. Enter that number, or ask the staff.";
+  }
+  if (!byPhone?.emailHash) {
+    // A number seen before without an email was never proven to be this person,
+    // so they start fresh instead of getting its old history.
+    await dbSet(phoneKey, { id: `cust_${randomBytes(8).toString("hex")}`, emailHash });
+    await dbSet(`${CUSTOMER_EMAIL_PREFIX}${emailHash}`, { mobileHash });
+  }
+  return "";
+}
+
+/** Checks the code and, for email codes, the mobile + email pair. */
+async function checkOtp(req, scope, phone, code) {
+  const { who, email, error } = otpIdentity(req, phone);
+  if (error) return { ok: false, error };
+  const checked = await verifyQueueOtp(scope, who, String(code || ""));
+  if (!checked.ok || !email) return checked;
+  const mismatch = await bindCustomerEmail(phone, email);
+  return mismatch ? { ok: false, error: mismatch } : checked;
+}
+
+/** What the sign-in form has to ask for. */
+app.get("/api/customer/otp", (_req, res) => {
+  res.json({ required: otpRequired(), email: otpByEmail() });
+});
 
 app.post("/api/customer/otp/request", otpLimit, async (req, res) => {
   const parsed = customerPhoneSchema.safeParse(req.body ?? {});
@@ -6145,44 +6275,14 @@ app.post("/api/customer/otp/request", otpLimit, async (req, res) => {
     const business = await getBusiness(businessId);
     if (!business || sendPublicUnavailable(res, business)) return;
   }
-  const mode = queueOtpMode();
-  if (mode === "off") {
-    res.json({ required: false, mode });
-    return;
-  }
-  const key = otpStoreKey("customer", phone);
-  const existing = await dbGet(key);
-  if (existing && Date.now() - Number(existing.sentAt || 0) < OTP_COOLDOWN_MS) {
-    const wait = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - Number(existing.sentAt || 0))) / 1000);
-    res.status(429).json({ error: `Please wait ${wait}s before requesting another code.` });
-    return;
-  }
-  const code = String(randomInt(100000, 1000000));
-  const record = {
-    id: `otp_${randomBytes(4).toString("hex")}`,
-    hash: otpCodeHash("customer", phone, code),
-    expiresAt: Date.now() + OTP_TTL_MS,
-    attempts: 0,
-    sentAt: Date.now(),
-    channel: mode === "dev" ? "dev" : "pending",
-  };
-  if (mode === "dev") {
-    await dbSet(key, record);
-    res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
-    return;
-  }
-  const capped = businessId ? await otpDailyCap(businessId, phone) : "";
-  if (capped) {
-    res.status(429).json({ error: capped });
-    return;
-  }
-  const delivery = await deliverOtp(phone, code, "Silveri", "sign-in");
-  if (!delivery.sent) {
-    res.status(502).json({ error: "We could not send the code right now. Please try again." });
-    return;
-  }
-  await dbSet(key, { ...record, channel: delivery.channel });
-  res.json({ required: true, mode, channel: delivery.channel });
+  await issueOtp(req, res, {
+    scope: "customer",
+    phone,
+    businessId,
+    businessName: "Silveri",
+    purpose: "sign-in",
+    failed: "We could not send the code right now. Please try again.",
+  });
 });
 
 app.post("/api/customer/otp/verify", otpLimit, async (req, res) => {
@@ -6196,7 +6296,7 @@ app.post("/api/customer/otp/verify", otpLimit, async (req, res) => {
     return;
   }
   const phone = queuePhone(parsed.data.phone);
-  const checked = await verifyQueueOtp("customer", phone, String(req.body?.code || ""));
+  const checked = await checkOtp(req, "customer", phone, req.body?.code);
   if (!checked.ok) {
     res.status(401).json({ error: checked.error });
     return;
@@ -6323,7 +6423,7 @@ function queueSnapshot(business, entries, entryId) {
     day: queueToday(),
     open: business.queue?.open !== false,
     loginRequired: otpRequired(),
-    otp: { required: otpRequired(), mode: queueOtpMode() },
+    otp: { required: otpRequired(), mode: queueOtpMode(), email: otpByEmail() },
     current: publicQueueEntry(current),
     waiting: waitingList.length,
     total: entries.length,
@@ -6419,53 +6519,13 @@ app.post("/api/public/queue/:slug/otp", otpLimit, async (req, res) => {
     return;
   }
 
-  const mode = queueOtpMode();
-  if (mode === "off") {
-    // Verification disabled: the customer can join with just a number.
-    res.json({ required: false, mode });
-    return;
-  }
-
-  const key = otpStoreKey(business.id, phone);
-  const existing = await dbGet(key);
-  if (existing && Date.now() - Number(existing.sentAt || 0) < OTP_COOLDOWN_MS) {
-    const wait = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - Number(existing.sentAt || 0))) / 1000);
-    res.status(429).json({ error: `Please wait ${wait}s before requesting another code.` });
-    return;
-  }
-
-  // Uniform 6-digit code (no modulo bias).
-  const code = String(randomInt(100000, 1000000));
-  const record = {
-    id: `otp_${randomBytes(4).toString("hex")}`,
-    hash: otpCodeHash(business.id, phone, code),
-    expiresAt: Date.now() + OTP_TTL_MS,
-    attempts: 0,
-    sentAt: Date.now(),
-    channel: mode === "dev" ? "dev" : "pending",
-  };
-
-  if (mode === "dev") {
-    await dbSet(key, record);
-    res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
-    return;
-  }
-
-  const capped = await otpDailyCap(business.id, phone);
-  if (capped) {
-    res.status(429).json({ error: capped });
-    return;
-  }
-
-  const delivery = await deliverOtp(phone, code, business.name);
-  if (!delivery.sent) {
-    res.status(502).json({
-      error: "We could not send the code right now. Please ask the staff to add you.",
-    });
-    return;
-  }
-  await dbSet(key, { ...record, channel: delivery.channel });
-  res.json({ required: true, mode, channel: delivery.channel });
+  await issueOtp(req, res, {
+    scope: business.id,
+    phone,
+    businessId: business.id,
+    businessName: business.name,
+    failed: "We could not send the code right now. Please ask the staff to add you.",
+  });
 });
 
 const queueJoinSchema = z.object({
@@ -6583,7 +6643,7 @@ app.post("/api/public/queue/:slug/join", eventLimit, async (req, res) => {
       return;
     }
     // Queue OTP remains a valid one-time login for older printed QR flows.
-    const verified = await verifyQueueOtp(business.id, digits, parsed.data.code);
+    const verified = await checkOtp(req, business.id, digits, parsed.data.code);
     if (!verified.ok) {
       res.status(400).json({ error: verified.error });
       return;
@@ -7829,7 +7889,7 @@ app.get("/api/public/reward/:slug", async (req, res) => {
     restaurant: publicBusinessView(business),
     enabled: true,
     loginRequired: otpRequired(),
-    otp: { required: otpRequired(), mode: queueOtpMode() },
+    otp: { required: otpRequired(), mode: queueOtpMode(), email: otpByEmail() },
     points: rewardPointsFor(business),
     qr: parsed
       ? { qrId: parsed.qrId, campaignId: parsed.campaignId, valid: true }
@@ -7851,49 +7911,16 @@ app.post("/api/public/reward/otp", otpLimit, async (req, res) => {
     return;
   }
   const businessId = String(req.body?.businessId || req.body?.b || "").trim().slice(0, 80);
-  if (businessId) {
-    const business = await getBusiness(businessId);
-    if (!business || rewardPublicUnavailable(res, business)) return;
-  }
-  const mode = queueOtpMode();
-  if (mode === "off") {
-    res.json({ required: false, mode });
-    return;
-  }
   const business = businessId ? await getBusiness(businessId) : null;
-  const key = otpStoreKey("reward", phone);
-  const existing = await dbGet(key);
-  if (existing && Date.now() - Number(existing.sentAt || 0) < OTP_COOLDOWN_MS) {
-    const wait = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - Number(existing.sentAt || 0))) / 1000);
-    res.status(429).json({ error: `Please wait ${wait}s before requesting another code.` });
-    return;
-  }
-  const code = String(randomInt(100000, 1000000));
-  const record = {
-    id: `otp_${randomBytes(4).toString("hex")}`,
-    hash: otpCodeHash("reward", phone, code),
-    expiresAt: Date.now() + OTP_TTL_MS,
-    attempts: 0,
-    sentAt: Date.now(),
-    channel: mode === "dev" ? "dev" : "pending",
-  };
-  if (mode === "dev") {
-    await dbSet(key, record);
-    res.json({ required: true, mode, channel: "dev", ...(devCodeVisible() ? { devCode: code } : {}) });
-    return;
-  }
-  const capped = businessId ? await otpDailyCap(businessId, phone) : "";
-  if (capped) {
-    res.status(429).json({ error: capped });
-    return;
-  }
-  const delivery = await deliverOtp(phone, code, business?.name || "Silveri", "reward");
-  if (!delivery.sent) {
-    res.status(502).json({ error: "We could not send the code right now. Please try again." });
-    return;
-  }
-  await dbSet(key, { ...record, channel: delivery.channel });
-  res.json({ required: true, mode, channel: delivery.channel });
+  if (businessId && (!business || rewardPublicUnavailable(res, business))) return;
+  await issueOtp(req, res, {
+    scope: "reward",
+    phone,
+    businessId,
+    businessName: business?.name || "Silveri",
+    purpose: "reward",
+    failed: "We could not send the code right now. Please try again.",
+  });
 });
 
 app.post("/api/public/reward/verify", otpLimit, async (req, res) => {
@@ -7907,7 +7934,7 @@ app.post("/api/public/reward/verify", otpLimit, async (req, res) => {
   // With OTP disabled the phone itself is the sign-in, but it still issues the
   // same one-time verification id so the claim rules stay identical.
   const checked =
-    mode === "off" ? { ok: true } : await verifyQueueOtp("reward", phone, String(req.body?.code || ""));
+    mode === "off" ? { ok: true } : await checkOtp(req, "reward", phone, req.body?.code);
   if (!checked.ok) {
     res.status(401).json({ error: checked.error });
     return;

@@ -360,7 +360,7 @@ export type QueueSnapshot = {
   open: boolean;
   /** True when the business requires a customer sign-in before a token. */
   loginRequired: boolean;
-  otp: { required: boolean; mode: string };
+  otp: { required: boolean; mode: string; email?: boolean };
   current: PublicQueueEntry | null;
   waiting: number;
   total: number;
@@ -1591,8 +1591,14 @@ export type CustomerSession = {
 
 export type CustomerLoginResult = CustomerSession & { token: string };
 
+/** Whether sign-in needs a code, and whether that code goes to an email. */
+export async function getOtpSettings(): Promise<{ required: boolean; email: boolean }> {
+  return api("/customer/otp");
+}
+
 export async function requestCustomerOtp(input: {
   phone: string;
+  email?: string;
   businessId?: string;
   name?: string;
 }): Promise<{ required: boolean; mode: string; channel?: string; devCode?: string }> {
@@ -1604,6 +1610,7 @@ export async function requestCustomerOtp(input: {
 
 export async function verifyCustomerOtp(input: {
   phone: string;
+  email?: string;
   code: string;
   name?: string;
   businessId?: string;
@@ -2737,7 +2744,7 @@ export type RewardInfo = {
   restaurant: StoreInfo;
   enabled: boolean;
   loginRequired: boolean;
-  otp: { required: boolean; mode: string };
+  otp: { required: boolean; mode: string; email?: boolean };
   points: number;
   qr: { qrId: string; campaignId: string; valid: boolean } | { valid: false } | null;
 };
@@ -2815,6 +2822,7 @@ export async function getPublicReward(slug: string, qr = ""): Promise<RewardInfo
 
 export async function requestRewardOtp(input: {
   phone: string;
+  email?: string;
   businessId?: string;
 }): Promise<RewardOtpResult> {
   return api("/public/reward/otp", { method: "POST", body: JSON.stringify(input) });
@@ -2822,6 +2830,7 @@ export async function requestRewardOtp(input: {
 
 export async function verifyRewardOtp(input: {
   phone: string;
+  email?: string;
   code: string;
   businessId?: string;
   name?: string;

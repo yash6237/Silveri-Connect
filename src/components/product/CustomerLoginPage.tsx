@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, ShieldCheck, Smartphone } from "lucide-react";
 import {
   CUSTOMER_PHONE_KEY,
   CUSTOMER_TOKEN_KEY,
+  getOtpSettings,
   requestCustomerOtp,
   verifyCustomerOtp,
 } from "../../lib/app-api";
@@ -26,7 +27,14 @@ export function CustomerLoginPage() {
   const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
 
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [byEmail, setByEmail] = useState(false);
   const [name, setName] = useState(requestedName);
+  useEffect(() => {
+    getOtpSettings()
+      .then((settings) => setByEmail(settings.email))
+      .catch(() => undefined);
+  }, []);
   const [code, setCode] = useState("");
   const [stage, setStage] = useState<"phone" | "code">("phone");
   const [devCode, setDevCode] = useState("");
@@ -52,7 +60,7 @@ export function CustomerLoginPage() {
     setError("");
     setNotice("");
     try {
-      const result = await requestCustomerOtp({ phone, businessId, name: name.trim() || undefined });
+      const result = await requestCustomerOtp({ phone, email: byEmail ? email.trim() : undefined, businessId, name: name.trim() || undefined });
       setMode(result.mode);
       if (!result.required) {
         setNotice("Code verification is not enabled for this business. Please ask the staff for help.");
@@ -63,7 +71,7 @@ export function CustomerLoginPage() {
       setNotice(
         result.channel === "dev"
           ? "Test mode: use the code shown below."
-          : `Code sent by ${result.channel === "whatsapp" ? "WhatsApp" : "SMS"}.`
+          : `Code sent by ${result.channel === "email" ? "email. Check your spam folder too" : result.channel === "whatsapp" ? "WhatsApp" : "SMS"}.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send a code.");
@@ -83,6 +91,7 @@ export function CustomerLoginPage() {
     try {
       const result = await verifyCustomerOtp({
         phone,
+        email: byEmail ? email.trim() : undefined,
         code,
         name: name.trim() || undefined,
         businessId: businessId || undefined,
@@ -112,7 +121,7 @@ export function CustomerLoginPage() {
           <p className="mt-1 text-[12.5px] leading-relaxed text-silver-500">
             {stage === "phone"
               ? "Your mobile number is your account. One sign-in works across every feature the business enabled."
-              : `We sent a 6-digit code to ${phone}. It expires in 5 minutes.`}
+              : `We sent a 6-digit code to ${byEmail ? email.trim() : phone}. It expires in 5 minutes.`}
           </p>
 
           {stage === "phone" ? (
@@ -131,6 +140,20 @@ export function CustomerLoginPage() {
                   className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
                 />
               </label>
+              {byEmail ? (
+                <label className="block">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">Email</span>
+                  <input
+                    required
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-white/10 bg-ink-950/70 px-3.5 text-sm text-white placeholder:text-silver-600 focus:border-amber-500/50 focus:outline-none"
+                  />
+                </label>
+              ) : null}
               <label className="block">
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-silver-400">
                   Name <span className="normal-case tracking-normal text-silver-600">(optional)</span>
