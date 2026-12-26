@@ -5,15 +5,16 @@ import { sendExpiryReminders } from "../../server/reminders.js";
 /**
  * Daily scheduled job: mark expired subscriptions in storage + activity log.
  *
- * Netlify invokes scheduled functions with `source: "schedule"`. The same
- * function can be called manually with `?secret=<CRON_SECRET>` (or a Bearer
+ * Netlify marks its own scheduled call with the header `X-NF-Event: schedule`
+ * and does not serve scheduled functions on a public URL. The same function can
+ * be called manually with `?secret=<CRON_SECRET>` (or a Bearer
  * token) for verification; without either proof it returns 401.
  */
 export const handler = async (event) => {
   const source = String(
     event?.source ||
-      event?.headers?.["x-nf-event-source"] ||
-      event?.headers?.["X-Nf-Event-Source"] ||
+      event?.headers?.["x-nf-event"] ||
+      event?.headers?.["X-NF-Event"] ||
       ""
   ).toLowerCase();
   const query = event?.queryStringParameters || {};
@@ -23,6 +24,7 @@ export const handler = async (event) => {
   const scheduled = source === "schedule" || source === "scheduled";
 
   if (!scheduled && (!configured || !supplied || supplied !== configured)) {
+    console.warn("Daily expiry job refused: not a scheduled call.");
     return { statusCode: 401, body: "Unauthorized." };
   }
 
@@ -30,12 +32,18 @@ export const handler = async (event) => {
     connectLambda(event);
     const result = await expireSubscriptions({ actorId: "cron" });
     result.reminders = await sendExpiryReminders({ actorId: "cron" });
+    console.log(
+      `Daily expiry job: checked ${result.checked}, expired ${result.expired}, ` +
+        `reminders on ${result.reminders.on}, due ${result.reminders.due ?? 0}, ` +
+        `sent ${result.reminders.sent ?? 0}, failed ${result.reminders.failed ?? 0}`
+    );
     return {
       statusCode: 200,
       headers: { "Content-Type": "application/json; charset=utf-8" },
       body: JSON.stringify({ ok: true, ...result }),
     };
   } catch (error) {
+    console.error("Daily expiry job failed:", error?.message || error);
     return {
       statusCode: 500,
       headers: { "Content-Type": "application/json; charset=utf-8" },

@@ -1,5 +1,6 @@
 import { listBusinesses, saveBusiness } from "./business.js";
 import { logActivity } from "./activity.js";
+import { readPlatformSettings } from "./settings.js";
 
 /**
  * Daily subscription expiry job.
@@ -10,12 +11,7 @@ import { logActivity } from "./activity.js";
  * that is still live. Safe to run twice: a business that is already expired is
  * counted as `already` and is not logged again.
  */
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
-
 export async function expireSubscriptions({ actorId = "system", dryRun = false } = {}) {
-  const today = todayISO();
   const result = {
     checked: 0,
     expired: 0,
@@ -25,6 +21,9 @@ export async function expireSubscriptions({ actorId = "system", dryRun = false }
     dryRun: Boolean(dryRun),
   };
 
+  // Owners keep access during the grace days, so a plan is marked only after
+  // them, by the same day count the access check uses.
+  const { graceDays } = await readPlatformSettings();
   const businesses = await listBusinesses();
   for (const business of businesses) {
     result.checked += 1;
@@ -35,7 +34,7 @@ export async function expireSubscriptions({ actorId = "system", dryRun = false }
       // eslint-disable-next-line no-await-in-loop
       continue;
     }
-    if (endDate >= today) {
+    if (sub.daysLeft >= -graceDays) {
       result.already += 1;
       // eslint-disable-next-line no-await-in-loop
       continue;

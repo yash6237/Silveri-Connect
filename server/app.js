@@ -2153,6 +2153,8 @@ async function applyRestaurantPatch(business, patch) {
           ? { duration: currentSub.duration, listPrice: currentSub.listPrice }
           : {}),
     };
+    // The daily job marks an ended client "expired"; a renewed plan lifts that.
+    if (!patch.status && business.status === "expired" && plan && endDate >= todayISO()) next.status = "active";
     if (cataloguePlan?.features) next.features = cataloguePlan.features;
     if (plan && (patch.plan !== undefined || patch.amount !== undefined)) {
       payment = await recordPayment(business.id, {
